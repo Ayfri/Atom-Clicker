@@ -6,10 +6,12 @@ import {
 	Line,
 	type Material,
 	MathUtils,
+	Matrix4,
 	Mesh,
 	NeutralToneMapping,
 	type Node,
 	NodeUpdateType,
+	type Object3D,
 	PerspectiveCamera,
 	RenderPipeline,
 	Scene,
@@ -21,6 +23,7 @@ import {
 } from 'three/webgpu';
 import { CLICKABLE_OBJECTS, COSMOS_OBJECTS, CosmosEras } from '#data/cosmos.js';
 import { guestStarSpot } from '#data/guestStars.js';
+import { PART_IDS } from '#data/starship.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { Body, BODY_LOOKS, simClock } from './bodies.js';
 import type { BenchOptions, BenchScenario, CosmosTuning } from './CosmosBench.js';
@@ -32,6 +35,7 @@ import { detail, exposure, glare, realism } from './shading.js';
 import { Nebula, Sky } from './sky.js';
 import { DEEP_SKY_DISTANCE, EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, GALAXY_CORE, ORIGIN, SKY_DISTANCE, SUN_RADIUS, UP } from './space.js';
 import { PlanetMarkers, signalSprite } from './sprites.js';
+import { SHIP_LENGTH, type ShipParts, Starship } from './starship.js';
 import { Sun } from './sun.js';
 
 type CosmosMode = 'discovery' | 'intro' | 'observe' | 'overview';
@@ -64,6 +68,8 @@ interface CosmosOptions {
 	/** The quality the player picked, without one the scene starts high and drops to low by itself if its first seconds run slow. */
 	quality?: CosmosQuality;
 	realistic: boolean;
+	/** Progress of each part of the starship if it is already built at startup, so its shaders compile with the first frame. */
+	ship?: ShipParts;
 	/** Records the GPU time of every render pass, which the benchmark reads. */
 	timestamps?: boolean;
 }
@@ -107,6 +113,12 @@ const ZOOM_EASE = 9;
 const INPUT_SETTLE = 1500;
 const ORBIT_FADE = 0.2;
 const IDLE_FRAME = 1000 / 30;
+/** Where the starship parks from the Earth's center: toward the Sun, along the Earth's orbit and above the ecliptic. */
+const SHIP_SPOT = { above: 1.7, side: -0.9, sunward: 1 };
+/** Camera of the ship view from the ship, same axes. It looks `drop` under the ship: the ship sits in the upper half of a phone screen, the Earth's limb under it. */
+const SHIP_VIEW = { above: 0.2, drop: 0.45, side: 0.3, sunward: 3.4 };
+/** Where the nose points, same axes: across that view, a little up and toward the camera, so the ship is seen three-quarter. */
+const SHIP_HEADING = { above: 0.35, side: -0.8, sunward: 0.35 };
 const CLICKABLE = new Set(CLICKABLE_OBJECTS.map(object => object.id));
 /** Screen radius, in CSS px, around the guest star that still counts as a catch: a fingertip on a small flare. */
 const GUEST_PICK_RADIUS = 40;
@@ -170,6 +182,17 @@ export class CosmosScene {
 	readonly #scene = new Scene();
 	/** Reused by every projection of the guest star, so picking and placing it never allocate. */
 	readonly #scratch = new Vector3();
+	/** The ship's frame against the Sun, written by `#placeShip`. The ship view's flight looks at `look` and keeps its own viewpoint in `view`. */
+	readonly #shipFrame = {
+		back: new Vector3(),
+		basis: new Matrix4(),
+		fromSun: new Vector3(),
+		look: new Vector3(),
+		nose: new Vector3(),
+		side: new Vector3(),
+		up: new Vector3(),
+		view: new Vector3(),
+	};
 	readonly #signal = signalSprite();
 	readonly #sky: Sky;
 	readonly #sun: Sun;
@@ -202,6 +225,13 @@ export class CosmosScene {
 	#revealing: Target[] = [];
 	/** The body drawn with its sharp map, `map` stays null while it loads. */
 	#sharp: { base: Texture; id: string; map: Texture | null } | null = null;
+	/** Built on the first `setShip`, hidden rather than dropped so its shaders stay compiled. */
+	#ship: Starship | null = null;
+	/**
+	 * The camera follows the ship instead of `focused`, which then stays `earth`: the ship is no sky object, so no panel, label or
+	 * look-up by id ever sees it. Every other focus, and `observe`, ends it.
+	 */
+	#shipView = false;
 	#simTime = 0;
 	#target: Target | null = null;
 	#tuning: CosmosTuning = { ...DEFAULT_TUNING, pixelRatio: Math.min(devicePixelRatio, DEFAULT_TUNING.pixelRatio) };
@@ -212,7 +242,7 @@ export class CosmosScene {
 	private constructor(
 		canvas: HTMLCanvasElement,
 		renderer: WebGPURenderer,
-		{ discovered, focus, hud, limit, onClick, onDiscover, onGuestStar, orbits, quality, realistic }: CosmosOptions,
+		{ discovered, focus, hud, limit, onClick, onDiscover, onGuestStar, orbits, quality, realistic, ship }: CosmosOptions,
 		maps: Map<string, Texture>,
 	) {
 		this.#canvas = canvas;
@@ -267,6 +297,7 @@ export class CosmosScene {
 		this.#fitZoomRange();
 
 		this.#placeBodies();
+		if (ship) this.setShip(ship);
 		this.#resize = new ResizeObserver(() => this.#fit());
 		this.#resize.observe(canvas);
 		this.#fit();
@@ -402,14 +433,30 @@ export class CosmosScene {
 		const nebula = this.#sky.nebulae.get(id);
 		if (nebula) {
 			if (!nebula.discovered) return;
+			this.#shipView = false;
 			this.selected = id;
 			this.#gazeAt(nebula);
 			return;
 		}
 		if (!this.#positionOf(id)) return;
 		this.#gaze = null;
+		this.#shipView = false;
 		this.selected = id;
 		this.#flyTo(() => this.#viewpoint(id), () => this.#positionOf(id)!, 50, 2.2, () => this.#orbit(id));
+	}
+
+	/** Flies to the starship parked by the Earth and follows it from there. Only from a settled overview and while the ship is shown. */
+	focusShip() {
+		if (this.mode !== 'overview' || !this.#ship?.group.visible) return;
+		const { position } = this.#ship.group;
+		const { fromSun, look, side, view } = this.#shipFrame;
+		this.#gaze = null;
+		this.#shipView = true;
+		this.focused = 'earth';
+		this.selected = null;
+		this.#sharpen();
+		const viewpoint = () => view.copy(position).addScaledVector(fromSun, -SHIP_VIEW.sunward).addScaledVector(side, SHIP_VIEW.side).addScaledVector(UP, SHIP_VIEW.above);
+		this.#flyTo(viewpoint, () => look, 50, 2.2, () => this.#orbitShip());
 	}
 
 	/** Dev only: stops on a benchmark view, so screenshots of two variants show the exact same frame. A reload resumes. */
@@ -431,6 +478,7 @@ export class CosmosScene {
 		this.mode = 'intro';
 		this.selected = null;
 		this.#gaze = null;
+		this.#shipView = false;
 		this.#target = target;
 		this.#warp = { from: this.#simTime, to: this.#clearOfSun(target) };
 		/** The starting view is aimed where the target will be once the warp ends, the flight lands looking past it. */
@@ -510,6 +558,22 @@ export class CosmosScene {
 	setRealistic(realistic: boolean) {
 		this.realistic = realistic;
 		this.#realismGoal = realistic ? 1 : 0;
+	}
+
+	/** Shows the starship with the progress of each part, or hides it with `null`: a ship view on it goes back to the Earth. */
+	setShip(parts: ShipParts | null) {
+		if (!parts) {
+			if (this.#ship) this.#ship.group.visible = false;
+			if (this.#shipView) this.focus('earth');
+			return;
+		}
+		if (!this.#ship) {
+			this.#ship = new Starship();
+			this.#scene.add(this.#ship.group);
+		}
+		this.#ship.group.visible = true;
+		for (const id of PART_IDS) this.#ship.parts[id].set(parts[id]);
+		this.#placeShip();
 	}
 
 	/** Rings the deep-sky objects of the given sources, the ones whose forges are running. */
@@ -637,12 +701,24 @@ export class CosmosScene {
 		const orbits = [...this.#bodies.values()].flatMap(body => (body.orbit && !body.orbit.visible ? [body.orbit] : []));
 		const beacon = this.#earth.beacon.visible;
 		const flare = this.#flare.visible;
+		/**
+		 * A part of the ship drawn as wireframe only has its metal hidden, which would otherwise compile on its first build. Culling is
+		 * off for this frame alone, so the ship compiles wherever the camera looks.
+		 */
+		const unseen: Object3D[] = [];
+		this.#ship?.group.traverse(object => {
+			if (!object.visible) unseen.push(object);
+			object.visible = true;
+			object.frustumCulled = false;
+		});
 		for (const object of [...hidden.map(body => body.group), ...orbits]) object.visible = true;
 		this.#earth.beacon.visible = true;
 		this.#flare.sprite.visible = true;
 		this.#sky.showDepth(true);
 		this.#pipeline.render();
 		this.#flare.sprite.visible = flare;
+		this.#ship?.group.traverse(object => (object.frustumCulled = true));
+		for (const object of unseen) object.visible = false;
 		for (const body of hidden) body.group.visible = false;
 		for (const orbit of orbits) orbit.visible = false;
 		this.#earth.beacon.visible = beacon;
@@ -864,9 +940,12 @@ export class CosmosScene {
 			this.#onGuestStar(event.clientX, event.clientY);
 		} else {
 			const id = this.#objectAt(event.clientX, event.clientY);
-			/** The first tap flies to an object and opens its panel, taps on it once landed count as clicks instead of restarting the flight. */
+			/**
+			 * The first tap flies to an object and opens its panel, taps on it once landed count as clicks instead of restarting the flight.
+			 * In the ship view `focused` stays the Earth, so a tap on the Earth still flies back to it.
+			 */
 			if (id) {
-				if (id !== this.focused) this.focus(id);
+				if (id !== this.focused || this.#shipView) this.focus(id);
 				else if (this.selected !== id) this.selected = id;
 				else if (CLICKABLE.has(id)) this.#onClick(id, event.clientX, event.clientY);
 			}
@@ -896,12 +975,22 @@ export class CosmosScene {
 	#orbit(id: string) {
 		const position = this.#positionOf(id)!;
 		this.focused = id;
+		this.#shipView = false;
 		this.#lastFocus.copy(position);
 		this.#controls.target.copy(position);
 		this.#controls.minDistance = this.#radiusOf(id) * 1.6;
 		this.#controls.enabled = true;
 		this.#controls.update();
 		this.#sharpen();
+	}
+
+	/** Hands the camera to the orbit controls around the ship, `#updateOverview` then moves it along with the ship. */
+	#orbitShip() {
+		this.#lastFocus.copy(this.#ship!.group.position);
+		this.#controls.target.copy(this.#shipFrame.look);
+		this.#controls.minDistance = SHIP_LENGTH * 0.8;
+		this.#controls.enabled = true;
+		this.#controls.update();
 	}
 
 	#overviewPosition() {
@@ -930,12 +1019,27 @@ export class CosmosScene {
 
 	#placeBodies() {
 		this.#earth.place(this.#simTime);
+		if (this.#ship?.group.visible) this.#placeShip();
 		for (const body of this.#bodies.values()) {
 			const { around } = body;
 			const parent = around === 'sun' ? ORIGIN : around === 'earth' ? this.#earth.position : this.#bodies.get(around)!.group.position;
 			body.place(parent, this.#simTime);
 		}
 		simClock.value = this.#simTime;
+	}
+
+	/** Relative to the Sun's direction, not fixed in world space: the Earth goes around the Sun, so the ship keeps to its lit side. */
+	#placeShip() {
+		const { back, basis, fromSun, look, nose, side, up } = this.#shipFrame;
+		const { position, quaternion } = this.#ship!.group;
+		const earth = this.#earth.position;
+		fromSun.copy(earth).normalize();
+		side.crossVectors(UP, fromSun).normalize();
+		position.copy(earth).addScaledVector(fromSun, -SHIP_SPOT.sunward).addScaledVector(side, SHIP_SPOT.side).addScaledVector(UP, SHIP_SPOT.above);
+		look.copy(position).addScaledVector(UP, -SHIP_VIEW.drop);
+		nose.copy(fromSun).multiplyScalar(-SHIP_HEADING.sunward).addScaledVector(side, SHIP_HEADING.side).addScaledVector(UP, SHIP_HEADING.above).normalize();
+		back.crossVectors(nose, UP).normalize();
+		quaternion.setFromRotationMatrix(basis.makeBasis(nose, up.crossVectors(back, nose), back));
 	}
 
 	/** A nebula is where the sky draws it, centered on the camera. */
@@ -1160,7 +1264,7 @@ export class CosmosScene {
 	}
 
 	#updateOverview(dt: number) {
-		const focus = this.#positionOf(this.focused)!;
+		const focus = this.#shipView ? this.#ship!.group.position : this.#positionOf(this.focused)!;
 		const { delta, offset } = this.#overview;
 		delta.copy(focus).sub(this.#lastFocus);
 		this.#camera.position.add(delta);

@@ -1,6 +1,11 @@
+import { PART_IDS, type PartId } from '#data/starship.js';
 import type { CosmosScene } from './CosmosScene.svelte.js';
+import type { ShipParts } from './starship.js';
 
 const STARTUP_BENCH_KEY = 'cosmos-startup-bench';
+/** The rank `cosmosShip()` builds each part at, each over `PART_SECONDS`. */
+const BUILD_RANK: Record<PartId, number> = { charts: 3, hull: 2, pulse: 0, rtg: 1 };
+const PART_SECONDS = 3;
 
 interface StartupBench {
 	left: number;
@@ -22,6 +27,8 @@ export function liveSurfaces(focus: string | undefined): string[] {
 /** The open Cosmos scene, so the DevTools panel can reach it. */
 export const cosmosDev = $state<{ scene: CosmosScene | null }>({ scene: null });
 
+const shipParts = (progress: (id: PartId) => number): ShipParts => ({ charts: progress('charts'), hull: progress('hull'), pulse: progress('pulse'), rtg: progress('rtg') });
+
 /** Writes every surface map to `static/cosmos/` through the dev server, then reloads onto them. */
 export async function bakeCosmos(scene: CosmosScene) {
 	const form = new FormData();
@@ -42,6 +49,8 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
  * - `cosmosStartupBench(runs, variants?)`, see `startCosmosStartupBench`
  * - `cosmosBake()`, see `bakeCosmos`
  * - `cosmosGuestStar()` flares a guest star now, false while one is up or the view isn't a settled overview
+ * - `cosmosShip(fraction?)` shows the starship with every part at `fraction` and flies to it, without one it builds the parts one after the
+ *   other, `PART_SECONDS` each. The camera only flies from a settled overview.
  * Returns the uninstall to call when the scene is disposed.
  * @example cosmosStartupBench(21, { baked: [], live: ['sky', 'sun'] })
  */
@@ -65,9 +74,25 @@ export function installDevTools(scene: CosmosScene): () => void {
 		console.table(table);
 		Object.assign(window, { cosmosStartupResult: { runs: pending.runs, table } });
 	}
-	Object.assign(window, { cosmosBake: () => bakeCosmos(scene), cosmosGuestStar: () => scene.spawnGuestStar(), cosmosScene: scene, cosmosStartupBench: startCosmosStartupBench });
+	let shipTimer: ReturnType<typeof setInterval> | undefined;
+	const cosmosShip = (fraction?: number) => {
+		clearInterval(shipTimer);
+		if (fraction === undefined) {
+			const start = performance.now();
+			const build = () => {
+				const seconds = (performance.now() - start) / 1000;
+				scene.setShip(shipParts(id => seconds / PART_SECONDS - BUILD_RANK[id]));
+				if (seconds >= PART_SECONDS * PART_IDS.length) clearInterval(shipTimer);
+			};
+			shipTimer = setInterval(build, 50);
+			build();
+		} else scene.setShip(shipParts(() => fraction));
+		scene.focusShip();
+	};
+	Object.assign(window, { cosmosBake: () => bakeCosmos(scene), cosmosGuestStar: () => scene.spawnGuestStar(), cosmosScene: scene, cosmosShip, cosmosStartupBench: startCosmosStartupBench });
 	cosmosDev.scene = scene;
 	return () => {
+		clearInterval(shipTimer);
 		if (cosmosDev.scene === scene) cosmosDev.scene = null;
 	};
 }
