@@ -38,6 +38,7 @@ import {
 	type SimulationSnapshot,
 	type SpikeEvent,
 } from './types.js';
+import { flushSync } from 'svelte';
 
 const BOOST_PRIORITY: CurrencyName[] = [CurrenciesTypes.ATOMS, CurrenciesTypes.PROTONS, CurrenciesTypes.ELECTRONS, CurrenciesTypes.PHOTONS, CurrenciesTypes.STARLIGHT];
 const IDLE_GAP_MIN_MS = 60_000;
@@ -159,6 +160,7 @@ export class SimulationEngine {
 		const totalTicks = Math.floor((targetHours * HOUR_MS) / tickRate);
 		const snapshotTicks = Math.floor((snapshotInterval * 1000) / tickRate);
 		const achievementTicks = Math.max(1, Math.round(1000 / tickRate));
+		const flushTicks = Math.max(1, Math.floor(HOUR_MS / tickRate));
 		let lastProgress = started;
 		let lastProgressTick = 0;
 		const sent = { milestones: 0, snapshots: 0, spikes: 0 };
@@ -168,6 +170,12 @@ export class SimulationEngine {
 			for (let tick = 0; tick < totalTicks; tick++) {
 				this.tick(tick % achievementTicks === 0);
 				if ((tick + 1) % snapshotTicks === 0 && tick + 1 < totalTicks) this.takeSnapshot();
+				/**
+				 * Every state write queues the effect of `connectDeriveds` again, and this loop never yields to the microtask that empties
+				 * Svelte's queue: unflushed it grows by ~15M entries per simulated day (8.8 GB at 400 h). Once per simulated hour, because a
+				 * flush per simulated minute keeps ~25 MB of heap per simulated day instead of ~4 MB.
+				 */
+				if ((tick + 1) % flushTicks === 0) flushSync();
 				if (!onProgress || tick % PROGRESS_CHECK_TICKS !== 0) continue;
 
 				const now = performance.now();
