@@ -107,7 +107,7 @@
 	});
 
 	/** The sign-in welcome plays over the atom, right where the first hints point. */
-	const visible = $derived(current && pending.includes(current) && !ui.activeModal && !realmManager.introPlaying && !supabaseAuth.welcome ? current : null);
+	const visible = $derived(current && pending.includes(current) && !ui.activeModal && !realmManager.introPlaying && !realmManager.shipIntroPlaying && !supabaseAuth.welcome ? current : null);
 
 	/** Space between the target and its halo, a round halo breathes further out. */
 	const pad = $derived(visible?.round ? 14 : 4);

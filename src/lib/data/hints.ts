@@ -11,6 +11,7 @@ import { SKILL_UPGRADES } from '#data/skillTree.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager, TUNING_DEFAULT } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
@@ -358,6 +359,16 @@ export const HINTS: Hint[] = [
 		targets: ['[data-hint="cosmos-table"]'],
 		text: 'The Periodic Table lives here and in the menu. Open it whenever an element is ready.',
 		title: 'The Periodic Table',
+	},
+	{
+		done: () => realmManager.cosmosPanel === 'ship' || Object.keys(galaxyManager.parts).length > 0,
+		id: 'cosmos:ship',
+		placement: 'bottom',
+		realm: 'cosmos',
+		show: () => galaxyManager.unlocked && galaxyManager.introSeen,
+		targets: ['[data-hint="cosmos-ship"]'],
+		text: 'Every element you identify unlocks a part of your starship. Build the ones you can here.',
+		title: 'The Starship',
 	},
 	{
 		dock: 'top',

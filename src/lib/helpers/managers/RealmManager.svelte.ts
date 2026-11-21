@@ -29,6 +29,8 @@ class RealmManager {
 	introFocus: number | null = null;
 	/** The Periodic Table's introduction covers the whole page while it plays. */
 	introPlaying = $state(false);
+	/** The shipyard's presentation plays over the Cosmos scene, which keeps rendering behind it. It ends with the Cosmos, the Table and a save load. */
+	shipIntroPlaying = $state(false);
 	/** Element the Table selects on its next mount, read once. */
 	tableFocus = $state<number | null>(null);
 
@@ -42,7 +44,10 @@ class RealmManager {
 
 	set cosmosOpen(open: boolean) {
 		this.#cosmosOpen = open;
-		if (!open) this.cosmosPanel = null;
+		if (!open) {
+			this.cosmosPanel = null;
+			this.shipIntroPlaying = false;
+		}
 	}
 
 	/** The Periodic Table is a page-level view above every realm and the Cosmos. */
@@ -52,7 +57,10 @@ class RealmManager {
 
 	set tableOpen(open: boolean) {
 		this.#tableOpen = open;
-		if (open) this.cosmosPanel = null;
+		if (open) {
+			this.cosmosPanel = null;
+			this.shipIntroPlaying = false;
+		}
 	}
 
 	get selectedRealmId() {
@@ -139,6 +147,11 @@ class RealmManager {
 		this.introPlaying = true;
 	}
 
+	playShipIntro() {
+		perfTracker.action('galaxy:intro');
+		this.shipIntroPlaying = true;
+	}
+
 	/** A loaded save can lock the Table, so nothing that shows it stays set. */
 	resetTable() {
 		this.introFocus = null;
@@ -158,4 +171,5 @@ export const realmManager = new RealmManager();
 gameManager.beforeLoad = () => {
 	realmManager.resetTable();
 	realmManager.cosmosPanel = null;
+	realmManager.shipIntroPlaying = false;
 };

@@ -176,7 +176,7 @@ class SkyThumbnails {
 		document.addEventListener('visibilitychange', this.#onVisibility);
 		this.#stopTracking = $effect.root(() => {
 			$effect(() => {
-				this.#active = ui.activeModal === null && !realmManager.tableOpen && !realmManager.introPlaying;
+				this.#active = ui.activeModal === null && !realmManager.tableOpen && !realmManager.introPlaying && !realmManager.shipIntroPlaying;
 				this.#update();
 			});
 		});

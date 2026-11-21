@@ -35,6 +35,7 @@
 	import AppWatcher from '#components/system/AppWatcher.svelte';
 	import AutoSaveIndicator from '#components/system/AutoSaveIndicator.svelte';
 	import CosmosWatcher from '#components/system/CosmosWatcher.svelte';
+	import GalaxyWatcher from '#components/system/GalaxyWatcher.svelte';
 	import PeriodicWatcher from '#components/system/PeriodicWatcher.svelte';
 	import { onMount, untrack, type Component } from 'svelte';
 
@@ -238,6 +239,7 @@
 	<AutoSaveIndicator />
 	<AppWatcher />
 	<CosmosWatcher />
+	<GalaxyWatcher />
 	<PeriodicWatcher />
 	<Canvas />
 	<RealmSwitcher />

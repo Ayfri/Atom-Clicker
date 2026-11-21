@@ -23,6 +23,7 @@
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import Blueprint from '#components/cosmos/Blueprint.svelte';
 	import ShipPanel from '#components/cosmos/galaxy/ShipPanel.svelte';
+	import ShipyardIntro from '#components/cosmos/galaxy/ShipyardIntro.svelte';
 	import Iris from '#components/cosmos/Iris.svelte';
 	import ObjectPanel from '#components/cosmos/ObjectPanel.svelte';
 	import SiteLine from '#components/cosmos/SiteLine.svelte';
@@ -83,7 +84,7 @@
 		const hud = { arrow, progress: progressRing };
 		const target = canvas;
 		const discovered = untrack(() => [...cosmosManager.discovered]);
-		const ship = untrack(() => (galaxyManager.unlocked ? galaxyManager.progress : undefined));
+		const ship = untrack(() => (galaxyManager.unlocked && galaxyManager.introSeen ? galaxyManager.progress : undefined));
 		const focus = untrack(() => realmManager.cosmosFocus) ?? getItem(FOCUS_KEY, 'sessionStorage') ?? undefined;
 		untrack(() => (realmManager.cosmosFocus = null));
 		let created: CosmosScene | null = null;
@@ -102,6 +103,9 @@
 				onClick: (id, x, y) => cosmosManager.click(id) && cosmosFx.click(id, { x, y }),
 				onDiscover: id => cosmosManager.discover(id),
 				onGuestStar: (x, y) => catchGuestStar(x, y),
+				onShip: () => {
+					if (galaxyManager.unlocked && galaxyManager.introSeen && !realmManager.shipIntroPlaying) realmManager.cosmosPanel = 'ship';
+				},
 				...getJSON<CosmosView>(VIEW_KEY, { orbits: true, realistic: false }),
 				ship,
 				timestamps: dev,
@@ -139,8 +143,8 @@
 	onMount(() => {
 		let key = 0;
 		const timer = setInterval(() => {
-			/** Behind a modal, the Table, the introduction or a hidden tab nobody sees a popup, and its CSS animation would still run. */
-			if (!actionable || document.hidden) {
+			/** Behind a modal, the Table, an introduction or a hidden tab nobody sees a popup, and its CSS animation would still run. */
+			if (!actionable || realmManager.shipIntroPlaying || document.hidden) {
 				if (popups.length) popups = [];
 				return;
 			}
@@ -175,22 +179,40 @@
 	$effect(() => {
 		if (periodicManager.unlocked && !periodicManager.introSeen && scene?.mode === 'overview' && actionable) realmManager.playIntro();
 	});
+
+	/** The shipyard's presentation waits for the Table's when that one is still due, and plays once for a save that already has its elements too. */
+	$effect(() => {
+		const tableDue = periodicManager.unlocked && !periodicManager.introSeen;
+		if (galaxyManager.unlocked && !galaxyManager.introSeen && !tableDue && scene?.mode === 'overview' && actionable && !realmManager.shipIntroPlaying) {
+			realmManager.playShipIntro();
+		}
+	});
 	$effect(() => scene?.setPaused(!actionable));
 	$effect(() => fx?.setActive(actionable));
 	$effect(() => scene?.setBuilding(research !== null));
 	$effect(() => scene?.setLimit(cosmosManager.limit));
-	$effect(() => scene?.setShip(galaxyManager.unlocked ? galaxyManager.progress : null));
-
-	/** Opening the sheet flies to the ship from wherever the camera is, closing it flies back to the home view. */
+	/** Nothing of the ship shows before its presentation, which gives it to the scene itself and is not interrupted here. */
 	$effect(() => {
-		if (!scene) return;
+		if (realmManager.shipIntroPlaying) return;
+		scene?.setShip(galaxyManager.unlocked && galaxyManager.introSeen ? galaxyManager.progress : null);
+	});
+
+	$effect(() => scene?.setShipSheet(shipOpen));
+
+	/**
+	 * Opening the sheet flies to the ship from wherever the camera is, closing it flies back to the home view. It waits for the overview (a
+	 * scene still flying in can't go to the ship yet) and for the presentation to end, which leaves the camera on the ship only if the sheet
+	 * is open: a save loaded while it played leaves nothing to show.
+	 */
+	$effect(() => {
+		if (scene?.mode !== 'overview' || realmManager.shipIntroPlaying) return;
 		const open = shipOpen;
 		untrack(() => (open ? scene?.focusShip() : scene?.leaveShip()));
 	});
 
 	/** A tap on an object ends the ship view by focusing it, the sheet closes with it. */
 	$effect(() => {
-		if (shipOpen && scene && !scene.shipView) realmManager.cosmosPanel = null;
+		if (shipOpen && scene?.mode === 'overview' && !realmManager.shipIntroPlaying && !scene.shipView) realmManager.cosmosPanel = null;
 	});
 
 	/** An object asked for while the scene is up. A scene still loading reads it at creation, and the effect drops what it can't fly to now. */
@@ -304,7 +326,7 @@
 	<div class="absolute inset-0 overflow-hidden">
 		<canvas
 			bind:this={canvas}
-			class={['pointer-events-auto z-0 h-full w-full touch-none', hovered && 'cursor-pointer']}
+			class={['pointer-events-auto z-0 h-full w-full touch-none', (hovered || (scene?.shipHovered && !shipOpen)) && 'cursor-pointer']}
 			in:lookUp|global={{ lag: 0.35 }}
 			onpointerdown={() => (settingsOpen = false)}
 			out:lookUp|global={{ duration: 600, easing: cubicIn, lag: 0.35 }}
@@ -323,7 +345,7 @@
 			out:horizon|global={{ duration: 600, easing: cubicIn }}
 		></div>
 
-		{#if hovered}
+		{#if hovered && !realmManager.shipIntroPlaying}
 			<p
 				class="pointer-events-none fixed z-10 flex items-center gap-2 rounded-md bg-cosmos-hud/95 px-2.5 py-1.5 text-xs shadow-lg ring-1 ring-white/10"
 				style:left="{pointer.x + 14}px"
@@ -385,7 +407,10 @@
 		{/if}
 
 		<header
-			class="pointer-events-none absolute inset-x-0 top-0 z-25 flex flex-wrap items-start justify-between gap-x-3 gap-y-1 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]"
+			class={[
+				'pointer-events-none absolute inset-x-0 top-0 z-25 flex flex-wrap items-start justify-between gap-x-3 gap-y-1 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-[opacity,visibility] duration-500 sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]',
+				realmManager.shipIntroPlaying && 'invisible opacity-0',
+			]}
 			in:fly|global={{ delay: 450, duration: 400, y: -12 }}
 		>
 			{#if dev && scene}
@@ -427,7 +452,7 @@
 							settingsOpen = false;
 						},
 					})}
-					{#if galaxyManager.unlocked}
+					{#if galaxyManager.unlocked && galaxyManager.introSeen}
 						<span
 							class="relative inline-flex rounded-lg"
 							in:reveal
@@ -557,9 +582,14 @@
 			<p class="absolute inset-x-0 top-1/2 px-6 text-center text-sm text-red-300">The 3D view failed to start: {failure}</p>
 		{:else if !scene}
 			<p class="absolute inset-x-0 top-1/2 text-center text-sm text-white/50">Loading the cosmos…</p>
+		{:else if realmManager.shipIntroPlaying}
+			<ShipyardIntro {scene} />
 		{:else if mode === 'overview'}
 			{#if shipOpen}
-				<div class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[calc(50%-var(--cosmos-dock-height)-0.75rem)] flex-col md:inset-x-auto md:right-4 md:w-96">
+				<!-- On desktop the sheet takes the Sky list's column on the left: the realm switcher owns the bottom right corner. -->
+				<div
+					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[calc(50%-var(--cosmos-dock-height)-0.75rem)] flex-col md:inset-x-auto md:top-28 md:bottom-auto md:left-4 md:max-h-[calc(100%-17rem)] md:w-96"
+				>
 					<ShipPanel onClose={() => (realmManager.cosmosPanel = null)} />
 				</div>
 			{/if}

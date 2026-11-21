@@ -7,6 +7,7 @@ beforeEach(() => {
 	realmManager.cosmosOpen = false;
 	realmManager.tableOpen = false;
 	realmManager.cosmosPanel = null;
+	realmManager.shipIntroPlaying = false;
 });
 
 function openShipPanel() {
@@ -40,5 +41,43 @@ describe('cosmosPanel', () => {
 		realmManager.cosmosOpen = true;
 		realmManager.tableOpen = false;
 		expect(realmManager.cosmosPanel).toBe('ship');
+	});
+});
+
+describe('shipIntroPlaying', () => {
+	test('is independent of the Periodic Table introduction', () => {
+		realmManager.cosmosOpen = true;
+		realmManager.playShipIntro();
+		expect(realmManager.shipIntroPlaying).toBe(true);
+		expect(realmManager.introPlaying).toBe(false);
+	});
+
+	test('ends with the Cosmos, so a reopened Cosmos plays it again from the trigger', () => {
+		realmManager.cosmosOpen = true;
+		realmManager.playShipIntro();
+		realmManager.cosmosOpen = false;
+		expect(realmManager.shipIntroPlaying).toBe(false);
+	});
+
+	test('ends when the Periodic Table opens over it', () => {
+		realmManager.cosmosOpen = true;
+		realmManager.playShipIntro();
+		realmManager.tableOpen = true;
+		expect(realmManager.shipIntroPlaying).toBe(false);
+	});
+
+	test('ends on a save load', () => {
+		realmManager.cosmosOpen = true;
+		realmManager.playShipIntro();
+		gameManager.loadSaveData(gameManager.getCurrentState());
+		expect(realmManager.shipIntroPlaying).toBe(false);
+	});
+
+	test('survives the Table closing and the Cosmos opening again', () => {
+		realmManager.cosmosOpen = true;
+		realmManager.playShipIntro();
+		realmManager.tableOpen = false;
+		realmManager.cosmosOpen = true;
+		expect(realmManager.shipIntroPlaying).toBe(true);
 	});
 });
