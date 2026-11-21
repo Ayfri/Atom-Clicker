@@ -1,6 +1,7 @@
 import { Box3, BoxGeometry, BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, Matrix4, Quaternion, SphereGeometry, Vector3 } from 'three/webgpu';
 import { PART_IDS, type PartId } from '#data/starship.js';
 import { accented, Buildable } from './buildable.js';
+import { OcclusionBake, unoccluded } from './occlusion.js';
 import { UP } from './space.js';
 
 export type ShipParts = Readonly<Record<PartId, number>>;
@@ -20,22 +21,49 @@ const AXES = [0, 1, 2, 3].map(i => i * QUARTER_TURN);
  */
 const SINK = 0.01;
 
-/** Cylinder along the ship's +X axis from `from` to `to`. Three's cylinders stand along Y, so the geometry is turned, not the mesh. */
-const rod = (radius: number, from: number, to: number, radial = RADIAL) =>
-	new CylinderGeometry(radius, radius, to - from, radial).rotateZ(-QUARTER_TURN).translate((from + to) / 2, 0, 0);
+/**
+ * Distance between the vertices of a part. The ambient occlusion is stored per vertex, so a contact only darkens if a vertex stands
+ * near it: faces and sides longer than this are cut into rings and cells.
+ */
+const GRID = 0.05;
+const cuts = (length: number) => Math.max(1, Math.ceil(length / GRID));
 
-/** Cone along +X from `from` to `to`, `rear` wide at the back and `front` at the nose end. */
+/** Cylinder along the ship's +X axis from `from` to `to`, its caps cut into rings like its side. */
+const rod = (radius: number, from: number, to: number, radial = RADIAL) =>
+	revolve(
+		[
+			[from, 0],
+			[from, radius],
+			[to, radius],
+			[to, 0],
+		],
+		radial,
+	);
+
+/** Cone along +X from `from` to `to`, `rear` wide at the back and `front` at the nose end. Three's cylinders stand along Y, so the geometry is turned, not the mesh. */
 const cone = (rear: number, front: number, from: number, to: number, radial = RADIAL) =>
-	new CylinderGeometry(front, rear, to - from, radial).rotateZ(-QUARTER_TURN).translate((from + to) / 2, 0, 0);
+	new CylinderGeometry(front, rear, to - from, radial, cuts(to - from))
+		.rotateZ(-QUARTER_TURN)
+		.translate((from + to) / 2, 0, 0);
 
 type Profile = readonly (readonly [x: number, radius: number])[];
+
+/** The profile with every segment longer than `GRID` cut in equal parts, they keep their slope, except the segments listed in `open`. */
+const densify = (profile: Profile, open: readonly number[]): Profile =>
+	profile.flatMap(([x0, r0], i) => {
+		const [x1, r1] = profile[i + 1] ?? [x0, r0];
+		const parts = open.includes(i) ? 1 : cuts(Math.hypot(x1 - x0, r1 - r0));
+		return Array.from({ length: parts }, (_, part) => [x0 + ((x1 - x0) * part) / parts, r0 + ((r1 - r0) * part) / parts] as const);
+	});
 
 /**
  * Solid of revolution around the ship's X axis, from `[x, radius]` points going from the axis out and back (counterclockwise seen with x
  * to the right and the radius up). Every segment is shaded along its own slope with a hard edge to the next, so a short segment at a rim is
- * a chamfer that catches the light, and a round part still has smooth normals around the axis.
+ * a chamfer that catches the light, and a round part still has smooth normals around the axis. The segments listed in `open` are never
+ * cut: a face that nothing ever stands against has no occlusion to hold.
  */
-const revolve = (profile: Profile, radial = RADIAL) => {
+const revolve = (rough: Profile, radial = RADIAL, open: readonly number[] = []) => {
+	const profile = densify(rough, open);
 	const [positions, normals, uvs, indices]: [number[], number[], number[], number[]] = [[], [], [], []];
 	for (let i = 0; i + 1 < profile.length; i++) {
 		const [x0, r0] = profile[i];
@@ -60,10 +88,10 @@ const revolve = (profile: Profile, radial = RADIAL) => {
 
 /** Box of `length` along X, `radial` outward and `across` sideways, its center `radius` out from the axis at `angle`. */
 const panel = (length: number, radial: number, across: number, x: number, radius: number, angle: number) =>
-	new BoxGeometry(length, radial, across).rotateX(angle).translate(x, radius * Math.cos(angle), radius * Math.sin(angle));
+	new BoxGeometry(length, radial, across, cuts(length), cuts(radial), cuts(across)).rotateX(angle).translate(x, radius * Math.cos(angle), radius * Math.sin(angle));
 
 const strut = (from: Vector3, to: Vector3, radius = 0.012) =>
-	new CylinderGeometry(radius, radius, from.distanceTo(to), 6).applyMatrix4(
+	new CylinderGeometry(radius, radius, from.distanceTo(to), 6, cuts(from.distanceTo(to))).applyMatrix4(
 		new Matrix4().compose(new Vector3().lerpVectors(from, to, 0.5), new Quaternion().setFromUnitVectors(UP, to.clone().sub(from).normalize()), new Vector3(1, 1, 1)),
 	);
 
@@ -120,7 +148,7 @@ const dish = () => [
 
 /** A generator on the end of the boom, `side` is 1 or -1, its cooling fins in the accent color. */
 const generator = (side: number) => [
-	new CylinderGeometry(0.026, 0.026, 0.09, 12).translate(0.06, side * 0.3, 0),
+	new CylinderGeometry(0.026, 0.026, 0.09, 12, 3).translate(0.06, side * 0.3, 0),
 	...[0.27, 0.3, 0.33].map(y => accented(new CylinderGeometry(0.048, 0.048, 0.006, 12).translate(0.06, side * y, 0))),
 ];
 
@@ -187,6 +215,7 @@ export class Starship {
 						[-0.48, 0],
 					],
 					56,
+					[0],
 				),
 			],
 			'y',
@@ -213,7 +242,7 @@ export class Starship {
 			{ accent: '#8d949f', base: '#23262c', gloss: 0.06 },
 		),
 		rods: new Buildable(controlRods(), 'x', { accent: '#c8ccd2', base: '#2d3036', gloss: 0.5 }),
-		rtg: new Buildable([new CylinderGeometry(0.012, 0.012, 0.64, 8).translate(0.06, 0, 0), ...generator(1), ...generator(-1)], 'y', { accent: '#b8bdc6', base: '#2a2c32', gloss: 0.5 }),
+		rtg: new Buildable([new CylinderGeometry(0.012, 0.012, 0.64, 8, cuts(0.64)).translate(0.06, 0, 0), ...generator(1), ...generator(-1)], 'y', { accent: '#b8bdc6', base: '#2a2c32', gloss: 0.5 }),
 		shadow: new Buildable(
 			[
 				revolve(
@@ -265,12 +294,44 @@ export class Starship {
 	/** Radius of the sphere around `center` that holds the whole ship. */
 	readonly radius: number;
 
+	/**
+	 * The occlusion of each part once baked, kept for the whole page: the model is the same every time, so a ship created when the Cosmos
+	 * reopens gets it at once instead of baking again. About 40 KB (9000 floats).
+	 */
+	static readonly baked = new Map<PartId, Float32Array>();
+	#bake: OcclusionBake | null = null;
+
 	constructor() {
 		for (const id of PART_IDS) this.group.add(this.parts[id].group);
+		const geometries = PART_IDS.map(id => this.parts[id].mesh.geometry);
+		const pending = PART_IDS.filter(id => !Starship.baked.has(id));
+		for (const id of PART_IDS) {
+			const cached = Starship.baked.get(id);
+			this.parts[id].mesh.geometry.setAttribute('occlusion', cached ? new Float32BufferAttribute(cached, 1) : unoccluded(this.parts[id].mesh.geometry));
+		}
+		if (pending.length) {
+			this.#bake = new OcclusionBake(geometries, pending.map(id => this.parts[id].mesh.geometry), (index, occlusion) => {
+				occlusion.needsUpdate = true;
+				Starship.baked.set(pending[index], occlusion.array as Float32Array);
+			});
+		}
 		this.group.scale.setScalar(SHIP_LENGTH);
 		const box = new Box3().setFromObject(this.group);
 		box.getCenter(this.center);
 		this.radius = box.getSize(new Vector3()).length() / 2;
+	}
+
+	/** Whether some part still waits for its occlusion. */
+	get baking() {
+		return this.#bake !== null;
+	}
+
+	/**
+	 * Bakes the occlusion of the parts that have none yet, in build order, for about `budgetMs` (all of it by default). A part shows no
+	 * occlusion until its bake is done.
+	 */
+	bake(budgetMs = Infinity) {
+		if (this.#bake?.step(budgetMs)) this.#bake = null;
 	}
 
 	/**

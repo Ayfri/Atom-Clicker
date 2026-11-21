@@ -64,6 +64,10 @@ const onSunSide = smoothstep(0, 0.25, sunFacing);
 const exposure = mix(1, sunlight, realism);
 /** Lightens the edges facing away from the camera, which separates a part from the one behind it. */
 const rim = fresnel.pow(3).mul(0.1);
+/** Baked per vertex by `occlude`: how much of the sky a point of the paint sees, 1 in the open. */
+const shade = attribute('occlusion', 'float');
+/** The light of the Sun is blocked less than the light of the sky, so the creases of the sunlit side keep most of their brightness. */
+const directShade = mix(1, shade, 0.6);
 const SPACE = color('#04060a');
 const EARTH_REFLECTION = color('#6f98dc');
 
@@ -118,7 +122,8 @@ export const accented = (geometry: BufferGeometry) => geometry.setAttribute('acc
  * One part of a model with three states: a cyan wireframe (not built), solid metal (built), or metal up to a front moving along the
  * `axis` with the wireframe beyond it. The geometries are merged once, the build is a shader mask driven by `progress`. The metal is
  * painted in the shader (clean paint, a few seams, light from the Sun and the Earth, no texture): everything that differs between
- * parts is a uniform, so the parts built along the same axis share one shader.
+ * parts is a uniform, so the parts built along the same axis share one shader. The geometry needs an `occlusion` attribute (see `occlude`),
+ * which darkens the light of the sky and, less, the Sun's, in the creases.
  * @example const hull = new Buildable([cylinder, nose], 'x', { accent: '#46526a', base: '#e6e9ed', gloss: 0.2 }); hull.set(0.5);
  */
 export class Buildable {
@@ -165,10 +170,10 @@ export class Buildable {
 		const reflectivity = shine.mul(oneMinus(dot(normal, toCamera).saturate()).pow(3).mul(0.5).add(0.15));
 		const sheen = mix(vec3(1), surface.mul(1.3), shine);
 		const earthLight = saturate(dot(normal, toEarth).mul(0.5).add(0.5)).pow(2);
-		const lit = surface.mul(sunlit.add(EARTHSHINE.mul(earthLight).mul(0.22)).add(AMBIENT));
+		const lit = surface.mul(sunlit.mul(directShade).add(EARTHSHINE.mul(earthLight).mul(0.22).add(AMBIENT).mul(shade)));
 
 		const metal = new MeshBasicNodeMaterial();
-		metal.colorNode = mix(lit.add(sheen.mul(sunGlint)).add(sheen.mul(mirrored).mul(reflectivity)).add(rim), color(CYAN).mul(1.5), glow);
+		metal.colorNode = mix(lit.add(sheen.mul(sunGlint).mul(directShade)).add(sheen.mul(mirrored).mul(reflectivity).mul(shade)).add(rim), color(CYAN).mul(1.5), glow);
 		metal.maskNode = progressAlong.lessThanEqual(front);
 		const wire = new LineBasicNodeMaterial({ color: CYAN, depthWrite: false, opacity: 0.55, transparent: true });
 		wire.maskNode = progressAlong.greaterThan(front);
