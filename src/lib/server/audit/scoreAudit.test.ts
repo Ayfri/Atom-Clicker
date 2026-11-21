@@ -13,6 +13,7 @@ import { UPGRADES } from '#data/upgrades.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { EffectTable } from '#helpers/effects.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { IONIZE_CPM, IONIZE_CPM_STEP, IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { measureRunBounds } from '#helpers/audit/runBounds.js';
@@ -85,6 +86,13 @@ describe('honest states', () => {
 			pairs++;
 		}
 		expect(pairs).toBeGreaterThan(5);
+	});
+
+	test('pass with ship parts paid, and the audit leaves the shipyard empty', () => {
+		const entry = structuredClone(lateRun());
+		entry.state.galaxy = { charts: ['a', 'b'], parts: { hull: 1e15, pulse: 1e6 } };
+		expect(audit(entry).issues).toEqual([]);
+		expect(galaxyManager.getState()).toEqual({ charts: [], parts: {} });
 	});
 
 	test('read the score from the state, never from the client', () => {

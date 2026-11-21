@@ -1,7 +1,7 @@
 import type { DailyStats } from '#data/dailyQuests.js';
 import { TUNING } from '#data/elements.js';
 import { RealmTypes } from '#data/realms.js';
-import type { ChromaticState, CosmosState, PeriodicState, RealmState, Settings } from '#lib/types/game.js';
+import type { ChromaticState, CosmosState, GalaxyState, PeriodicState, RealmState, Settings } from '#lib/types/game.js';
 
 /** `resetLayer(n)` resets every stat whose layer is 1 to n, NEVER stats always stay and SPECIAL ones are handled by their own code. */
 export const LAYERS = {
@@ -51,6 +51,7 @@ export const statsConfig = {
 		} satisfies DailyStats,
 		layer: LAYERS.NEVER,
 	},
+	galaxy: { defaultValue: { charts: [], parts: {} } satisfies GalaxyState, layer: LAYERS.NEVER },
 	generators: { defaultValue: {}, layer: LAYERS.PROTONIZER },
 	highestAPS: { defaultValue: 0, layer: LAYERS.NEVER },
 	highestAPSRun: { defaultValue: 0, layer: LAYERS.ELECTRONIZE },

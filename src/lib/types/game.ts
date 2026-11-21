@@ -6,6 +6,7 @@ import type { GeneratorType } from '#data/generators.js';
 import type { IconName } from '#data/iconNames.js';
 import type { RealmType } from '#data/realms.js';
 import type { SiteId } from '#data/sites.js';
+import type { PaidPartId } from '#data/starship.js';
 import type { UpgradeCategory } from '#data/upgrades.js';
 import type { GameManager } from '#helpers/managers/GameManager.svelte.js';
 import type { IconStackSpec } from '#helpers/iconStacks.js';
@@ -134,6 +135,13 @@ export interface EffectSource {
 
 export type FeatureState = Record<FeatureType, boolean>;
 
+export interface GalaxyState {
+	/** Ids of the nearby stars measured for the star charts, at most `CHARTS_NEEDED`. */
+	charts: string[];
+	/** Amount of each paid part's price already poured, in the price's own currency. */
+	parts: Partial<Record<PaidPartId, number>>;
+}
+
 /** Base rate and cost always come from `GENERATORS`, so a rebalance reaches existing saves. */
 export interface Generator {
 	count: number;
@@ -207,6 +215,7 @@ export interface GameState {
 	currencies: CurrencyStateMap;
 	currencyBoosts: CurrencyBoosts;
 	dailyStats: DailyStats;
+	galaxy: GalaxyState;
 	generators: Partial<Record<GeneratorType, Generator>>;
 	highestAPS: number;
 	highestAPSRun: number;

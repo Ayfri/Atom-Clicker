@@ -18,6 +18,7 @@ import { EffectTable, mul } from '#helpers/effects.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { TutorialManager } from '#helpers/managers/TutorialManager.svelte.js';
@@ -44,6 +45,7 @@ import type {
 	CosmosState,
 	CurrencyBoosts,
 	EffectSource,
+	GalaxyState,
 	GameState,
 	Generator,
 	OfflineProgressSummary,
@@ -155,6 +157,14 @@ export class GameManager {
 	}
 	set cosmos(state: CosmosState) {
 		cosmosManager.loadState(state);
+	}
+
+	/** GalaxyManager owns the shipyard, this accessor only exposes it to the save and reset loops. */
+	get galaxy(): GalaxyState {
+		return galaxyManager.getState();
+	}
+	set galaxy(state: GalaxyState) {
+		galaxyManager.loadState(state);
 	}
 
 	/** PeriodicManager owns the Table, this accessor only exposes it to the save and reset loops. */
@@ -621,6 +631,7 @@ export class GameManager {
 			currencies: this.currencies,
 			currencyBoosts: this.currencyBoosts,
 			dailyStats: this.dailyStats,
+			galaxy: this.galaxy,
 			generators: this.generators,
 			highestAPS: this.highestAPS,
 			highestAPSRun: this.highestAPSRun,
