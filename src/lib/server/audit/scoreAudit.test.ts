@@ -90,9 +90,9 @@ describe('honest states', () => {
 
 	test('pass with ship parts paid, and the audit leaves the shipyard empty', () => {
 		const entry = structuredClone(lateRun());
-		entry.state.galaxy = { charts: ['a', 'b'], parts: { hull: 1e15, pulse: 1e6 } };
+		entry.state.galaxy = { charts: ['a', 'b'], introSeen: true, parts: { pulse: 1e6, truss: 1e15 } };
 		expect(audit(entry).issues).toEqual([]);
-		expect(galaxyManager.getState()).toEqual({ charts: [], parts: {} });
+		expect(galaxyManager.getState()).toEqual({ charts: [], introSeen: false, parts: {} });
 	});
 
 	test('read the score from the state, never from the client', () => {

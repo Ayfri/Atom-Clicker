@@ -138,6 +138,8 @@ export type FeatureState = Record<FeatureType, boolean>;
 export interface GalaxyState {
 	/** Ids of the nearby stars measured for the star charts, at most `CHARTS_NEEDED`. */
 	charts: string[];
+	/** Whether the shipyard's presentation already played. */
+	introSeen: boolean;
 	/** Amount of each paid part's price already poured, in the price's own currency. */
 	parts: Partial<Record<PaidPartId, number>>;
 }

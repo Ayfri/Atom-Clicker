@@ -1,4 +1,4 @@
-import { CHARTS_NEEDED, PAID_PART_IDS, PAID_PARTS, type PaidPartId, PART_IDS, type PartId, SHIPYARD_ELEMENTS } from '#data/starship.js';
+import { CHARTS_NEEDED, CHARTS_PART, PAID_PART_IDS, PAID_PARTS, type PaidPartId, PART_IDS, type PartId, SHIPYARD_ELEMENTS } from '#data/starship.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import type { GalaxyState } from '#lib/types/game.js';
@@ -7,6 +7,8 @@ import type { GalaxyState } from '#lib/types/game.js';
 class GalaxyManager {
 	/** Ids of the measured stars, one per chart. */
 	charts = $state.raw<string[]>([]);
+	/** Whether the shipyard's presentation already played. */
+	introSeen = $state(false);
 	/** Amount of each paid part's price already poured, in the currency of that price. */
 	parts = $state.raw<Partial<Record<PaidPartId, number>>>({});
 
@@ -20,9 +22,9 @@ class GalaxyManager {
 
 	shipReady = $derived(PART_IDS.every(id => this.progress[id] === 1));
 
-	/** Measures a nearby star for the charts, once per star. Returns whether it was added. */
+	/** Measures a nearby star for the charts, once per star and only through the finished telescope. Returns whether it was added. */
 	chart(starId: string): boolean {
-		if (!this.unlocked || this.charts.includes(starId) || this.charts.length >= CHARTS_NEEDED) return false;
+		if (this.progress[CHARTS_PART] < 1 || this.charts.includes(starId) || this.charts.length >= CHARTS_NEEDED) return false;
 		this.charts = [...this.charts, starId];
 		return true;
 	}
@@ -44,13 +46,14 @@ class GalaxyManager {
 	}
 
 	getState(): GalaxyState {
-		return { charts: this.charts, parts: this.parts };
+		return { charts: this.charts, introSeen: this.introSeen, parts: this.parts };
 	}
 
 	/** Drops what a tampered or future save can't hold: unknown parts, paid amounts outside [0, price] or not finite, empty, repeated or surplus charts. */
 	loadState(state: GalaxyState) {
 		const charts = Array.isArray(state.charts) ? state.charts : [];
 		this.charts = [...new Set(charts.filter(id => typeof id === 'string' && id !== ''))].slice(0, CHARTS_NEEDED);
+		this.introSeen = state.introSeen === true;
 		this.parts = Object.fromEntries(
 			PAID_PART_IDS.flatMap(id => {
 				const paid = state.parts?.[id];

@@ -35,7 +35,7 @@ import { detail, exposure, glare, realism } from './shading.js';
 import { Nebula, Sky } from './sky.js';
 import { DEEP_SKY_DISTANCE, EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, GALAXY_CORE, ORIGIN, SKY_DISTANCE, SUN_RADIUS, UP } from './space.js';
 import { PlanetMarkers, signalSprite } from './sprites.js';
-import { SHIP_LENGTH, type ShipParts, Starship } from './starship.js';
+import { type ShipParts, Starship } from './starship.js';
 import { Sun } from './sun.js';
 
 type CosmosMode = 'discovery' | 'intro' | 'observe' | 'overview';
@@ -64,6 +64,8 @@ interface CosmosOptions {
 	onDiscover: (id: string) => void;
 	/** Called with the screen position of a tap that caught the guest star. */
 	onGuestStar: (x: number, y: number) => void;
+	/** Called by a tap on the ship, near enough to its center or its outline, picked before the sky behind it. */
+	onShip: () => void;
 	orbits: boolean;
 	/** The quality the player picked, without one the scene starts high and drops to low by itself if its first seconds run slow. */
 	quality?: CosmosQuality;
@@ -115,8 +117,21 @@ const ORBIT_FADE = 0.2;
 const IDLE_FRAME = 1000 / 30;
 /** Where the starship parks from the Earth's center: toward the Sun, along the Earth's orbit and above the ecliptic. */
 const SHIP_SPOT = { above: 1.7, side: -0.9, sunward: 1 };
-/** Camera of the ship view from the ship, same axes. It looks `drop` under the ship: the ship sits in the upper half of a phone screen, the Earth's limb under it. */
-const SHIP_VIEW = { above: 0.2, drop: 0.45, side: 0.3, sunward: 3.4 };
+/** Opening camera of the ship view from the ship's center, same axes. The player's orbit starts from there. */
+const SHIP_VIEW = { above: 0.2, side: 0.3, sunward: 3.4 };
+/** Screen radius, in CSS px, around the ship's center that counts as a tap on the ship: a fingertip on a ship a few px wide. */
+const SHIP_PICK_RADIUS = 28;
+/** The ship view orbits no closer than this many radii of the ship's bounding sphere, so the camera never ends up inside a part. */
+const SHIP_CLOSEST = 1.15;
+/** The ship view zooms out to this many times its opening distance. */
+const SHIP_ZOOM_OUT = 1.3;
+/** The camera stays this many Earth radii from the Earth's center in the ship view, atmosphere included. */
+const SHIP_EARTH_CLEARANCE = 1.12;
+/**
+ * What the shipyard sheet leaves free, in the same units as the screen: on a phone (under `breakpoint` px) the sheet fills the bottom
+ * `phone` of the height and the HUD the top `hud`, on a wider screen it is a `column` px column on the left.
+ */
+const SHIP_SHEET = { breakpoint: 768, column: 400, hud: 0.15, phone: 0.5 };
 /** Where the nose points, same axes: across that view, a little up and toward the camera, so the ship is seen three-quarter. */
 const SHIP_HEADING = { above: 0.35, side: -0.8, sunward: 0.35 };
 const CLICKABLE = new Set(CLICKABLE_OBJECTS.map(object => object.id));
@@ -143,6 +158,8 @@ export class CosmosScene {
 	/** A guest star is flaring in the sky. */
 	guestStar = $state(false);
 	hovered = $state<string | null>(null);
+	/** The pointer is over the ship, which `onShip` answers to. */
+	shipHovered = $state(false);
 	mode = $state<CosmosMode>('intro');
 	orbits = $state(true);
 	quality = $state<CosmosQuality>('high');
@@ -171,6 +188,7 @@ export class CosmosScene {
 	readonly #onClick: (id: string, x: number, y: number) => void;
 	readonly #onDiscover: (id: string) => void;
 	readonly #onGuestStar: (x: number, y: number) => void;
+	readonly #onShip: () => void;
 	/** The follow step and the zoom offset of `#updateOverview`. */
 	readonly #overview = { delta: new Vector3(), offset: new Vector3() };
 	readonly #pipeline: RenderPipeline;
@@ -182,16 +200,21 @@ export class CosmosScene {
 	readonly #scene = new Scene();
 	/** Reused by every projection of the guest star, so picking and placing it never allocate. */
 	readonly #scratch = new Vector3();
-	/** The ship's frame against the Sun, written by `#placeShip`. The ship view's flight looks at `look` and keeps its own viewpoint in `view`. */
+	/**
+	 * The ship's frame against the Sun, written by `#placeShip`. The ship view's flight and orbit aim at `centre`, the middle of the ship's
+	 * bounding box, and keep their own viewpoint in `view`. `height` is the distance of `centre` from the Earth's center along `zenith`.
+	 */
 	readonly #shipFrame = {
 		back: new Vector3(),
 		basis: new Matrix4(),
+		centre: new Vector3(),
 		fromSun: new Vector3(),
-		look: new Vector3(),
+		height: 0,
 		nose: new Vector3(),
 		side: new Vector3(),
 		up: new Vector3(),
 		view: new Vector3(),
+		zenith: new Vector3(),
 	};
 	readonly #signal = signalSprite();
 	readonly #sky: Sky;
@@ -234,6 +257,10 @@ export class CosmosScene {
 	 * look-up by id ever sees it. Every other focus, and `observe`, ends it.
 	 */
 	#shipView = $state(false);
+	/** How far the picture is shifted clear of the shipyard sheet, 0 outside the ship view to 1 settled in it. */
+	#shipShift = 0;
+	/** The shipyard sheet is open, which on a wide screen is what moves the ship out of the screen's center. */
+	#shipSheet = false;
 	#simTime = 0;
 	#target: Target | null = null;
 	#tuning: CosmosTuning = { ...DEFAULT_TUNING, pixelRatio: Math.min(devicePixelRatio, DEFAULT_TUNING.pixelRatio) };
@@ -244,7 +271,7 @@ export class CosmosScene {
 	private constructor(
 		canvas: HTMLCanvasElement,
 		renderer: WebGPURenderer,
-		{ discovered, focus, hud, limit, onClick, onDiscover, onGuestStar, orbits, quality, realistic, ship }: CosmosOptions,
+		{ discovered, focus, hud, limit, onClick, onDiscover, onGuestStar, onShip, orbits, quality, realistic, ship }: CosmosOptions,
 		maps: Map<string, Texture>,
 	) {
 		this.#canvas = canvas;
@@ -252,6 +279,7 @@ export class CosmosScene {
 		this.#onClick = onClick;
 		this.#onDiscover = onDiscover;
 		this.#onGuestStar = onGuestStar;
+		this.#onShip = onShip;
 		this.#renderer = renderer;
 		this.backend = 'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL 2';
 		const sinceJ2000 = (Date.now() - J2000) / DAY_MS;
@@ -449,20 +477,19 @@ export class CosmosScene {
 
 	/**
 	 * Flies to the starship parked by the Earth and follows it from there. Works from the overview whatever the camera is doing (orbiting an
-	 * object, mid-flight, gazing at a nebula), and only while the ship is shown.
+	 * object, mid-flight, gazing at a nebula), and only while the ship is shown. Does nothing when the camera is already on the ship or on its way.
 	 */
 	focusShip() {
-		if (this.mode !== 'overview' || !this.#ship?.group.visible) return;
+		if (this.mode !== 'overview' || this.#shipView || !this.#ship?.group.visible) return;
 		perfTracker.action('cosmos:ship');
-		const { position } = this.#ship.group;
-		const { fromSun, look, side, view } = this.#shipFrame;
+		const { centre, fromSun, side, view } = this.#shipFrame;
 		this.#gaze = null;
 		this.#shipView = true;
 		this.focused = 'earth';
 		this.selected = null;
 		this.#sharpen();
-		const viewpoint = () => view.copy(position).addScaledVector(fromSun, -SHIP_VIEW.sunward).addScaledVector(side, SHIP_VIEW.side).addScaledVector(UP, SHIP_VIEW.above);
-		this.#flyTo(viewpoint, () => look, 50, 2.2, () => this.#orbitShip());
+		const viewpoint = () => view.copy(centre).addScaledVector(fromSun, -SHIP_VIEW.sunward).addScaledVector(side, SHIP_VIEW.side).addScaledVector(UP, SHIP_VIEW.above);
+		this.#flyTo(viewpoint, () => centre, 50, 2.2, () => this.#orbitShip());
 	}
 
 	/** Dev only: stops on a benchmark view, so screenshots of two variants show the exact same frame. A reload resumes. */
@@ -585,13 +612,24 @@ export class CosmosScene {
 			this.#scene.add(this.#ship.group);
 		}
 		this.#ship.group.visible = true;
+		this.#ship.reveal(1);
 		for (const id of PART_IDS) this.#ship.parts[id].set(parts[id]);
 		this.#placeShip();
+	}
+
+	/** Shows only the first `share` of the ship's parts in build order, `setShip` shows them all again. */
+	revealShip(share: number) {
+		this.#ship?.reveal(share);
 	}
 
 	/** Rings the deep-sky objects of the given sources, the ones whose forges are running. */
 	setSiteRings(sites: readonly string[]) {
 		this.#sky.rings.set(sites);
+	}
+
+	/** Tells the scene whether the shipyard sheet is open: on a wide screen the ship then moves to the free side of the screen. */
+	setShipSheet(open: boolean) {
+		this.#shipSheet = open;
 	}
 
 	/** Whether the camera is on the ship, from the start of its flight until another focus ends it. */
@@ -754,6 +792,20 @@ export class CosmosScene {
 		if (!clientWidth || !clientHeight) return;
 		this.#renderer.setSize(clientWidth, clientHeight, false);
 		this.#camera.aspect = clientWidth / clientHeight;
+		this.#applyShipShift();
+	}
+
+	/**
+	 * Shifts the picture with the projection, not the aim, so the camera keeps orbiting the middle of the ship while the ship sits in the
+	 * part of the screen the shipyard sheet leaves free (see `SHIP_SHEET`). Picking and the HUD projections read the same matrix.
+	 */
+	#applyShipShift() {
+		const { clientHeight: height, clientWidth: width } = this.#canvas;
+		const phone = innerWidth < SHIP_SHEET.breakpoint;
+		const x = phone ? 0 : -SHIP_SHEET.column / 2;
+		const y = phone ? height * (0.5 - (SHIP_SHEET.hud + SHIP_SHEET.phone) / 2) : 0;
+		if (this.#shipShift) this.#camera.setViewOffset(width, height, x * this.#shipShift, y * this.#shipShift, width, height);
+		else this.#camera.clearViewOffset();
 		this.#camera.updateProjectionMatrix();
 	}
 
@@ -810,6 +862,7 @@ export class CosmosScene {
 		else if (this.#gaze) this.#updateEyepiece(dt);
 		else if (this.mode === 'overview' || this.mode === 'discovery') this.#updateOverview(dt);
 		else if (this.mode === 'observe') this.#updateObserve(dt);
+		this.#updateShipShift(dt);
 		this.#adaptExposure(1 - Math.exp(-dt * 3));
 		this.#adaptToGlare(1 - Math.exp(-dt * 3));
 		if (this.#flare.visible && (this.mode !== 'overview' || !this.#flare.update(dt))) this.#hideFlare();
@@ -890,6 +943,23 @@ export class CosmosScene {
 		probe.frames = -1;
 	}
 
+	/**
+	 * Whether a screen point is on the ship: within the ship's bounding sphere as drawn, or within `SHIP_PICK_RADIUS` px of its center
+	 * when it is tiny, so a fingertip lands on it in the far overview while a point farther out still reaches the Earth.
+	 */
+	#shipAt(clientX: number, clientY: number) {
+		const ship = this.#ship;
+		if (!ship?.group.visible) return false;
+		const rect = this.#canvas.getBoundingClientRect();
+		const { centre } = this.#shipFrame;
+		const projected = this.#projected.copy(centre).project(this.#camera);
+		if (projected.z > 1) return false;
+		const drawn = (ship.radius / (centre.distanceTo(this.#camera.position) * Math.tan(MathUtils.degToRad(this.#camera.fov) / 2))) * (rect.height / 2);
+		const x = clientX - rect.left - rect.width / 2;
+		const y = clientY - rect.top - rect.height / 2;
+		return Math.hypot(x - (projected.x * rect.width) / 2, y + (projected.y * rect.height) / 2) <= Math.max(SHIP_PICK_RADIUS, drawn);
+	}
+
 	/** Visible object under the pointer, the smallest one wins where they overlap so a planet stays clickable over its rings. */
 	#objectAt(clientX: number, clientY: number): string | null {
 		const rect = this.#canvas.getBoundingClientRect();
@@ -927,8 +997,11 @@ export class CosmosScene {
 	#onPointerMove = (event: PointerEvent) => {
 		if (event.buttons) this.#lastInput = event.timeStamp;
 		if (event.pointerType === 'mouse' && !event.buttons) {
-			const hovered = this.mode === 'overview' && !this.#flight && event.target === this.#canvas ? this.#objectAt(event.clientX, event.clientY) : null;
+			const pointing = this.mode === 'overview' && !this.#flight && event.target === this.#canvas;
+			const onShip = pointing && this.#shipAt(event.clientX, event.clientY);
+			const hovered = pointing && !onShip ? this.#objectAt(event.clientX, event.clientY) : null;
 			if (hovered !== this.hovered) this.hovered = hovered;
+			if (onShip !== this.shipHovered) this.shipHovered = onShip;
 		}
 		const previous = this.#pointers.get(event.pointerId);
 		if (!previous || (this.mode !== 'observe' && !this.#gaze)) return;
@@ -956,7 +1029,8 @@ export class CosmosScene {
 		if (this.#flare.visible && this.#guestStarAt(event.clientX, event.clientY)) {
 			this.#hideFlare();
 			this.#onGuestStar(event.clientX, event.clientY);
-		} else {
+		} else if (this.#shipAt(event.clientX, event.clientY)) this.#onShip();
+		else {
 			const id = this.#objectAt(event.clientX, event.clientY);
 			/**
 			 * The first tap flies to an object and opens its panel, taps on it once landed count as clicks instead of restarting the flight.
@@ -998,22 +1072,21 @@ export class CosmosScene {
 		this.#controls.target.copy(position);
 		this.#controls.minDistance = this.#radiusOf(id) * 1.6;
 		this.#controls.maxDistance = this.#reach;
-		this.#controls.enableRotate = true;
 		this.#controls.enabled = true;
 		this.#controls.update();
 		this.#sharpen();
 	}
 
 	/**
-	 * Hands the camera to the orbit controls around the ship, `#updateOverview` then moves it along with the ship. The view is a fixed framing:
-	 * the drag is off (it swung the camera through the Earth) and the zoom goes from the framing distance in to `SHIP_LENGTH * 0.8`. `#orbit` restores both.
+	 * Hands the camera to the orbit controls around the middle of the ship, `#updateOverview` then moves it along with the ship and keeps
+	 * it out of the Earth. The zoom goes from just outside the ship to a little past the opening distance, `#orbit` restores the Earth's range.
 	 */
 	#orbitShip() {
-		this.#lastFocus.copy(this.#ship!.group.position);
-		this.#controls.target.copy(this.#shipFrame.look);
-		this.#controls.minDistance = SHIP_LENGTH * 0.8;
-		this.#controls.maxDistance = this.#camera.position.distanceTo(this.#controls.target);
-		this.#controls.enableRotate = false;
+		const { centre } = this.#shipFrame;
+		this.#lastFocus.copy(centre);
+		this.#controls.target.copy(centre);
+		this.#controls.minDistance = this.#ship!.radius * SHIP_CLOSEST;
+		this.#controls.maxDistance = this.#camera.position.distanceTo(centre) * SHIP_ZOOM_OUT;
 		this.#controls.enabled = true;
 		this.#controls.update();
 	}
@@ -1055,16 +1128,20 @@ export class CosmosScene {
 
 	/** Relative to the Sun's direction, not fixed in world space: the Earth goes around the Sun, so the ship keeps to its lit side. */
 	#placeShip() {
-		const { back, basis, fromSun, look, nose, side, up } = this.#shipFrame;
+		const frame = this.#shipFrame;
+		const { back, basis, centre, fromSun, nose, side, up, zenith } = frame;
 		const { position, quaternion } = this.#ship!.group;
 		const earth = this.#earth.position;
 		fromSun.copy(earth).normalize();
 		side.crossVectors(UP, fromSun).normalize();
 		position.copy(earth).addScaledVector(fromSun, -SHIP_SPOT.sunward).addScaledVector(side, SHIP_SPOT.side).addScaledVector(UP, SHIP_SPOT.above);
-		look.copy(position).addScaledVector(UP, -SHIP_VIEW.drop);
 		nose.copy(fromSun).multiplyScalar(-SHIP_HEADING.sunward).addScaledVector(side, SHIP_HEADING.side).addScaledVector(UP, SHIP_HEADING.above).normalize();
 		back.crossVectors(nose, UP).normalize();
 		quaternion.setFromRotationMatrix(basis.makeBasis(nose, up.crossVectors(back, nose), back));
+		centre.copy(this.#ship!.center).applyQuaternion(quaternion).add(position);
+		zenith.copy(centre).sub(earth);
+		frame.height = zenith.length();
+		zenith.divideScalar(frame.height);
 	}
 
 	/** A nebula is where the sky draws it, centered on the camera. */
@@ -1240,6 +1317,18 @@ export class CosmosScene {
 		flight.onEnd();
 	}
 
+	/**
+	 * Eases the picture toward the free area of the screen in the ship view and back to the center once it is left. On a phone the free
+	 * area is the upper part whatever covers the bottom (the sheet or the introduction's card), on a wide screen only the open sheet takes space.
+	 */
+	#updateShipShift(dt: number) {
+		const goal = this.#shipView && (innerWidth < SHIP_SHEET.breakpoint || this.#shipSheet) ? 1 : 0;
+		if (this.#shipShift === goal) return;
+		this.#shipShift += (goal - this.#shipShift) * (1 - Math.exp(-dt * 3));
+		if (Math.abs(goal - this.#shipShift) < 1e-3) this.#shipShift = goal;
+		this.#applyShipShift();
+	}
+
 	/** Camera just above the Earth, turned by the drag and zoomed by the field of view, at the eyepiece or on a nebula. */
 	#updateEyepiece(dt: number) {
 		if (Math.abs(this.#fovGoal - this.#camera.fov) > 1e-3) {
@@ -1289,7 +1378,7 @@ export class CosmosScene {
 	}
 
 	#updateOverview(dt: number) {
-		const focus = this.#shipView ? this.#ship!.group.position : this.#positionOf(this.focused)!;
+		const focus = this.#shipView ? this.#shipFrame.centre : this.#positionOf(this.focused)!;
 		const { delta, offset } = this.#overview;
 		delta.copy(focus).sub(this.#lastFocus);
 		this.#camera.position.add(delta);
@@ -1303,6 +1392,24 @@ export class CosmosScene {
 			if (Math.abs(this.#distanceGoal - next) < 1e-3) this.#distanceGoal = null;
 		}
 		this.#controls.update();
+		if (this.#shipView) this.#keepAboveEarth();
+	}
+
+	/**
+	 * Keeps the ship view's camera over the horizon plane at `SHIP_EARTH_CLEARANCE` Earth radii, tangent to the Earth under the ship: the
+	 * camera never ends up inside the Earth, nor on its far side with the globe hiding the ship. A camera below the plane slides along it at
+	 * the same distance from the ship.
+	 */
+	#keepAboveEarth() {
+		const { centre, height, zenith } = this.#shipFrame;
+		const offset = this.#overview.offset.copy(this.#camera.position).sub(centre);
+		const floor = EARTH_RADIUS * SHIP_EARTH_CLEARANCE - height;
+		const along = offset.dot(zenith);
+		const distance = offset.length();
+		if (along >= floor || distance <= -floor) return;
+		offset.addScaledVector(zenith, -along).setLength(Math.sqrt(distance * distance - floor * floor)).addScaledVector(zenith, floor);
+		this.#camera.position.copy(centre).add(offset);
+		this.#camera.lookAt(centre);
 	}
 
 	/** Lit-side close-up, the Earth keeps its home view and the Sun is framed from the Earth's side. */

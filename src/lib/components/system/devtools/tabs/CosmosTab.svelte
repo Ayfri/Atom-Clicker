@@ -3,7 +3,7 @@
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { ELEMENTS, FAMILIES } from '#data/elements.js';
 	import { FORGED_BY, MAX_FORGES, SITES } from '#data/sites.js';
-	import { CHARTS_NAME, PART_IDS } from '#data/starship.js';
+	import { CHARTS_NAME, CHARTS_PART, PAID_PARTS, PART_IDS } from '#data/starship.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -60,6 +60,12 @@
 		['Next', next ? `${next.name} (${formatMagnitude(next.magnitude)})${cosmosManager.canObserve ? ', observable' : ''}` : 'needs an instrument'],
 		['Next Aperture', cosmosManager.apertureMaxed ? 'maxed' : formatNumber(cosmosManager.nextApertureCost)],
 	]);
+
+	const shipBuilt = $derived(PART_IDS.filter(id => galaxyManager.progress[id] === 1).length);
+	const shipInProgress = $derived.by(() => {
+		const id = PART_IDS.find(part => galaxyManager.progress[part] > 0 && galaxyManager.progress[part] < 1);
+		return id && `${id === 'charts' ? CHARTS_NAME : PAID_PARTS[id].name} ${(galaxyManager.progress[id] * 100).toFixed(1)}%`;
+	});
 
 	const focusedClickable = $derived(CLICKABLE_OBJECTS.some(object => object.id === cosmosDev.scene?.focused));
 
@@ -212,15 +218,16 @@
 
 <Section title="Starship">
 	<p class="font-mono text-xs text-white/70">
-		{PART_IDS.map(id => `${id === 'charts' ? CHARTS_NAME : id} ${(galaxyManager.progress[id] * 100).toFixed(1)}%`).join(' · ')}
+		built {shipBuilt} / {PART_IDS.length}{shipInProgress ? ` · ${shipInProgress}` : ''}
 	</p>
 	<div class="mt-3 flex flex-wrap gap-1.5">
-		<button class={btn} onclick={unlockShipyard} title="Identifies Uranium, Polonium, Iron and Titanium and grants twice the price of every part">Unlock</button>
-		<button class={btn} disabled={!galaxyManager.unlocked} onclick={() => galaxyManager.chart(`dev-${crypto.randomUUID()}`)}>Chart a star</button>
-		<button class={btn} onclick={() => galaxyManager.loadState({ charts: [], parts: {} })}>Reset</button>
+		<button class={btn} onclick={unlockShipyard} title="Identifies the elements of every part and grants twice the price of each">Unlock</button>
+		<button class={btn} disabled={galaxyManager.progress[CHARTS_PART] < 1} onclick={() => galaxyManager.chart(`dev-${crypto.randomUUID()}`)}>Chart a star</button>
+		<button class={btn} onclick={() => (galaxyManager.introSeen = false)}>Replay intro</button>
+		<button class={btn} onclick={() => galaxyManager.loadState({ charts: [], introSeen: false, parts: {} })}>Reset</button>
 	</div>
 	{#if !galaxyManager.unlocked}
-		<p class="mt-2 text-[12px] text-white/35">Opens once Uranium and Polonium are identified.</p>
+		<p class="mt-2 text-[12px] text-white/35">Opens once Aluminium and Titanium are identified.</p>
 	{/if}
 </Section>
 

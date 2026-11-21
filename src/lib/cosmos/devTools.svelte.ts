@@ -7,9 +7,8 @@ import type { CosmosScene } from './CosmosScene.svelte.js';
 import type { ShipParts } from './starship.js';
 
 const STARTUP_BENCH_KEY = 'cosmos-startup-bench';
-/** The rank `cosmosShip()` builds each part at, each over `PART_SECONDS`. */
-const BUILD_RANK: Record<PartId, number> = { charts: 3, hull: 2, pulse: 0, rtg: 1 };
-const PART_SECONDS = 3;
+/** `cosmosShip()` builds the parts in the order of `PART_IDS`, each over this long. */
+const PART_SECONDS = 1.5;
 
 interface StartupBench {
 	left: number;
@@ -31,7 +30,7 @@ export function liveSurfaces(focus: string | undefined): string[] {
 /** The open Cosmos scene, so the DevTools panel can reach it. */
 export const cosmosDev = $state<{ scene: CosmosScene | null }>({ scene: null });
 
-const shipParts = (progress: (id: PartId) => number): ShipParts => ({ charts: progress('charts'), hull: progress('hull'), pulse: progress('pulse'), rtg: progress('rtg') });
+const shipParts = (progress: (id: PartId) => number) => Object.fromEntries(PART_IDS.map(id => [id, progress(id)])) as ShipParts;
 
 /** An identified element must be forged to survive a save and reload: its source's chain moves past it, forging the steps before it too. */
 export function setIdentified(zs: readonly number[]) {
@@ -105,7 +104,7 @@ export function installDevTools(scene: CosmosScene): () => void {
 			const start = performance.now();
 			const build = () => {
 				const seconds = (performance.now() - start) / 1000;
-				scene.setShip(shipParts(id => seconds / PART_SECONDS - BUILD_RANK[id]));
+				scene.setShip(shipParts(id => seconds / PART_SECONDS - PART_IDS.indexOf(id)));
 				if (seconds >= PART_SECONDS * PART_IDS.length) clearInterval(shipTimer);
 			};
 			shipTimer = setInterval(build, 50);

@@ -1,28 +1,30 @@
 <script lang="ts">
 	import { CURRENCIES } from '#data/currencies.js';
-	import { ELEMENTS } from '#data/elements.js';
-	import { CHARTS_NAME, CHARTS_NEEDED, PAID_PARTS, type PaidPartId, type PartId } from '#data/starship.js';
+	import { ELEMENTS, FAMILIES } from '#data/elements.js';
+	import { CHARTS_NAME, CHARTS_NEEDED, CHARTS_PART, PAID_PARTS, type PaidPartId, PART_IDS, type PartId } from '#data/starship.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { formatNumber } from '#lib/utils.js';
-	import { X } from '@lucide/svelte';
+	import { Antenna, Atom, BatteryCharging, BedDouble, Check, Clock, Cpu, Disc, Flame, Hammer, HeartPulse, Lock, Map as MapIcon, Network, Radiation, Shield, ShieldHalf, Telescope, Thermometer, X, Zap } from '@lucide/svelte';
 	import { onMount } from 'svelte';
-
-	interface Hold {
-		id: PaidPartId;
-		row: HTMLElement;
-	}
+	import type { Attachment } from 'svelte/attachments';
+	import { prefersReducedMotion } from 'svelte/motion';
 
 	interface Line {
-		/** Its elements are not all identified yet. */
-		dim: boolean;
 		elements: readonly number[];
 		fraction: number;
+		/** What the player holds of the price's currency, empty for the charts. */
+		have: string;
 		id: PartId;
+		/** Elements of the part that are not identified yet. */
+		missing: readonly number[];
 		name: string;
-		ready: boolean;
+		/** The player holds less than what is left to pay. */
+		short: boolean;
+		/** `locked` waits for elements or the telescope, `open` takes a payment (or the measured stars for the charts), `built` is finished. */
+		state: 'built' | 'locked' | 'open';
 		status: string;
 	}
 
@@ -30,65 +32,168 @@
 		onClose: () => void;
 	}
 
+	/** A press in progress: `paid` is the share of the price it already paid, `previous` the time the next share is counted from. */
+	interface Press {
+		id: PaidPartId;
+		paid: number;
+		previous: number;
+		row: HTMLElement;
+	}
+
 	let { onClose }: Props = $props();
 
+	/** Share of the price a short press (a click or a tap) builds. */
+	const CHUNK = 0.1;
+	/** Seconds a short press takes to fill its chunk, spent by the frame loop so the gauge slides without a CSS transition. */
+	const CHUNK_SECONDS = 0.2;
 	/** Seconds of holding that pay a whole part from nothing, the same pace as reading an element in the Periodic Table. */
 	const HOLD_SECONDS = 4;
-	/** A hold pays nothing for this long, so a tap or the start of a scroll on a phone costs nothing. */
+	/** A hold pays nothing for this long, so the start of a scroll on a phone usually costs nothing: the browser cancels the pointer before it pays. */
 	const HOLD_DELAY_MS = 150;
-	const LINES = ['pulse', 'rtg', 'hull', 'charts'] as const;
+	const NOTICE_MS = 1800;
+	const ICONS: Record<PartId, typeof Check> = {
+		antenna: Antenna,
+		battery: BatteryCharging,
+		cabin: BedDouble,
+		charts: MapIcon,
+		clock: Clock,
+		computer: Cpu,
+		life: HeartPulse,
+		plate: Disc,
+		pulse: Zap,
+		radiators: Thermometer,
+		rods: Atom,
+		rtg: Radiation,
+		shadow: ShieldHalf,
+		shield: Shield,
+		telescope: Telescope,
+		thrusters: Flame,
+		truss: Network,
+	};
 
+	/** Shares still to pay of the short presses, per part. */
+	const chunks = new Map<PaidPartId, { left: number; row: HTMLElement }>();
 	let frame = 0;
-	let hold: Hold | null = null;
+	let hold: Press | null = null;
+	let last = 0;
+	let list: HTMLElement;
+	let noticeTimer = 0;
+
+	/** The part a hold or a short press is paying right now, for the pressed row and its glowing gauge edge. */
+	let building = $state<PaidPartId | null>(null);
+	/** Why a part took no more payment, shown in its row for a moment. */
+	let notice = $state<{ id: PaidPartId; text: string } | null>(null);
+	/** The part that just reached 100 %, its built row plays the completion pop once. */
+	let popped = $state<PartId | null>(null);
 
 	const lines = $derived(
-		LINES.map((id): Line => {
+		PART_IDS.map((id): Line => {
 			const fraction = galaxyManager.progress[id];
-			const ready = fraction === 1;
+			const built = fraction === 1;
 			if (id === 'charts') {
-				return { dim: false, elements: [], fraction, id, name: CHARTS_NAME, ready, status: ready ? 'ready' : `${galaxyManager.charts.length} / ${CHARTS_NEEDED} nearby stars measured` };
+				const state = built ? 'built' : galaxyManager.progress[CHARTS_PART] < 1 ? 'locked' : 'open';
+				const status = state === 'locked' ? `needs the ${PAID_PARTS[CHARTS_PART].name}` : `${galaxyManager.charts.length} / ${CHARTS_NEEDED} nearby stars measured`;
+				return { elements: [], fraction, have: '', id, missing: [], name: CHARTS_NAME, short: false, state, status };
 			}
 			const { elements, name, price } = PAID_PARTS[id];
 			const missing = elements.filter(z => !periodicManager.identifiedSet.has(z));
-			const paid = formatNumber(galaxyManager.parts[id] ?? 0);
-			const status = ready ? 'ready' : missing.length ? `needs ${missing.map(z => ELEMENTS[z - 1].symbol).join(' ')}` : `${paid} / ${formatNumber(price.amount)} ${CURRENCIES[price.currency].name}`;
-			return { dim: !ready && missing.length > 0, elements, fraction, id, name, ready, status };
+			if (built) return { elements, fraction, have: '', id, missing, name, short: false, state: 'built', status: '' };
+			if (missing.length) return { elements, fraction, have: '', id, missing, name, short: false, state: 'locked', status: 'needs' };
+			const held = currenciesManager.getAmount(price.currency);
+			const paid = galaxyManager.parts[id] ?? 0;
+			const status = `${formatNumber(paid)} / ${formatNumber(price.amount)} ${CURRENCIES[price.currency].name}`;
+			return { elements, fraction, have: formatNumber(held), id, missing, name, short: held < price.amount - paid, state: 'open', status };
 		}),
 	);
-	const left = $derived(LINES.filter(id => galaxyManager.progress[id] < 1).length);
+	const builtCount = $derived(lines.filter(line => line.state === 'built').length);
+	const firstPayable = $derived(lines.find(line => line.state === 'open' && line.id !== 'charts')?.id);
+	const overall = $derived(PART_IDS.reduce((sum, id) => sum + galaxyManager.progress[id], 0) / PART_IDS.length);
+	/** The hint only shows until the first payment, any part with a paid amount means the player found the gesture. */
+	const showHint = $derived(Object.keys(galaxyManager.parts).length === 0);
 
-	onMount(() => release);
+	onMount(() => {
+		/** The list is the offset parent of its rows, so a row's `offsetTop` is its place in the scrolled content. */
+		list.scrollTop = list.querySelector<HTMLElement>('[data-first-payable]')?.offsetTop ?? 0;
+		return () => {
+			hold = null;
+			chunks.clear();
+			cancelAnimationFrame(frame);
+			clearTimeout(noticeTimer);
+		};
+	});
 
-	function refuse(row: HTMLElement) {
-		row.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(0)' }], { duration: 260 });
+	/** Rounded, since a click's 10 % lands a hair under after float sums, and held under 100 because only an unfinished part shows a percentage. */
+	const percent = (fraction: number) => Math.min(99, Math.round(fraction * 100));
+
+	/** The check lands with a short overshoot. */
+	const pop: Attachment<HTMLElement> = node => {
+		if (!prefersReducedMotion.current) node.animate([{ opacity: 0, transform: 'scale(0.3)' }, { offset: 0.6, opacity: 1, transform: 'scale(1.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 450, easing: 'ease-out' });
+	};
+
+	/** A light flash over the row, which is transparent without it. */
+	const flash: Attachment<HTMLElement> = node => {
+		if (!prefersReducedMotion.current) node.animate([{ opacity: 0.9 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });
+	};
+
+	/** A part that takes no more payment says why in its row, and the row shakes. */
+	function broke(id: PaidPartId, row: HTMLElement) {
+		notice = { id, text: `Not enough ${CURRENCIES[PAID_PARTS[id].price.currency].name}` };
+		clearTimeout(noticeTimer);
+		noticeTimer = window.setTimeout(() => (notice = null), NOTICE_MS);
+		if (!prefersReducedMotion.current) row.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(0)' }], { duration: 260 });
+	}
+
+	/** Whether a payment ends there: the part is complete, or it paid less than asked, which means the currency ran out. */
+	function ends(id: PaidPartId, row: HTMLElement, got: number, asked: number) {
+		if (galaxyManager.progress[id] === 1) {
+			popped = id;
+			return true;
+		}
+		if (got < asked) {
+			broke(id, row);
+			return true;
+		}
+		return false;
 	}
 
 	/**
-	 * Pays a share of the price each frame, counted from `previous`, which starts in the future by `HOLD_DELAY_MS`. The hold ends with the
-	 * part, and on a frame that can't pay its whole share, which means the currency ran out.
+	 * One frame loop pays both the hold, counted from `previous` which starts in the future by `HOLD_DELAY_MS`, and the chunks of short presses.
+	 * It asks for the next frame only while one of them is left, so an idle sheet runs nothing.
 	 */
-	function step(current: Hold, previous: number) {
-		frame = requestAnimationFrame(now => {
-			frame = 0;
-			if (hold !== current) return;
-			const start = performance.now();
-			const asked = Math.max(0, Math.min(0.1, (now - previous) / 1000)) / HOLD_SECONDS;
-			const got = galaxyManager.pourPart(current.id, asked);
-			perfTracker.track('ship:pour', start);
-			if (galaxyManager.progress[current.id] === 1) release();
-			else if (got < asked) {
-				release();
-				refuse(current.row);
-			} else step(current, Math.max(now, previous));
-		});
+	function run(now: number) {
+		frame = 0;
+		const start = performance.now();
+		const seconds = Math.max(0, Math.min(0.1, (now - last) / 1000));
+		last = now;
+		if (hold) {
+			const asked = Math.max(0, Math.min(0.1, (now - hold.previous) / 1000)) / HOLD_SECONDS;
+			const got = galaxyManager.pourPart(hold.id, asked);
+			hold.paid += got;
+			hold.previous = Math.max(now, hold.previous);
+			if (ends(hold.id, hold.row, got, asked)) hold = null;
+		}
+		for (const [id, chunk] of chunks) {
+			const asked = Math.min(chunk.left, (seconds / CHUNK_SECONDS) * CHUNK);
+			const got = galaxyManager.pourPart(id, asked);
+			chunk.left -= got;
+			if (ends(id, chunk.row, got, asked) || chunk.left <= 0) chunks.delete(id);
+		}
+		perfTracker.track('ship:pour', start);
+		building = hold && now >= hold.previous ? hold.id : (chunks.keys().next().value ?? null);
+		if (hold || chunks.size) frame = requestAnimationFrame(run);
 	}
 
-	/** Only a complete or locked line is disabled, so a press here is one that can pay unless the currency is empty. */
+	function ensureLoop() {
+		if (frame) return;
+		last = performance.now();
+		frame = requestAnimationFrame(run);
+	}
+
+	/** Only a line that takes payments is a button, so a press here can pay unless the currency is empty. */
 	function press(id: PaidPartId, row: HTMLElement) {
-		if (!(currenciesManager.getAmount(PAID_PARTS[id].price.currency) > 0)) return refuse(row);
-		cancelAnimationFrame(frame);
-		hold = { id, row };
-		step(hold, performance.now() + HOLD_DELAY_MS);
+		if (!(currenciesManager.getAmount(PAID_PARTS[id].price.currency) > 0)) return broke(id, row);
+		hold = { id, paid: 0, previous: performance.now() + HOLD_DELAY_MS, row };
+		ensureLoop();
 	}
 
 	/** Holding Space or Enter pays like holding the pointer. */
@@ -98,35 +203,50 @@
 		if (!event.repeat) press(id, event.currentTarget);
 	}
 
-	function release() {
+	/**
+	 * A press that ends having paid less than a chunk (a click, a tap, a hold cut short) tops up to one chunk, so a click always builds.
+	 * Every row only ends its own press: a mouse press on a row blurs the previous one right after its pointerdown.
+	 */
+	function release(id: PaidPartId) {
+		if (hold?.id !== id) return;
+		const { paid, row } = hold;
 		hold = null;
-		cancelAnimationFrame(frame);
-		frame = 0;
+		if (paid >= CHUNK || galaxyManager.progress[id] === 1) return;
+		chunks.set(id, { left: (chunks.get(id)?.left ?? 0) + CHUNK - paid, row });
+		ensureLoop();
+	}
+
+	/** A press the browser took over (a scroll) or that lost its target pays nothing more, and no chunk. */
+	function cancel(id: PaidPartId) {
+		if (hold?.id === id) hold = null;
 	}
 </script>
 
-{#snippet content(line: Line)}
-	<span class="flex items-center gap-2">
-		{#each line.elements as z (z)}
-			<span class="rounded border border-white/25 px-1 font-mono text-[10px] font-semibold text-white/70">{ELEMENTS[z - 1].symbol}</span>
-		{/each}
-		<span class="min-w-0 flex-1 truncate text-sm font-semibold text-white">{line.name}</span>
-		<span class={['shrink-0 whitespace-nowrap font-mono text-xs tabular-nums', line.ready ? 'text-cosmos-reticle' : 'text-white/60']}>{line.status}</span>
-	</span>
+{#snippet gauge(fraction: number, glow: boolean)}
 	<span
-		class="h-0.5 bg-white/10"
+		class={['absolute inset-0 -z-10 origin-left', glow ? 'bg-cosmos-workshop/30 shadow-[0_0_14px_3px_var(--color-cosmos-workshop)]' : 'bg-cosmos-workshop/20']}
+		style:transform="scaleX({fraction})"
 		aria-hidden="true"
-	>
-		<span
-			class={['block h-full origin-left', line.ready ? 'bg-cosmos-reticle' : 'bg-cosmos-workshop']}
-			style:transform="scaleX({line.fraction})"
-		></span>
-	</span>
+	></span>
 {/snippet}
 
-<!-- Same shell as the object panel, the header stays pinned so the close button stays in reach when the lines scroll on a small phone. -->
-<article class="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
-	<header class="sticky top-0 z-10 -mx-4 -mt-4 flex items-start gap-1 bg-cosmos-hud px-4 pt-4 pb-1">
+<!-- An element wears its family's color, as in the Periodic Table, so a symbol reads as an element and not as a word. -->
+{#snippet chips(zs: readonly number[])}
+	{#each zs as z (z)}
+		{@const element = ELEMENTS[z - 1]}
+		<span
+			class="shrink-0 rounded border border-current/40 px-1 font-mono text-[11px] font-bold"
+			style:color={FAMILIES[element.family].color}
+			title={element.name}
+		>
+			{element.symbol}
+		</span>
+	{/each}
+{/snippet}
+
+<!-- Same shell as the object panel. Only the list scrolls, so the header with the close button and the destination stay in reach on a small phone. -->
+<article class="flex min-h-0 flex-col gap-2 overflow-hidden rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
+	<header class="flex shrink-0 items-start gap-2">
 		<div class="min-w-0 flex-1">
 			<h2 class="text-xl font-bold">Orion</h2>
 			<p class="text-xs text-white/50">Nuclear pulse drive · reach 12 ly</p>
@@ -140,39 +260,133 @@
 		</button>
 	</header>
 
-	<div class="flex flex-col">
+	<div class="flex shrink-0 items-center gap-3">
+		<span
+			class="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10"
+			aria-hidden="true"
+		>
+			<span
+				class={['block h-full origin-left', galaxyManager.shipReady ? 'bg-cosmos-reticle' : 'bg-cosmos-workshop']}
+				style:transform="scaleX({overall})"
+			></span>
+		</span>
+		<span class={['shrink-0 text-xs font-semibold tabular-nums', galaxyManager.shipReady ? 'text-cosmos-reticle' : 'text-white/60']}>
+			{galaxyManager.shipReady ? 'Ready' : `${builtCount} / ${PART_IDS.length} parts`}
+		</span>
+	</div>
+
+	<div
+		bind:this={list}
+		class="relative flex min-h-0 flex-col gap-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+	>
 		{#each lines as line (line.id)}
-			{@const rowClass = ['relative flex min-h-14 w-full flex-col justify-center gap-2 rounded-lg px-2 py-2 text-left', line.dim && 'opacity-40']}
-			{#if line.id === 'charts'}
-				<div class={rowClass}>{@render content(line)}</div>
+			{@const Icon = ICONS[line.id]}
+			{#if line.state === 'built'}
+				<div class="relative flex min-h-9 shrink-0 items-center gap-2 overflow-hidden rounded-lg px-3">
+					{#if popped === line.id}
+						<span
+							class="pointer-events-none absolute inset-0 bg-cosmos-reticle/25 opacity-0"
+							{@attach flash}
+							aria-hidden="true"
+						></span>
+					{/if}
+					<Icon
+						class="shrink-0 text-white/40"
+						aria-hidden="true"
+						size={14}
+					/>
+					<span class="min-w-0 flex-1 truncate text-sm text-white/60">{line.name}</span>
+					<span
+						class="inline-flex shrink-0 text-cosmos-reticle"
+						{@attach popped === line.id ? pop : undefined}
+					>
+						<Check
+							aria-hidden="true"
+							size={16}
+						/>
+					</span>
+					<span class="sr-only">ready</span>
+				</div>
+			{:else if line.state === 'locked'}
+				<div class="flex min-h-9 shrink-0 items-center gap-2 px-3">
+					<Lock
+						class="shrink-0 text-white/30"
+						aria-hidden="true"
+						size={14}
+					/>
+					<span class="min-w-0 flex-1 truncate text-sm text-white/40">{line.name}</span>
+					<span class="shrink-0 whitespace-nowrap font-mono text-xs text-white/70">{line.status}</span>
+					{@render chips(line.missing)}
+				</div>
+			{:else if line.id === 'charts'}
+				<div class="relative isolate flex min-h-12 shrink-0 items-center gap-3 overflow-hidden rounded-lg px-3 py-2">
+					{@render gauge(line.fraction, false)}
+					<Icon
+						class="shrink-0 text-white/50"
+						aria-hidden="true"
+						size={18}
+					/>
+					<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+						<span class="flex items-center justify-between gap-2">
+							<span class="min-w-0 truncate text-sm font-semibold text-white">{line.name}</span>
+							<span class="shrink-0 text-xs tabular-nums text-white/70">{percent(line.fraction)}%</span>
+						</span>
+						<span class="truncate font-mono text-[11px] text-white/60">{line.status}</span>
+					</span>
+				</div>
 			{:else}
 				{@const id = line.id}
 				<button
-					class={[rowClass, 'touch-pan-y transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white', line.dim || line.ready ? 'cursor-default' : 'enabled:hover:bg-white/5 enabled:active:bg-white/8']}
-					disabled={line.dim || line.ready}
-					onblur={release}
+					class="group relative isolate flex min-h-14 w-full shrink-0 cursor-pointer touch-pan-y items-center gap-3 overflow-hidden rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-left select-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-safe:active:scale-[0.98] motion-safe:data-building:scale-[0.98]"
+					data-building={building === id ? '' : undefined}
+					data-first-payable={id === firstPayable ? '' : undefined}
+					onblur={() => cancel(id)}
 					onkeydown={event => keyPress(event, id)}
-					onkeyup={release}
-					onlostpointercapture={release}
-					onpointercancel={release}
+					onkeyup={event => (event.key === ' ' || event.key === 'Enter') && release(id)}
+					onlostpointercapture={() => cancel(id)}
+					onpointercancel={() => cancel(id)}
 					onpointerdown={event => {
 						if (event.button !== 0) return;
 						press(id, event.currentTarget);
 						event.currentTarget.setPointerCapture(event.pointerId);
 					}}
-					onpointerup={release}
-					title={line.dim || line.ready ? undefined : 'Hold to build'}
+					onpointerup={() => release(id)}
+					title="Hold to build"
 				>
-					{@render content(line)}
+					{@render gauge(line.fraction, building === id)}
+					<Icon
+						class="shrink-0 text-cosmos-workshop"
+						aria-hidden="true"
+						size={18}
+					/>
+					<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+						<span class="flex items-center gap-2">
+							{@render chips(line.elements)}
+							<span class="min-w-0 flex-1 truncate text-sm font-semibold text-white">{line.name}</span>
+							<span class="shrink-0 text-xs tabular-nums text-white/70">{percent(line.fraction)}%</span>
+						</span>
+						<span class="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+							<span class={['min-w-0 truncate', notice?.id === id ? 'text-red-300' : 'text-white/60']}>{notice?.id === id ? notice.text : line.status}</span>
+							<span class={['shrink-0', line.short ? 'text-amber-300' : 'text-white/50']}>have {line.have}</span>
+						</span>
+					</span>
+					<span class="flex w-11 shrink-0 flex-col items-center gap-0.5 text-cosmos-workshop">
+						<Hammer
+							aria-hidden="true"
+							size={18}
+						/>
+						<span class="text-[10px] font-semibold tracking-wide uppercase">Build</span>
+					</span>
 				</button>
 			{/if}
 		{/each}
 	</div>
 
-	<footer class="flex items-center justify-between gap-3">
-		<p class="min-w-0 text-xs text-white/50">Destination: Tau Ceti · 6 h flight</p>
-		<span class={['shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ring-1', galaxyManager.shipReady ? 'text-cosmos-reticle ring-cosmos-reticle/40' : 'text-white/60 ring-white/15']}>
-			{galaxyManager.shipReady ? 'Ready' : `${left} part${left === 1 ? '' : 's'} left`}
-		</span>
+	<!-- The hint sits under the list: it goes away on the first payment, and above the list its absence would move the row being pressed. -->
+	<footer class="flex shrink-0 flex-col gap-0.5">
+		{#if showHint}
+			<p class="text-xs text-white/70">Click or hold a part to build it</p>
+		{/if}
+		<p class="text-xs text-white/50">Destination: Tau Ceti · 6 h flight</p>
 	</footer>
 </article>
