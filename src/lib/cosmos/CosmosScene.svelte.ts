@@ -219,6 +219,8 @@ export class CosmosScene {
 	#press: { x: number; y: number } | null = null;
 	#progress = 0;
 	#qualityProbe = { frames: 0, time: 0 };
+	/** The farthest the orbit controls zoom out, which the ship view narrows to its framing. */
+	#reach = 0;
 	#realismGoal = 0;
 	#renders = 0;
 	/** The discovered object condensing, plus the companions growing in with it. */
@@ -231,7 +233,7 @@ export class CosmosScene {
 	 * The camera follows the ship instead of `focused`, which then stays `earth`: the ship is no sky object, so no panel, label or
 	 * look-up by id ever sees it. Every other focus, and `observe`, ends it.
 	 */
-	#shipView = false;
+	#shipView = $state(false);
 	#simTime = 0;
 	#target: Target | null = null;
 	#tuning: CosmosTuning = { ...DEFAULT_TUNING, pixelRatio: Math.min(devicePixelRatio, DEFAULT_TUNING.pixelRatio) };
@@ -445,9 +447,13 @@ export class CosmosScene {
 		this.#flyTo(() => this.#viewpoint(id), () => this.#positionOf(id)!, 50, 2.2, () => this.#orbit(id));
 	}
 
-	/** Flies to the starship parked by the Earth and follows it from there. Only from a settled overview and while the ship is shown. */
+	/**
+	 * Flies to the starship parked by the Earth and follows it from there. Works from the overview whatever the camera is doing (orbiting an
+	 * object, mid-flight, gazing at a nebula), and only while the ship is shown.
+	 */
 	focusShip() {
 		if (this.mode !== 'overview' || !this.#ship?.group.visible) return;
+		perfTracker.action('cosmos:ship');
 		const { position } = this.#ship.group;
 		const { fromSun, look, side, view } = this.#shipFrame;
 		this.#gaze = null;
@@ -466,6 +472,13 @@ export class CosmosScene {
 		this.#render();
 		/** After the render, which restarts three's internal loop. */
 		this.#stop();
+	}
+
+	/** Flies the ship view back to the Earth-centred home view without opening the Earth's panel. */
+	leaveShip() {
+		if (!this.#shipView) return;
+		this.focus('earth');
+		this.selected = null;
 	}
 
 	/**
@@ -564,7 +577,7 @@ export class CosmosScene {
 	setShip(parts: ShipParts | null) {
 		if (!parts) {
 			if (this.#ship) this.#ship.group.visible = false;
-			if (this.#shipView) this.focus('earth');
+			this.leaveShip();
 			return;
 		}
 		if (!this.#ship) {
@@ -579,6 +592,11 @@ export class CosmosScene {
 	/** Rings the deep-sky objects of the given sources, the ones whose forges are running. */
 	setSiteRings(sites: readonly string[]) {
 		this.#sky.rings.set(sites);
+	}
+
+	/** Whether the camera is on the ship, from the start of its flight until another focus ends it. */
+	get shipView() {
+		return this.#shipView;
 	}
 
 	/**
@@ -745,7 +763,7 @@ export class CosmosScene {
 			EARTH_ORBIT,
 			...[...this.#bodies.values()].filter(body => body.discovered && body.around === 'sun').map(body => body.look.distance * (1 + (body.look.eccentricity ?? 0))),
 		);
-		this.#controls.maxDistance = reach * 1.8;
+		this.#controls.maxDistance = this.#reach = reach * 1.8;
 		this.#camera.far = reach * 3.6 + SKY_DISTANCE;
 		this.#camera.updateProjectionMatrix();
 	}
@@ -979,16 +997,23 @@ export class CosmosScene {
 		this.#lastFocus.copy(position);
 		this.#controls.target.copy(position);
 		this.#controls.minDistance = this.#radiusOf(id) * 1.6;
+		this.#controls.maxDistance = this.#reach;
+		this.#controls.enableRotate = true;
 		this.#controls.enabled = true;
 		this.#controls.update();
 		this.#sharpen();
 	}
 
-	/** Hands the camera to the orbit controls around the ship, `#updateOverview` then moves it along with the ship. */
+	/**
+	 * Hands the camera to the orbit controls around the ship, `#updateOverview` then moves it along with the ship. The view is a fixed framing:
+	 * the drag is off (it swung the camera through the Earth) and the zoom goes from the framing distance in to `SHIP_LENGTH * 0.8`. `#orbit` restores both.
+	 */
 	#orbitShip() {
 		this.#lastFocus.copy(this.#ship!.group.position);
 		this.#controls.target.copy(this.#shipFrame.look);
 		this.#controls.minDistance = SHIP_LENGTH * 0.8;
+		this.#controls.maxDistance = this.#camera.position.distanceTo(this.#controls.target);
+		this.#controls.enableRotate = false;
 		this.#controls.enabled = true;
 		this.#controls.update();
 	}

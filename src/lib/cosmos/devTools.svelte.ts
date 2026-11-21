@@ -1,4 +1,8 @@
-import { PART_IDS, type PartId } from '#data/starship.js';
+import { ELEMENTS } from '#data/elements.js';
+import { CHAINS, FORGED_BY } from '#data/sites.js';
+import { PAID_PART_IDS, PAID_PARTS, PART_IDS, type PartId } from '#data/starship.js';
+import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import type { CosmosScene } from './CosmosScene.svelte.js';
 import type { ShipParts } from './starship.js';
 
@@ -29,6 +33,25 @@ export const cosmosDev = $state<{ scene: CosmosScene | null }>({ scene: null });
 
 const shipParts = (progress: (id: PartId) => number): ShipParts => ({ charts: progress('charts'), hull: progress('hull'), pulse: progress('pulse'), rtg: progress('rtg') });
 
+/** An identified element must be forged to survive a save and reload: its source's chain moves past it, forging the steps before it too. */
+export function setIdentified(zs: readonly number[]) {
+	let sites = periodicManager.sites;
+	for (const z of zs) {
+		if (periodicManager.forged.has(z)) continue;
+		const site = FORGED_BY[z];
+		const forge = sites[site] ?? periodicManager.forge(site);
+		sites = { ...sites, [site]: { ...forge, index: Math.max(forge.index, CHAINS[site].steps.indexOf(z) + 1), progress: 0 } };
+	}
+	periodicManager.sites = sites;
+	periodicManager.identified = ELEMENTS.filter(element => zs.includes(element.z)).map(element => element.z);
+}
+
+/** Identifies the elements of every ship part and holds enough of their currencies to pay each part twice. */
+export function unlockShipyard() {
+	setIdentified([...periodicManager.identified, ...PAID_PART_IDS.flatMap(id => PAID_PARTS[id].elements)]);
+	for (const id of PAID_PART_IDS) currenciesManager.add(PAID_PARTS[id].price.currency, PAID_PARTS[id].price.amount * 2);
+}
+
 /** Writes every surface map to `static/cosmos/` through the dev server, then reloads onto them. */
 export async function bakeCosmos(scene: CosmosScene) {
 	const form = new FormData();
@@ -50,7 +73,8 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
  * - `cosmosBake()`, see `bakeCosmos`
  * - `cosmosGuestStar()` flares a guest star now, false while one is up or the view isn't a settled overview
  * - `cosmosShip(fraction?)` shows the starship with every part at `fraction` and flies to it, without one it builds the parts one after the
- *   other, `PART_SECONDS` each. The camera only flies from a settled overview.
+ *   other, `PART_SECONDS` each. The camera only flies from the overview.
+ * - `cosmosShipyard()` opens the shipyard on any save, see `unlockShipyard`
  * Returns the uninstall to call when the scene is disposed.
  * @example cosmosStartupBench(21, { baked: [], live: ['sky', 'sun'] })
  */
@@ -89,7 +113,7 @@ export function installDevTools(scene: CosmosScene): () => void {
 		} else scene.setShip(shipParts(() => fraction));
 		scene.focusShip();
 	};
-	Object.assign(window, { cosmosBake: () => bakeCosmos(scene), cosmosGuestStar: () => scene.spawnGuestStar(), cosmosScene: scene, cosmosShip, cosmosStartupBench: startCosmosStartupBench });
+	Object.assign(window, { cosmosBake: () => bakeCosmos(scene), cosmosGuestStar: () => scene.spawnGuestStar(), cosmosScene: scene, cosmosShip, cosmosShipyard: unlockShipyard, cosmosStartupBench: startCosmosStartupBench });
 	cosmosDev.scene = scene;
 	return () => {
 		clearInterval(shipTimer);

@@ -10,6 +10,7 @@
 	import { tierIconStack } from '#helpers/iconStacks.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
@@ -21,6 +22,7 @@
 	import { ui } from '#stores/ui.svelte.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import Blueprint from '#components/cosmos/Blueprint.svelte';
+	import ShipPanel from '#components/cosmos/galaxy/ShipPanel.svelte';
 	import Iris from '#components/cosmos/Iris.svelte';
 	import ObjectPanel from '#components/cosmos/ObjectPanel.svelte';
 	import SiteLine from '#components/cosmos/SiteLine.svelte';
@@ -29,7 +31,7 @@
 	import { horizon, lookUp, rateFlash } from '#components/cosmos/transitions.js';
 	import Currency from '#components/ui/Currency.svelte';
 	import Switch from '#components/ui/Switch.svelte';
-	import { ChevronRight, Contrast, FlaskRound, Gauge, List, Orbit, Settings2, Telescope, X } from '@lucide/svelte';
+	import { ChevronRight, Contrast, FlaskRound, Gauge, List, Orbit, Rocket, Settings2, Telescope, X } from '@lucide/svelte';
 	import { type Component, onMount, untrack } from 'svelte';
 	import { cubicIn } from 'svelte/easing';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
@@ -81,6 +83,7 @@
 		const hud = { arrow, progress: progressRing };
 		const target = canvas;
 		const discovered = untrack(() => [...cosmosManager.discovered]);
+		const ship = untrack(() => (galaxyManager.unlocked ? galaxyManager.progress : undefined));
 		const focus = untrack(() => realmManager.cosmosFocus) ?? getItem(FOCUS_KEY, 'sessionStorage') ?? undefined;
 		untrack(() => (realmManager.cosmosFocus = null));
 		let created: CosmosScene | null = null;
@@ -100,6 +103,7 @@
 				onDiscover: id => cosmosManager.discover(id),
 				onGuestStar: (x, y) => catchGuestStar(x, y),
 				...getJSON<CosmosView>(VIEW_KEY, { orbits: true, realistic: false }),
+				ship,
 				timestamps: dev,
 			});
 			if (disposed) return instance.dispose();
@@ -160,6 +164,7 @@
 	const starlight = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT));
 	const revealed = $derived(scene?.revealed ? COSMOS_OBJECTS_BY_ID[scene.revealed] : null);
 	const selected = $derived(mode === 'overview' ? scene?.selected : null);
+	const shipOpen = $derived(realmManager.cosmosPanel === 'ship');
 
 	/** Closed on phones, the sheet would cover the main action. */
 	let skyOpen = $state(wide.current);
@@ -174,6 +179,19 @@
 	$effect(() => fx?.setActive(actionable));
 	$effect(() => scene?.setBuilding(research !== null));
 	$effect(() => scene?.setLimit(cosmosManager.limit));
+	$effect(() => scene?.setShip(galaxyManager.unlocked ? galaxyManager.progress : null));
+
+	/** Opening the sheet flies to the ship from wherever the camera is, closing it flies back to the home view. */
+	$effect(() => {
+		if (!scene) return;
+		const open = shipOpen;
+		untrack(() => (open ? scene?.focusShip() : scene?.leaveShip()));
+	});
+
+	/** A tap on an object ends the ship view by focusing it, the sheet closes with it. */
+	$effect(() => {
+		if (shipOpen && scene && !scene.shipView) realmManager.cosmosPanel = null;
+	});
 
 	/** An object asked for while the scene is up. A scene still loading reads it at creation, and the effect drops what it can't fly to now. */
 	$effect(() => {
@@ -400,7 +418,7 @@
 						active: skyOpen,
 						'aria-pressed': skyOpen,
 						'data-hint': 'cosmos-sky',
-						disabled: mode !== 'overview',
+						disabled: mode !== 'overview' || shipOpen,
 						icon: List,
 						label: 'Sky',
 						labelled: 'md',
@@ -409,6 +427,27 @@
 							settingsOpen = false;
 						},
 					})}
+					{#if galaxyManager.unlocked}
+						<span
+							class="relative inline-flex rounded-lg"
+							in:reveal
+						>
+							{@render hudButton({
+								active: shipOpen,
+								'aria-pressed': shipOpen,
+								'data-hint': 'cosmos-ship',
+								disabled: mode !== 'overview',
+								icon: Rocket,
+								label: 'Starship',
+								labelled: 'md',
+								onclick: () => {
+									realmManager.cosmosPanel = shipOpen ? null : 'ship';
+									settingsOpen = false;
+								},
+								title: 'Starship',
+							})}
+						</span>
+					{/if}
 					{#if periodicManager.unlocked}
 						<span
 							class="relative inline-flex rounded-lg"
@@ -519,7 +558,12 @@
 		{:else if !scene}
 			<p class="absolute inset-x-0 top-1/2 text-center text-sm text-white/50">Loading the cosmos…</p>
 		{:else if mode === 'overview'}
-			{#if skyOpen}
+			{#if shipOpen}
+				<div class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[calc(50%-var(--cosmos-dock-height)-0.75rem)] flex-col md:inset-x-auto md:right-4 md:w-96">
+					<ShipPanel onClose={() => (realmManager.cosmosPanel = null)} />
+				</div>
+			{/if}
+			{#if skyOpen && !shipOpen}
 				<div
 					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[55dvh] flex-col md:inset-x-auto md:bottom-40 md:left-4 md:top-28 md:max-h-none md:w-[26rem]"
 				>
@@ -531,7 +575,7 @@
 					/>
 				</div>
 			{/if}
-			{#if selected && (wide.current || !skyOpen)}
+			{#if selected && !shipOpen && (wide.current || !skyOpen)}
 				<div
 					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] flex max-h-[calc(100%-var(--cosmos-dock-height)-9.5rem)] flex-col md:inset-x-auto md:right-4 md:top-28 md:bottom-auto md:block md:max-h-[calc(100%-8rem-var(--cosmos-dock-height))] md:w-80 md:overflow-y-auto md:rounded-xl lg:max-h-[calc(100%-22rem)]"
 				>
@@ -545,7 +589,7 @@
 			<div
 				class={[
 					'pointer-events-none absolute inset-x-0 bottom-(--cosmos-dock-height) flex-col items-center gap-2 px-16 pt-6 pb-3 md:px-6 lg:pb-6 *:pointer-events-auto',
-					selected || skyOpen ? 'hidden md:flex' : 'flex',
+					shipOpen ? 'hidden' : selected || skyOpen ? 'hidden md:flex' : 'flex',
 				]}
 			>
 				{#if next && cosmosManager.canObserve}

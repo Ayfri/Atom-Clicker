@@ -23,16 +23,37 @@ export interface RealmConfig {
 class RealmManager {
 	/** Cosmos object the scene flies to next, read once. */
 	cosmosFocus = $state<string | null>(null);
-	/** The Cosmos is a view above the realms, opened from any of them, the selected realm stays underneath. */
-	cosmosOpen = $state(false);
+	/** The sheet the Cosmos shows over its scene. It closes with the Cosmos, when the Table opens and on a save load. */
+	cosmosPanel = $state<'ship' | null>(null);
 	/** Element the introduction opens the Table on, read once when it ends. */
 	introFocus: number | null = null;
 	/** The Periodic Table's introduction covers the whole page while it plays. */
 	introPlaying = $state(false);
 	/** Element the Table selects on its next mount, read once. */
 	tableFocus = $state<number | null>(null);
+
+	#cosmosOpen = $state(false);
+	#tableOpen = $state(false);
+
+	/** The Cosmos is a view above the realms, opened from any of them, the selected realm stays underneath. */
+	get cosmosOpen() {
+		return this.#cosmosOpen;
+	}
+
+	set cosmosOpen(open: boolean) {
+		this.#cosmosOpen = open;
+		if (!open) this.cosmosPanel = null;
+	}
+
 	/** The Periodic Table is a page-level view above every realm and the Cosmos. */
-	tableOpen = $state(false);
+	get tableOpen() {
+		return this.#tableOpen;
+	}
+
+	set tableOpen(open: boolean) {
+		this.#tableOpen = open;
+		if (open) this.cosmosPanel = null;
+	}
 
 	get selectedRealmId() {
 		return gameManager.selectedRealmId;
@@ -134,4 +155,7 @@ class RealmManager {
 }
 
 export const realmManager = new RealmManager();
-gameManager.beforeLoad = () => realmManager.resetTable();
+gameManager.beforeLoad = () => {
+	realmManager.resetTable();
+	realmManager.cosmosPanel = null;
+};
