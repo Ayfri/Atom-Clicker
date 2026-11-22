@@ -73,6 +73,9 @@ export const flightMs = (from: string, to: string, homes: readonly string[]) => 
 export const flightProgress = ({ arrivesAt, departedAt }: GalaxyFlight, now: number) =>
 	arrivesAt > departedAt ? Math.min(Math.max((now - departedAt) / (arrivesAt - departedAt), 0), 1) : 1;
 
+/** Milliseconds left at `now`, never more than the whole flight so a clock set back doesn't stretch it. */
+export const flightLeft = ({ arrivesAt, departedAt }: GalaxyFlight, now: number) => Math.max(0, Math.min(arrivesAt - now, arrivesAt - departedAt));
+
 /** A duration at the grain a player plans around, in the units of `formatDuration` without seconds above a minute: `6h 00m`, `59m`, `45s`. */
 export const flightLabel = (ms: number) => {
 	if (ms >= 3_600_000) return `${Math.floor(ms / 3_600_000)}h ${String(Math.floor((ms % 3_600_000) / 60_000)).padStart(2, '0')}m`;

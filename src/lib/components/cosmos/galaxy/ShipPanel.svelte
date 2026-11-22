@@ -1,12 +1,28 @@
 <script lang="ts">
 	import { CURRENCIES } from '#data/currencies.js';
 	import { ELEMENTS, FAMILIES } from '#data/elements.js';
-	import { CHARTS_NAME, CHARTS_NEEDED, CHARTS_PART, PAID_PARTS, type PaidPartId, PART_IDS, type PartId } from '#data/starship.js';
+	import { STARS_BY_ID } from '#data/stars.js';
+	import {
+		CHARTS_NAME,
+		CHARTS_NEEDED,
+		CHARTS_PART,
+		DRIVE,
+		FIRST_FLIGHT_MS,
+		flightLabel,
+		flightLeft,
+		flightProgress,
+		PAID_PARTS,
+		type PaidPartId,
+		PART_IDS,
+		type PartId,
+	} from '#data/starship.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
+	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
+	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
-	import { formatNumber } from '#lib/utils.js';
+	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import { Antenna, Atom, BatteryCharging, BedDouble, Check, Clock, Cpu, Crosshair, Disc, Flame, Hammer, HeartPulse, Lock, Map as MapIcon, Network, Radiation, Shield, ShieldHalf, Telescope, Thermometer, X, Zap } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
@@ -111,6 +127,11 @@
 	const overall = $derived(PART_IDS.reduce((sum, id) => sum + galaxyManager.progress[id], 0) / PART_IDS.length);
 	/** The hint only shows until the first payment, any part with a paid amount means the player found the gesture. */
 	const showHint = $derived(Object.keys(galaxyManager.parts).length === 0);
+	const flight = $derived(galaxyManager.flight);
+	/** The 1 s game tick, the same clock as the flight screen, so every countdown agrees and no frame loop runs for it. */
+	const now = $derived(gameManager.tickTime);
+	const destinations = $derived(galaxyManager.reachable.map(id => STARS_BY_ID[id].name).join(' or '));
+	const shortest = $derived(flightLabel(Math.min(...galaxyManager.reachable.map(id => galaxyManager.flightTime(id)))));
 
 	onMount(() => {
 		/** The list is the offset parent of its rows, so a row's `offsetTop` is its place in the scrolled content. */
@@ -223,6 +244,21 @@
 	}
 </script>
 
+{#snippet mapLink(label: string)}
+	<button
+		class="flex min-h-8 items-center gap-1.5 text-left text-xs text-cosmos-reticle hover:underline"
+		onclick={() => realmManager.openMap()}
+		type="button"
+	>
+		<MapIcon
+			class="shrink-0"
+			aria-hidden="true"
+			size={12}
+		/>
+		{label}
+	</button>
+{/snippet}
+
 {#snippet gauge(fraction: number, glow: boolean, cyan = false)}
 	<span
 		class={['absolute inset-0 -z-10 origin-left', glow ? 'bg-cosmos-workshop/30 shadow-[0_0_14px_3px_var(--color-cosmos-workshop)]' : cyan ? 'bg-cosmos-reticle/15' : 'bg-cosmos-workshop/20']}
@@ -249,8 +285,8 @@
 <article class="flex min-h-0 flex-col gap-2 overflow-hidden rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
 	<header class="flex shrink-0 items-start gap-2">
 		<div class="min-w-0 flex-1">
-			<h2 class="text-xl font-bold">Orion</h2>
-			<p class="text-xs text-white/50">Nuclear pulse drive · reach 12 ly</p>
+			<h2 class="text-xl font-bold">{DRIVE.name}</h2>
+			<p class="text-xs text-white/50">{DRIVE.title} · reach {DRIVE.reach} ly</p>
 		</div>
 		<button
 			class="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-white/50 transition-colors hover:bg-white/10 hover:text-white"
@@ -402,6 +438,24 @@
 		{#if showHint}
 			<p class="text-xs text-white/70">Click or hold a part to build it</p>
 		{/if}
-		<p class="text-xs text-white/50">Destination: Tau Ceti · 6 h flight</p>
+		{#if !galaxyManager.shipReady}
+			<p class="text-xs text-white/50">First flight: {flightLabel(FIRST_FLIGHT_MS)}, up to {DRIVE.reach} light-years</p>
+		{:else if flight}
+			<p class="text-xs text-cosmos-workshop">In flight to {STARS_BY_ID[flight.to].name}, {formatDuration(flightLeft(flight, now))} left</p>
+			<span
+				class="mt-1 block h-0.5 bg-white/10"
+				aria-hidden="true"
+			>
+				<span
+					class="block h-full origin-left bg-cosmos-workshop"
+					style:transform="scaleX({flightProgress(flight, now)})"
+				></span>
+			</span>
+		{:else if galaxyManager.home}
+			{@render mapLink(`Destination: ${destinations} · ${shortest} flight`)}
+		{:else}
+			<p class="text-xs text-white/50">The ship is at {STARS_BY_ID[galaxyManager.location].name}.</p>
+			{@render mapLink('Open the star map')}
+		{/if}
 	</footer>
 </article>

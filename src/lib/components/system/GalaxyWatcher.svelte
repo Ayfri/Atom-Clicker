@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { ELEMENTS } from '#data/elements.js';
-	import { PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIPYARD_ELEMENTS } from '#data/starship.js';
+	import { STARS_BY_ID } from '#data/stars.js';
+	import { DRIVE, PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIPYARD_ELEMENTS } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
+	import { ui } from '#stores/ui.svelte.js';
 	import { Rocket } from '@lucide/svelte';
 	import { untrack } from 'svelte';
 
@@ -17,6 +19,7 @@
 	}
 
 	let buildableBefore = new Set<PaidPartId>();
+	let landedBefore = untrack(() => galaxyManager.landed);
 	let loadsBefore = -1;
 	let wasUnlocked = false;
 
@@ -52,5 +55,24 @@
 				title: `${PAID_PARTS[id].name} can be built`,
 			});
 		}
+	});
+
+	/**
+	 * Only `tick` sets a landing and a save load clears it: a load never announces one, a flight that ended with the game closed does.
+	 * With the star map open in front of the player, its own arrival run is the announcement.
+	 */
+	$effect(() => {
+		const landed = galaxyManager.landed;
+		const fresh = landed !== null && landed !== landedBefore;
+		landedBefore = landed;
+		if (!fresh) return;
+		const watching = untrack(() => realmManager.view === 'cosmos' && realmManager.cosmosPanel === 'map' && !realmManager.tableOpen && ui.activeModal === null) && !document.hidden;
+		if (watching) return;
+		const { name } = STARS_BY_ID[landed.star];
+		toastStore.info(
+			landed.star === 'sol' ?
+				{ action: () => visit('ship'), actionLabel: 'Open the shipyard', icon: Rocket, message: 'The ship is parked by the Earth again.', title: `${DRIVE.name} is back home` }
+			:	{ action: () => realmManager.openMap(), actionLabel: 'Open the map', icon: Rocket, message: `The ship waits at ${name} for its next flight.`, title: `${DRIVE.name} reached ${name}` },
+		);
 	});
 </script>

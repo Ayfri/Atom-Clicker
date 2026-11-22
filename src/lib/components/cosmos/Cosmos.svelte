@@ -90,7 +90,7 @@
 		const hud = { arrow, progress: progressRing };
 		const target = canvas;
 		const discovered = untrack(() => [...cosmosManager.discovered]);
-		const ship = untrack(() => (galaxyManager.unlocked && galaxyManager.introSeen ? galaxyManager.progress : undefined));
+		const ship = untrack(() => (galaxyManager.unlocked && galaxyManager.introSeen && galaxyManager.home ? galaxyManager.progress : undefined));
 		const focus = untrack(() => realmManager.cosmosFocus) ?? getItem(FOCUS_KEY, 'sessionStorage') ?? undefined;
 		untrack(() => (realmManager.cosmosFocus = null));
 		let created: CosmosScene | null = null;
@@ -202,13 +202,16 @@
 	$effect(() => fx?.setActive(actionable));
 	$effect(() => scene?.setBuilding(research !== null));
 	$effect(() => scene?.setLimit(cosmosManager.limit));
-	/** Nothing of the ship shows before its presentation, which gives it to the scene itself and is not interrupted here. */
+	/** Nothing of the ship shows before its presentation, which gives it to the scene itself and is not interrupted here. It is drawn only while parked by the Earth. */
 	$effect(() => {
 		if (realmManager.shipIntroPlaying) return;
-		scene?.setShip(galaxyManager.unlocked && galaxyManager.introSeen ? galaxyManager.progress : null);
+		scene?.setShip(galaxyManager.unlocked && galaxyManager.introSeen && galaxyManager.home ? galaxyManager.progress : null);
 	});
 
-	$effect(() => scene?.setShipSheet(shipOpen));
+	/** Away from the Earth the sheet still opens, but there is no ship to fly to, to move aside for or to tap. */
+	const shipHere = $derived(shipOpen && galaxyManager.home);
+
+	$effect(() => scene?.setShipSheet(shipHere));
 
 	/**
 	 * Declared before the effects below: they run in order, so the sheet is open when the flight to the ship and the tap-closes-the-sheet check
@@ -228,13 +231,13 @@
 	 */
 	$effect(() => {
 		if (scene?.mode !== 'overview' || realmManager.shipIntroPlaying) return;
-		const open = shipOpen;
+		const open = shipHere;
 		untrack(() => (open ? scene?.focusShip() : scene?.leaveShip()));
 	});
 
 	/** A tap on an object ends the ship view by focusing it, the sheet closes with it. */
 	$effect(() => {
-		if (shipOpen && scene?.mode === 'overview' && !realmManager.shipIntroPlaying && !scene.shipView) realmManager.cosmosPanel = null;
+		if (shipHere && scene?.mode === 'overview' && !realmManager.shipIntroPlaying && !scene.shipView) realmManager.cosmosPanel = null;
 	});
 
 	/** An object asked for while the scene is up. A scene still loading reads it at creation, and the effect drops what it can't fly to now. */

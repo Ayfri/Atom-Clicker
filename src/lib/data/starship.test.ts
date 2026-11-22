@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { FIRST_FLIGHT_MS, flightLabel, flightProgress } from '#data/starship.js';
+import { FIRST_FLIGHT_MS, flightLabel, flightLeft, flightProgress } from '#data/starship.js';
 
 describe('flightProgress', () => {
 	const flight = { arrivesAt: 2000, departedAt: 1000, from: 'sol', to: 'tau_ceti' };
@@ -14,6 +14,16 @@ describe('flightProgress', () => {
 
 	test('a flight with no duration is complete', () => {
 		expect(flightProgress({ ...flight, arrivesAt: 1000 }, 1000)).toBe(1);
+	});
+});
+
+describe('flightLeft', () => {
+	const flight = { arrivesAt: 2000, departedAt: 1000, from: 'sol', to: 'tau_ceti' };
+
+	test('counts down to the arrival, never below 0 and never above the whole flight', () => {
+		expect(flightLeft(flight, 1250)).toBe(750);
+		expect(flightLeft(flight, 9000)).toBe(0);
+		expect(flightLeft(flight, 0)).toBe(1000);
 	});
 });
 
