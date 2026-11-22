@@ -13,6 +13,7 @@ import {
 	NodeUpdateType,
 	type Object3D,
 	PerspectiveCamera,
+	Quaternion,
 	RenderPipeline,
 	Scene,
 	Sprite,
@@ -27,7 +28,7 @@ import { STARS_BY_ID } from '#data/stars.js';
 import { PART_IDS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { Body, BODY_LOOKS, simClock } from './bodies.js';
-import { ChartStar, chartStarField } from './chartStar.js';
+import { type ChartSpot, ChartStar, chartStarField, nearestChartStar } from './chartStar.js';
 import type { BenchOptions, BenchScenario, CosmosTuning } from './CosmosBench.js';
 import { Earth } from './earth.js';
 import { GuestStarFlare } from './guestStar.js';
@@ -35,7 +36,7 @@ import { bakeSurfaces, liveSurface, loadSurface, loadSurfaces, SHARP } from './m
 import { DAY_MS, J2000, OrbitLine, orbitFade } from './orbits.js';
 import { detail, exposure, glare, realism } from './shading.js';
 import { Nebula, Sky } from './sky.js';
-import { DEEP_SKY_DISTANCE, EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, GALAXY_CORE, ORIGIN, SKY_DISTANCE, SUN_RADIUS, UP } from './space.js';
+import { DEEP_SKY_DISTANCE, EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, GALAXY_CORE, ORIGIN, SKY_DISTANCE, STAR_DISTANCE, SUN_RADIUS, UP } from './space.js';
 import { PlanetMarkers, signalSprite } from './sprites.js';
 import { type ShipParts, Starship } from './starship.js';
 import { Sun } from './sun.js';
@@ -81,6 +82,8 @@ interface CosmosOptions {
 }
 
 interface Flight {
+	/** The camera turns around the Earth instead of flying straight, `fromLook` and `fromPosition` are then offsets from the Earth. */
+	aroundEarth: boolean;
 	duration: number;
 	elapsed: number;
 	fromFov: number;
@@ -145,6 +148,15 @@ const GUEST_PICK_RADIUS = 40;
 const GUEST_SIZE = 96;
 /** Distance a guest star keeps from the side edges of the view, so its quad is never clipped. */
 const GUEST_MARGIN = GUEST_SIZE / 2 + 8;
+/** Screen radius, in CSS px, around a chart star that counts as pointing at it: a fingertip needs more room than a mouse pointer. */
+const CHART_PICK_RADIUS = { mouse: 14, touch: 28 } as const;
+/** Seconds the name of a tapped chart star stays up, a finger leaves no hover to end it. */
+const CHART_LABEL_SECONDS = 3;
+/**
+ * A flight that starts and ends within this distance of the Earth turns around it: a straight line between two sides of the globe (the ship's
+ * view and an eyepiece facing a star behind the Earth) cuts through it. It covers the home view, 16 away.
+ */
+const EARTH_NEIGHBOURHOOD = 24;
 const easeInOut = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 const direction = (yaw: number, pitch: number) => new Vector3().setFromSphericalCoords(1, Math.PI / 2 - pitch, yaw);
 
@@ -155,6 +167,8 @@ const direction = (yaw: number, pitch: number) => new Vector3().setFromSpherical
  */
 export class CosmosScene {
 	backend = $state('');
+	/** The chart star whose name is up, with its screen position in client px: hovered by a mouse or tapped on a touch screen. */
+	chartLabel = $state<ChartSpot | null>(null);
 	/** The signal is in the reticle but needs a narrower field of view to resolve. */
 	faint = $state(false);
 	focused = $state('earth');
@@ -174,6 +188,8 @@ export class CosmosScene {
 
 	/** Baked map reads by surface id, `#sharpen` swaps their texture. */
 	readonly #albedoMaps = new Map<string, TextureNode>();
+	/** Scratch of a flight around the Earth, `#updateFlight` only. */
+	readonly #arc = { from: new Vector3(), look: new Vector3(), step: new Quaternion(), toward: new Vector3(), turn: new Quaternion() };
 	readonly #bloom: ReturnType<typeof bloom>;
 	readonly #bodies = new Map<string, Body>();
 	readonly #camera = new PerspectiveCamera(50, 1, 0.05, 8000);
@@ -228,6 +244,8 @@ export class CosmosScene {
 	readonly #withBloom: Node;
 	readonly #withoutBloom: Node;
 
+	/** Where the pointer or finger is that raised `chartLabel`, how far the star may drift from it and the seconds left. Only read while the label is up. */
+	#chartHold = { radius: 0, seconds: 0, x: 0, y: 0 };
 	/** Wheel zoom eases toward these goals every frame instead of jumping a whole step per notch. */
 	#distanceGoal: number | null = null;
 	#flight: Flight | null = null;
@@ -582,6 +600,7 @@ export class CosmosScene {
 	setPaused(paused: boolean) {
 		if (paused === this.#paused) return;
 		this.#paused = paused;
+		if (paused) this.#setChartLabel(null);
 		this.#onVisibility();
 	}
 
@@ -739,6 +758,13 @@ export class CosmosScene {
 		this.#renders = -1;
 	}
 
+	/** Where a chart star is on the screen, null behind the camera or past the edge of the view. A star is a direction like a nebula, so it never moves with the camera. */
+	#chartSpot({ direction, star }: ChartStar, rect: DOMRect): ChartSpot | null {
+		const projected = this.#projected.copy(direction).multiplyScalar(STAR_DISTANCE).add(this.#camera.position).project(this.#camera);
+		if (projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) return null;
+		return { id: star.id, x: rect.left + ((1 + projected.x) * rect.width) / 2, y: rect.top + ((1 - projected.y) * rect.height) / 2 };
+	}
+
 	/** Earliest sky clock within a year where the target is `MIN_ELONGATION` from the Sun, or 90% of an inner planet's widest angle (Mercury ~23°). */
 	#clearOfSun(target: Target) {
 		const inner = target instanceof Body && target.around === 'sun' && target.look.distance < EARTH_ORBIT;
@@ -835,17 +861,24 @@ export class CosmosScene {
 	#flyTo(to: () => Vector3, look: () => Vector3, fov: number, duration: number, onEnd = () => {}) {
 		this.#controls.enabled = false;
 		this.#distanceGoal = null;
-		this.#flight = {
-			duration,
-			elapsed: 0,
-			fromFov: this.#camera.fov,
-			fromLook: this.#camera.getWorldDirection(new Vector3()).multiplyScalar(10).add(this.#camera.position),
-			fromPosition: this.#camera.position.clone(),
-			onEnd,
-			toFov: fov,
-			toLook: look,
-			toPosition: to,
-		};
+		const earth = this.#earth.position;
+		const fromPosition = this.#camera.position.clone();
+		const fromLook = this.#camera.getWorldDirection(new Vector3()).multiplyScalar(10).add(fromPosition);
+		const aroundEarth = fromPosition.distanceTo(earth) < EARTH_NEIGHBOURHOOD && to().distanceTo(earth) < EARTH_NEIGHBOURHOOD;
+		if (aroundEarth) {
+			fromLook.sub(earth);
+			fromPosition.sub(earth);
+		}
+		this.#flight = { aroundEarth, duration, elapsed: 0, fromFov: this.#camera.fov, fromLook, fromPosition, onEnd, toFov: fov, toLook: look, toPosition: to };
+	}
+
+	/** Moves the name with its star while the view turns, and takes it down once the star leaves the pointer or finger, the view or the sky's overview. */
+	#followChartLabel(dt: number) {
+		const hold = this.#chartHold;
+		hold.seconds -= dt;
+		const star = this.#chartStars.get(this.chartLabel!.id)!;
+		const spot = this.mode === 'overview' && !this.#flight && hold.seconds > 0 ? this.#chartSpot(star, this.#canvas.getBoundingClientRect()) : null;
+		this.#setChartLabel(spot && Math.hypot(spot.x - hold.x, spot.y - hold.y) <= hold.radius ? spot : null);
 	}
 
 	#frame = (now: number) => {
@@ -885,6 +918,8 @@ export class CosmosScene {
 
 		this.#lastRender = now;
 		this.#render();
+		/** After the render, which brings the camera's matrices up to date for the projection. */
+		if (this.chartLabel) this.#followChartLabel(dt);
 		this.#fpsFrames++;
 		this.#measure(dt, idle);
 		perfTracker.track('canvas:cosmos', start);
@@ -990,11 +1025,16 @@ export class CosmosScene {
 		return best?.id ?? null;
 	}
 
-	/** Just above the side of the Earth facing the target (the day side for Mercury and Venus), so the Earth never hides it while searching. */
+	/**
+	 * Just above the side of the Earth facing the target (the day side for Mercury and Venus), so the Earth never hides it while searching.
+	 * It never stands under the Earth: for a target of the southern sky it stays over the equator and looks down, the globe is behind it
+	 * either way, and the flight there never dives under the planet.
+	 */
 	#observerPosition() {
 		const earth = this.#earth.position;
 		const aimed = this.#target ?? this.#gaze;
 		const toward = aimed ? this.#toward(aimed, earth, this.#observer) : this.#observer.crossVectors(UP, earth).normalize();
+		if (toward.y < 0) toward.setY(0).normalize();
 		return toward.multiplyScalar(EARTH_RADIUS * 1.7).addScaledVector(UP, 0.4).add(earth);
 	}
 
@@ -1002,6 +1042,7 @@ export class CosmosScene {
 		/** A touch pinch goes through OrbitControls, a pending wheel goal would fight it. */
 		this.#distanceGoal = null;
 		this.#lastInput = event.timeStamp;
+		this.#setChartLabel(null);
 		if (this.mode !== 'observe') this.#press = { x: event.clientX, y: event.clientY };
 		if (this.mode === 'observe' || this.#gaze) this.#pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 	};
@@ -1014,6 +1055,8 @@ export class CosmosScene {
 			const hovered = pointing && !onShip ? this.#objectAt(event.clientX, event.clientY) : null;
 			if (hovered !== this.hovered) this.hovered = hovered;
 			if (onShip !== this.shipHovered) this.shipHovered = onShip;
+			if (pointing && !onShip && !hovered) this.#showChartLabel(event.clientX, event.clientY, CHART_PICK_RADIUS.mouse, Infinity);
+			else this.#setChartLabel(null);
 		}
 		const previous = this.#pointers.get(event.pointerId);
 		if (!previous || (this.mode !== 'observe' && !this.#gaze)) return;
@@ -1052,7 +1095,7 @@ export class CosmosScene {
 				if (id !== this.focused || this.#shipView) this.focus(id);
 				else if (this.selected !== id) this.selected = id;
 				else if (CLICKABLE.has(id)) this.#onClick(id, event.clientX, event.clientY);
-			}
+			} else if (event.pointerType !== 'mouse') this.#showChartLabel(event.clientX, event.clientY, CHART_PICK_RADIUS.touch, CHART_LABEL_SECONDS);
 		}
 		perfTracker.track('input:cosmos-tap', start);
 	};
@@ -1186,6 +1229,13 @@ export class CosmosScene {
 		this.#pipeline.render();
 	}
 
+	/** Writes only a change, the label follows its star every frame and a pointer move repeats the same spot. */
+	#setChartLabel(spot: ChartSpot | null) {
+		const shown = this.chartLabel;
+		if (spot ? shown?.id === spot.id && shown.x === spot.x && shown.y === spot.y : !shown) return;
+		this.chartLabel = spot;
+	}
+
 	/** In high quality the followed body gets its sharp map, the one followed before goes back to its base map. */
 	#sharpen() {
 		const id = this.quality === 'high' && BODY_LOOKS[this.focused]?.surface ? this.focused : null;
@@ -1208,6 +1258,15 @@ export class CosmosScene {
 			},
 			() => {},
 		);
+	}
+
+	/** Puts up the name of the chart star within `radius` px of a point for `seconds`, or takes it down when there is none. Costs nothing between events. */
+	#showChartLabel(clientX: number, clientY: number, radius: number, seconds: number) {
+		const rect = this.#canvas.getBoundingClientRect();
+		const spots = [...this.#chartStars.values()].flatMap(star => this.#chartSpot(star, rect) ?? []);
+		const spot = nearestChartStar(spots, clientX, clientY, radius);
+		if (spot) Object.assign(this.#chartHold, { radius, seconds, x: clientX, y: clientY });
+		this.#setChartLabel(spot);
 	}
 
 	/** Lines faded out are hidden too, so they cost no draw call. */
@@ -1329,10 +1388,22 @@ export class CosmosScene {
 			this.#simTime = this.#warp.from + (this.#warp.to - this.#warp.from) * t;
 			if (t >= 1) this.#warp = null;
 		}
-		this.#camera.position.lerpVectors(flight.fromPosition, flight.toPosition(), t);
+		const { from, look, step, toward, turn } = this.#arc;
+		const earth = this.#earth.position;
+		const to = flight.toPosition();
+		if (flight.aroundEarth) {
+			/**
+			 * The direction from the Earth turns and the distance to it eases, so the path never comes closer to the globe than its nearer
+			 * end. Offsets from the Earth carry the camera along while a warp moves the planet.
+			 */
+			toward.copy(to).sub(earth);
+			const distance = MathUtils.lerp(flight.fromPosition.length(), toward.length(), t);
+			turn.setFromUnitVectors(from.copy(flight.fromPosition).normalize(), toward.normalize());
+			this.#camera.position.copy(from).applyQuaternion(step.identity().slerp(turn, t)).multiplyScalar(distance).add(earth);
+		} else this.#camera.position.lerpVectors(flight.fromPosition, to, t);
 		this.#camera.fov = flight.fromFov + (flight.toFov - flight.fromFov) * t;
 		this.#camera.updateProjectionMatrix();
-		this.#camera.lookAt(this.#flightLook.lerpVectors(flight.fromLook, flight.toLook(), t));
+		this.#camera.lookAt(this.#flightLook.lerpVectors(flight.aroundEarth ? look.copy(flight.fromLook).add(earth) : flight.fromLook, flight.toLook(), t));
 		if (flight.elapsed < flight.duration) return;
 		this.#flight = null;
 		flight.onEnd();

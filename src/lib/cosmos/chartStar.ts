@@ -23,6 +23,26 @@ export class ChartStar {
 	}
 }
 
+/** Where a chart star is on the screen, in client px. */
+export interface ChartSpot {
+	id: string;
+	x: number;
+	y: number;
+}
+
+/** The spot closest to a point and within `radius` px of it, null when none is. */
+export function nearestChartStar(spots: readonly ChartSpot[], x: number, y: number, radius: number): ChartSpot | null {
+	let nearest: ChartSpot | null = null;
+	let nearestDistance = radius;
+	for (const spot of spots) {
+		const distance = Math.hypot(spot.x - x, spot.y - y);
+		if (distance > nearestDistance) continue;
+		nearest = spot;
+		nearestDistance = distance;
+	}
+	return nearest;
+}
+
 /**
  * The chart targets in one instanced draw call, static in the sky group so a frame costs nothing extra. They are drawn far larger and
  * brighter than their magnitude gives, with a halo and four rays: the player has to pick each one out of the thousands of the random field,

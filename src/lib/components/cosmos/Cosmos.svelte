@@ -165,6 +165,7 @@
 
 	let pointer = $state({ x: 0, y: 0 });
 	const hovered = $derived(scene?.hovered ? COSMOS_OBJECTS_BY_ID[scene.hovered] : null);
+	const chartLabel = $derived(scene?.chartLabel ? { name: STARS_BY_ID[scene.chartLabel.id].name, x: scene.chartLabel.x, y: scene.chartLabel.y } : null);
 
 	const mode = $derived(scene?.mode);
 	const next = $derived(cosmosManager.nextDiscovery);
@@ -391,6 +392,16 @@
 						+{formatNumber(cosmosManager.starlightOf(hovered.id))}/s
 					</span>
 				{/if}
+			</p>
+		{/if}
+
+		{#if chartLabel && !realmManager.shipIntroPlaying}
+			<p
+				class="pointer-events-none fixed z-10 -translate-x-1/2 rounded-md bg-cosmos-hud/95 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shadow-lg ring-1 ring-white/10"
+				style:left="clamp(4.5rem, {chartLabel.x}px, 100vw - 4.5rem)"
+				style:top="{chartLabel.y + 18}px"
+			>
+				{chartLabel.name}
 			</p>
 		{/if}
 
