@@ -10,6 +10,7 @@
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
+	import { statsConfig } from '#helpers/stats.js';
 	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
 	import { bakeCosmos, cosmosDev, replayChart, setIdentified, startCosmosStartupBench, unlockShipyard } from '#lib/cosmos/devTools.svelte.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
@@ -239,7 +240,7 @@
 			Replay measure
 		</button>
 		<button class={btn} onclick={() => (galaxyManager.introSeen = false)}>Replay intro</button>
-		<button class={btn} onclick={() => galaxyManager.loadState({ charts: [], introSeen: false, parts: {} })}>Reset</button>
+		<button class={btn} onclick={() => galaxyManager.loadState(structuredClone(statsConfig.galaxy.defaultValue))}>Reset</button>
 	</div>
 	{#if !galaxyManager.unlocked}
 		<p class="mt-2 text-[12px] text-white/35">Opens once Aluminium and Titanium are identified.</p>

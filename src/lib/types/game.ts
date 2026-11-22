@@ -135,11 +135,25 @@ export interface EffectSource {
 
 export type FeatureState = Record<FeatureType, boolean>;
 
+/** A flight under way. Both times are clock milliseconds (`gameManager.clock`), so it ends while the game is closed. */
+export interface GalaxyFlight {
+	arrivesAt: number;
+	departedAt: number;
+	/** Star id the ship left. */
+	from: string;
+	/** Star id the ship heads for. */
+	to: string;
+}
+
 export interface GalaxyState {
 	/** Ids from `STAR_CHART_TARGETS` measured for the star charts. */
 	charts: string[];
+	/** The flight under way, null while the ship is parked. */
+	flight: GalaxyFlight | null;
 	/** Whether the shipyard's presentation already played. */
 	introSeen: boolean;
+	/** Star id where the ship is parked, or the one it left while a flight is under way. */
+	location: string;
 	/** Amount of each paid part's price already poured, in the price's own currency. */
 	parts: Partial<Record<PaidPartId, number>>;
 }

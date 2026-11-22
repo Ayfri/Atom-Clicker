@@ -1,6 +1,19 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { CurrenciesTypes } from '#data/currencies.js';
-import { CHARTS_NEEDED, CHARTS_PART, PAID_PART_IDS, PAID_PARTS, type PaidPartId, PART_IDS, SHIPYARD_ELEMENTS, STAR_CHART_TARGETS } from '#data/starship.js';
+import { NEARBY_STARS, starDistance } from '#data/stars.js';
+import {
+	CHARTS_NEEDED,
+	CHARTS_PART,
+	DRIVE,
+	FIRST_FLIGHT_MS,
+	HOP_MS,
+	PAID_PART_IDS,
+	PAID_PARTS,
+	type PaidPartId,
+	PART_IDS,
+	SHIPYARD_ELEMENTS,
+	STAR_CHART_TARGETS,
+} from '#data/starship.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -33,7 +46,7 @@ afterAll(() => {
 
 afterEach(() => storage.clear());
 
-const EMPTY: GalaxyState = { charts: [], introSeen: false, parts: {} };
+const EMPTY: GalaxyState = { charts: [], flight: null, introSeen: false, location: 'sol', parts: {} };
 const ALL_ELEMENTS = [...new Set(PAID_PART_IDS.flatMap(id => PAID_PARTS[id].elements))];
 
 beforeEach(() => {
@@ -50,6 +63,13 @@ const buildTelescope = () => {
 };
 const chartAll = () => {
 	buildTelescope();
+	STAR_CHART_TARGETS.forEach(id => galaxyManager.chart(id));
+};
+const readyShip = () => {
+	for (const id of PAID_PART_IDS) {
+		grant(id);
+		galaxyManager.pourPart(id, 1);
+	}
 	STAR_CHART_TARGETS.forEach(id => galaxyManager.chart(id));
 };
 
@@ -200,6 +220,128 @@ describe('shipReady', () => {
 	});
 });
 
+const T = 1_700_000_000_000;
+const DAY = 86_400_000;
+
+describe('reachable', () => {
+	test('is empty before the charts, then the two Sun-like targets in catalogue order', () => {
+		expect(galaxyManager.reachable).toEqual([]);
+		chartAll();
+		expect(galaxyManager.reachable).toEqual(['epsilon_indi', 'tau_ceti']);
+		expect(NEARBY_STARS.map(star => star.id).filter(id => galaxyManager.reachable.includes(id))).toEqual(galaxyManager.reachable);
+	});
+});
+
+describe('flight', () => {
+	test('launch is refused until the ship is ready, and a ready ship takes exactly the first flight time', () => {
+		chartAll();
+		expect(galaxyManager.launch('tau_ceti', T)).toBe(false);
+		expect(galaxyManager.flight).toBeNull();
+		readyShip();
+		expect(galaxyManager.launch('tau_ceti', T)).toBe(true);
+		expect(galaxyManager.flight).toEqual({ arrivesAt: T + FIRST_FLIGHT_MS, departedAt: T, from: 'sol', to: 'tau_ceti' });
+	});
+
+	test('lands on the tick that reaches arrivesAt, not before', () => {
+		readyShip();
+		galaxyManager.launch('tau_ceti', T);
+		galaxyManager.tick(T + FIRST_FLIGHT_MS - 1);
+		expect(galaxyManager.flight).not.toBeNull();
+		expect(galaxyManager.location).toBe('sol');
+		expect(galaxyManager.landed).toBeNull();
+		galaxyManager.tick(T + FIRST_FLIGHT_MS);
+		expect(galaxyManager.location).toBe('tau_ceti');
+		expect(galaxyManager.flight).toBeNull();
+		expect(galaxyManager.landed).toEqual({ at: T + FIRST_FLIGHT_MS, star: 'tau_ceti' });
+	});
+
+	test('a flight that ends while the game is closed lands on the first tick after the load, a load never lands it', () => {
+		readyShip();
+		galaxyManager.launch('tau_ceti', T);
+		const state = structuredClone(galaxyManager.getState());
+		gameManager.resetAll();
+		galaxyManager.loadState(state);
+		expect(galaxyManager.flight).toEqual(state.flight);
+		expect(galaxyManager.landed).toBeNull();
+		galaxyManager.tick(T + 2 * DAY);
+		expect(galaxyManager.location).toBe('tau_ceti');
+		expect(galaxyManager.landed).toEqual({ at: T + FIRST_FLIGHT_MS, star: 'tau_ceti' });
+	});
+
+	test('refuses a hot star, an unknown id, the current location and a second launch under way', () => {
+		readyShip();
+		for (const id of ['sirius', 'barnards_star', 'unknown', '']) {
+			expect(galaxyManager.canLaunch(id)).toBe(false);
+			expect(galaxyManager.launch(id, T)).toBe(false);
+		}
+		expect(galaxyManager.launch('sol', T)).toBe(false);
+		expect(galaxyManager.flight).toBeNull();
+		expect(galaxyManager.launch('tau_ceti', T)).toBe(true);
+		const flight = galaxyManager.flight;
+		expect(galaxyManager.launch('epsilon_indi', T + 1)).toBe(false);
+		expect(galaxyManager.launch('sol', T + 1)).toBe(false);
+		expect(galaxyManager.flight).toBe(flight);
+	});
+
+	function landAtTauCeti() {
+		readyShip();
+		galaxyManager.launch('tau_ceti', T);
+		galaxyManager.tick(T + FIRST_FLIGHT_MS);
+	}
+
+	test('from Tau Ceti the jump home takes HOP_MS whatever the distance', () => {
+		landAtTauCeti();
+		expect(galaxyManager.canLaunch('tau_ceti')).toBe(false);
+		expect(galaxyManager.flightTime('sol')).toBe(HOP_MS);
+		expect(galaxyManager.launch('sol', T + DAY)).toBe(true);
+		expect(galaxyManager.flight).toEqual({ arrivesAt: T + DAY + HOP_MS, departedAt: T + DAY, from: 'tau_ceti', to: 'sol' });
+	});
+
+	test('from Tau Ceti to Epsilon Indi takes the distance at the drive speed', () => {
+		landAtTauCeti();
+		const ms = Math.round(DRIVE.msPerLy * starDistance('tau_ceti', 'epsilon_indi'));
+		expect(galaxyManager.flightTime('epsilon_indi')).toBe(ms);
+		expect(galaxyManager.launch('epsilon_indi', T + DAY)).toBe(true);
+		expect(galaxyManager.flight?.arrivesAt).toBe(T + DAY + ms);
+	});
+
+	test('home is false under way and away, true again after the jump home', () => {
+		readyShip();
+		expect(galaxyManager.home).toBe(true);
+		galaxyManager.launch('tau_ceti', T);
+		expect(galaxyManager.home).toBe(false);
+		galaxyManager.tick(T + FIRST_FLIGHT_MS);
+		expect(galaxyManager.home).toBe(false);
+		galaxyManager.launch('sol', T + DAY);
+		galaxyManager.tick(T + DAY + HOP_MS);
+		expect(galaxyManager.location).toBe('sol');
+		expect(galaxyManager.home).toBe(true);
+	});
+
+	test('the game tick lands the flight from the game clock', () => {
+		readyShip();
+		galaxyManager.launch('tau_ceti', T);
+		const arrivesAt = galaxyManager.flight!.arrivesAt;
+		const clock = gameManager.clock;
+		try {
+			gameManager.clock = () => arrivesAt;
+			gameManager.tick(1000, true, true);
+		} finally {
+			gameManager.clock = clock;
+		}
+		expect(galaxyManager.location).toBe('tau_ceti');
+		expect(galaxyManager.landed?.star).toBe('tau_ceti');
+	});
+
+	test('a flight and a location survive every prestige layer', () => {
+		readyShip();
+		galaxyManager.launch('tau_ceti', T);
+		const state = structuredClone(galaxyManager.getState());
+		gameManager.resetLayer(4);
+		expect(galaxyManager.getState()).toEqual(state);
+	});
+});
+
 describe('save', () => {
 	function build() {
 		chartAll();
@@ -267,6 +409,55 @@ describe('loadState sanitising', () => {
 		const [t0, t1] = STAR_CHART_TARGETS;
 		galaxyManager.loadState({ ...EMPTY, charts: [t1, t1, 'dev-x', '', 7 as never, 'sol', t0] });
 		expect(galaxyManager.charts).toEqual([t1, t0]);
+	});
+
+	describe('flight and location', () => {
+		const flight = { arrivesAt: T + 200, departedAt: T + 100, from: 'sol', to: 'tau_ceti' };
+		const charted = { ...EMPTY, charts: [...STAR_CHART_TARGETS] };
+
+		test('keeps a sound flight as saved, times included', () => {
+			galaxyManager.loadState({ ...charted, flight });
+			expect(galaxyManager.flight).toEqual(flight);
+			expect(galaxyManager.location).toBe('sol');
+			expect(galaxyManager.landed).toBeNull();
+		});
+
+		test.each([
+			['an unknown star', { ...flight, to: 'nowhere' }],
+			['the star it left', { ...flight, from: 'sol', to: 'sol' }],
+			['an arrival that is not a number', { ...flight, arrivesAt: Number.NaN }],
+			['a departure that is not finite', { ...flight, departedAt: Number.POSITIVE_INFINITY }],
+			['an arrival before the departure', { ...flight, arrivesAt: T + 50 }],
+			['another origin than the location', { ...flight, from: 'tau_ceti', to: 'epsilon_indi' }],
+			['a star too harsh for the hull', { ...flight, to: 'sirius' }],
+		])('drops a flight to %s', (_, bad) => {
+			galaxyManager.loadState({ ...charted, flight: bad });
+			expect(galaxyManager.flight).toBeNull();
+		});
+
+		test('drops a flight to a star that is not measured', () => {
+			galaxyManager.loadState({ ...EMPTY, flight });
+			expect(galaxyManager.flight).toBeNull();
+		});
+
+		test('keeps a flight home, and a location that is a measured star', () => {
+			galaxyManager.loadState({ ...charted, flight: { ...flight, from: 'tau_ceti', to: 'sol' }, location: 'tau_ceti' });
+			expect(galaxyManager.location).toBe('tau_ceti');
+			expect(galaxyManager.flight?.to).toBe('sol');
+		});
+
+		test('a location that is not measured, or not a string, becomes Sol', () => {
+			galaxyManager.loadState({ ...EMPTY, location: 'barnards_star' });
+			expect(galaxyManager.location).toBe('sol');
+			galaxyManager.loadState({ ...charted, location: 7 as never });
+			expect(galaxyManager.location).toBe('sol');
+		});
+
+		test('a save without either field gives no flight and Sol', () => {
+			galaxyManager.loadState({ charts: [], introSeen: false, parts: {} } as unknown as GalaxyState);
+			expect(galaxyManager.flight).toBeNull();
+			expect(galaxyManager.location).toBe('sol');
+		});
 	});
 
 	test('introSeen is true only for a literal true', () => {

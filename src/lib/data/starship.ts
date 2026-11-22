@@ -1,7 +1,7 @@
 import { CurrenciesTypes } from '#data/currencies.js';
 import { zs } from '#data/elements.js';
-import type { StarKind } from '#data/stars.js';
-import type { Price } from '#lib/types/game.js';
+import { starDistance, type StarKind, STARS_BY_ID } from '#data/stars.js';
+import type { GalaxyFlight, Price } from '#lib/types/game.js';
 
 /** In build order: the shipyard lists the parts and the 3D ship grows in this order, which follows the order their elements get identified. */
 export const PART_IDS = [
@@ -43,6 +43,41 @@ export const CHARTS_NEEDED = STAR_CHART_TARGETS.length;
 export const SUPPORTED_BY_HULL: readonly StarKind[] = ['sunlike'];
 /** The stars are measured through it, so the charts wait for this part. */
 export const CHARTS_PART = 'telescope' satisfies PaidPartId;
+
+interface Drive {
+	/** Flight time per light-year, in milliseconds. */
+	msPerLy: number;
+	name: string;
+	/** Farthest distance from Sol of a star the ship can head for, in light-years. */
+	reach: number;
+	title: string;
+}
+
+export const FIRST_FLIGHT_MS = 6 * 3_600_000;
+/** A jump back to a home system takes this long whatever the distance, the route is already known. */
+export const HOP_MS = 45_000;
+
+/**
+ * A later leaderboard check reads these values: once released the reach never goes down and a flight time never goes up without that check
+ * keeping the old value. `msPerLy` is scaled on Tau Ceti so the 6 hours of the first flight are exact.
+ */
+const DRIVES = {
+	orion: { msPerLy: FIRST_FLIGHT_MS / STARS_BY_ID.tau_ceti.distance, name: 'Orion', reach: 12, title: 'Nuclear pulse drive' },
+} as const satisfies Record<string, Drive>;
+export const DRIVE = DRIVES.orion;
+
+/** `homes` are the systems the ship already knows the way to. */
+export const flightMs = (from: string, to: string, homes: readonly string[]) => (homes.includes(to) ? HOP_MS : Math.round(DRIVE.msPerLy * starDistance(from, to)));
+
+/** Share of the flight covered at `now`, from 0 to 1. */
+export const flightProgress = ({ arrivesAt, departedAt }: GalaxyFlight, now: number) =>
+	arrivesAt > departedAt ? Math.min(Math.max((now - departedAt) / (arrivesAt - departedAt), 0), 1) : 1;
+
+/** A duration at the grain a player plans around, in the units of `formatDuration` without seconds above a minute: `6h 00m`, `59m`, `45s`. */
+export const flightLabel = (ms: number) => {
+	if (ms >= 3_600_000) return `${Math.floor(ms / 3_600_000)}h ${String(Math.floor((ms % 3_600_000) / 60_000)).padStart(2, '0')}m`;
+	return ms >= 60_000 ? `${Math.floor(ms / 60_000)}m` : `${Math.floor(ms / 1000)}s`;
+};
 
 /**
  * Each price is about a day of its currency's income at the hour a balanced run identifies the part's elements, so the elements pace the

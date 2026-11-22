@@ -1084,6 +1084,7 @@ export class GameManager {
 		const starlight = cosmosManager.tick(deltaTime);
 		if (starlight > 0) this.dailyStats.starlightEarned = (this.dailyStats.starlightEarned ?? 0) + starlight;
 		periodicManager.tick(deltaTime);
+		galaxyManager.tick(this.tickTime);
 		currenciesManager.add(CurrenciesTypes.DECAY_EVENTS, periodicManager.decayEventsPerSecond * seconds);
 		for (const color of CHROMATIC_COLORS) currenciesManager.add(CHROMATIC[color].currency, this.passiveLight[color] * seconds);
 		if (this.cherenkovLight > 0) currenciesManager.add(CurrenciesTypes.BLUE_LIGHT, this.cherenkovLight * seconds);

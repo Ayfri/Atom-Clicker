@@ -153,11 +153,13 @@ export const STARS_BY_ID: Record<string, NearbyStar> = Object.fromEntries(NEARBY
 
 export const SOL = STARS_BY_ID.sol;
 
+const gap = (a: NearbyStar, b: NearbyStar) => Math.hypot(a.position[0] - b.position[0], a.position[1] - b.position[1], a.position[2] - b.position[2]);
+
 /** Apparent V magnitude of `star` seen from `from`, which must be another star. */
-export const apparentMagnitude = (star: NearbyStar, from: NearbyStar) => {
-	const gap = Math.hypot(star.position[0] - from.position[0], star.position[1] - from.position[1], star.position[2] - from.position[2]);
-	return star.absMagnitude + 5 * Math.log10(gap / TEN_PARSECS);
-};
+export const apparentMagnitude = (star: NearbyStar, from: NearbyStar) => star.absMagnitude + 5 * Math.log10(gap(star, from) / TEN_PARSECS);
+
+/** Straight-line distance between two catalogue stars, in light-years. */
+export const starDistance = (a: string, b: string) => gap(STARS_BY_ID[a], STARS_BY_ID[b]);
 
 const SPECTRAL_COLORS: Record<SpectralClass, string> = { A: '#cad7ff', F: '#eef0ff', G: '#fff1d6', K: '#ffd2a1', M: '#ff9d5c' };
 

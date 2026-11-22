@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three/webgpu';
 import { COSMOS_OBJECTS_BY_ID } from '#data/cosmos.js';
-import { apparentMagnitude, equatorial, NEARBY_STARS, SOL, starColor, STARS_BY_ID } from '#data/stars.js';
-import { CHARTS_NEEDED, STAR_CHART_TARGETS } from '#data/starship.js';
+import { apparentMagnitude, equatorial, NEARBY_STARS, SOL, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
+import { CHARTS_NEEDED, DRIVE, STAR_CHART_TARGETS } from '#data/starship.js';
 import { EARTH_POLE, GALAXY_CORE, GALAXY_NORMAL } from '#lib/cosmos/space.js';
 
 const direction = (ra: number, dec: number) => new Vector3(...equatorial(ra, dec));
@@ -48,6 +48,19 @@ describe('NEARBY_STARS', () => {
 		}
 		expect(NEARBY_STARS.filter(star => star.kind === 'sunlike' && star !== SOL).map(star => star.id)).toEqual(['epsilon_indi', 'tau_ceti']);
 		expect(NEARBY_STARS.filter(star => star.kind === 'active').map(star => star.id)).toEqual(['epsilon_eridani']);
+	});
+
+	test('starDistance is symmetric and measures from the Sun like `distance`', () => {
+		for (const star of NEARBY_STARS) {
+			expect(Math.abs(starDistance('sol', star.id) - star.distance)).toBeLessThan(1e-9);
+			expect(starDistance(star.id, 'tau_ceti')).toBe(starDistance('tau_ceti', star.id));
+		}
+	});
+
+	test('within the Orion reach only two Sun-like stars and one active star lie around the Sun', () => {
+		const inReach = NEARBY_STARS.filter(star => star !== SOL && starDistance('sol', star.id) <= DRIVE.reach);
+		expect(inReach.filter(star => star.kind === 'sunlike').map(star => star.id)).toEqual(['epsilon_indi', 'tau_ceti']);
+		expect(inReach.filter(star => star.kind === 'active').map(star => star.id)).toEqual(['epsilon_eridani']);
 	});
 
 	test('chart targets are catalogue stars, distinct, not Sol, nearest first', () => {
