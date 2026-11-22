@@ -22,12 +22,12 @@ describe('cosmosPanel', () => {
 		expect(realmManager.cosmosPanel).toBeNull();
 	});
 
-	test('closes when the Periodic Table opens, and stays closed when the Table closes', () => {
+	test('stays up under the Periodic Table, so closing the Table gives the ship back', () => {
 		openShipPanel();
 		realmManager.tableOpen = true;
-		expect(realmManager.cosmosPanel).toBeNull();
+		expect(realmManager.cosmosPanel).toBe('ship');
 		realmManager.tableOpen = false;
-		expect(realmManager.cosmosPanel).toBeNull();
+		expect(realmManager.cosmosPanel).toBe('ship');
 	});
 
 	test('closes on a save load', () => {

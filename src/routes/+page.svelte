@@ -2,6 +2,7 @@
 	import { COLLIDER_REFRESH_MS } from '#data/collider.js';
 	import { FeatureTypes } from '#data/features.js';
 	import { colliderManager } from '#helpers/managers/ColliderManager.svelte.js';
+	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { quarksManager } from '#helpers/managers/QuarksManager.svelte.js';
@@ -9,7 +10,7 @@
 	import { perfMonitor } from '#helpers/perf/PerfMonitor.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { reveals } from '#helpers/reveals.svelte.js';
-	import { getItem, isLocalStorageUnavailable, removeItem, setItem } from '#helpers/safeLocalStorage.js';
+	import { getItem, getJSON, isLocalStorageUnavailable, setItem } from '#helpers/safeLocalStorage.js';
 	import { autoBuyManager } from '#stores/autoBuy.svelte.js';
 	import { autoSave } from '#stores/autoSave.svelte.js';
 	import { autoUpgradeManager } from '#stores/autoUpgrade.svelte.js';
@@ -43,12 +44,17 @@
 
 	const selectedIndex = $derived(realmManager.selectedIndex);
 
-	/** A reload of the tab reopens the Cosmos if it was open. */
-	const COSMOS_OPEN_KEY = 'cosmos-open';
-	realmManager.cosmosOpen = getItem(COSMOS_OPEN_KEY, 'sessionStorage') !== null;
+	/**
+	 * The next visit opens on what was on screen: the Cosmos, its shipyard sheet and the Periodic Table over either. The Cosmos comes back at
+	 * once, the sheet and the Table once the save is loaded: a load closes both, and they only open on a save that has them.
+	 */
+	const VIEW_KEY = 'atomic-clicker-view';
+	const lastView = getJSON<{ cosmos?: boolean; ship?: boolean; table?: boolean }>(VIEW_KEY, {});
+	let viewRestored = $state(false);
+	realmManager.cosmosOpen = lastView.cosmos === true;
 	$effect(() => {
-		if (realmManager.cosmosOpen) setItem(COSMOS_OPEN_KEY, '1', 'sessionStorage');
-		else removeItem(COSMOS_OPEN_KEY, 'sessionStorage');
+		const view = { cosmos: realmManager.cosmosOpen, ship: realmManager.cosmosPanel === 'ship', table: realmManager.tableOpen };
+		if (viewRestored) setItem(VIEW_KEY, JSON.stringify(view));
 	});
 
 	autoBuyManager.init();
@@ -179,6 +185,9 @@
 
 	onMount(() => {
 		gameManager.initialize();
+		if (lastView.ship === true && realmManager.cosmosOpen && galaxyManager.unlocked && galaxyManager.introSeen) realmManager.cosmosPanel = 'ship';
+		if (lastView.table === true && periodicManager.unlocked && periodicManager.introSeen) realmManager.tableOpen = true;
+		viewRestored = true;
 
 		if (isLocalStorageUnavailable()) {
 			toastStore.warning({

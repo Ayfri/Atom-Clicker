@@ -23,7 +23,7 @@ export interface RealmConfig {
 class RealmManager {
 	/** Cosmos object the scene flies to next, read once. */
 	cosmosFocus = $state<string | null>(null);
-	/** The sheet the Cosmos shows over its scene. It closes with the Cosmos, when the Table opens and on a save load. */
+	/** The sheet the Cosmos shows over its scene. It closes with the Cosmos and on a save load, and stays up under the Table, which gives the player back the ship they left. */
 	cosmosPanel = $state<'ship' | null>(null);
 	/** Element the introduction opens the Table on, read once when it ends. */
 	introFocus: number | null = null;
@@ -57,10 +57,7 @@ class RealmManager {
 
 	set tableOpen(open: boolean) {
 		this.#tableOpen = open;
-		if (open) {
-			this.cosmosPanel = null;
-			this.shipIntroPlaying = false;
-		}
+		if (open) this.shipIntroPlaying = false;
 	}
 
 	get selectedRealmId() {
