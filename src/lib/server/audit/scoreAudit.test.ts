@@ -9,6 +9,7 @@ import { GUEST_STAR_INTERVAL_MS } from '#data/guestStars.js';
 import { QUARK_SHOP } from '#data/quarkShop.js';
 import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 import { FORGE_MILESTONES, siteStudyCost } from '#data/sites.js';
+import { STAR_CHART_TARGETS } from '#data/starship.js';
 import { UPGRADES } from '#data/upgrades.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -90,7 +91,7 @@ describe('honest states', () => {
 
 	test('pass with ship parts paid, and the audit leaves the shipyard empty', () => {
 		const entry = structuredClone(lateRun());
-		entry.state.galaxy = { charts: ['a', 'b'], introSeen: true, parts: { pulse: 1e6, truss: 1e15 } };
+		entry.state.galaxy = { charts: STAR_CHART_TARGETS.slice(0, 2), introSeen: true, parts: { pulse: 1e6, truss: 1e15 } };
 		expect(audit(entry).issues).toEqual([]);
 		expect(galaxyManager.getState()).toEqual({ charts: [], introSeen: false, parts: {} });
 	});

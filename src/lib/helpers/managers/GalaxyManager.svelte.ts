@@ -1,4 +1,14 @@
-import { CHARTS_NEEDED, CHARTS_PART, PAID_PART_IDS, PAID_PARTS, type PaidPartId, PART_IDS, type PartId, SHIPYARD_ELEMENTS } from '#data/starship.js';
+import {
+	CHARTS_NEEDED,
+	CHARTS_PART,
+	PAID_PART_IDS,
+	PAID_PARTS,
+	type PaidPartId,
+	PART_IDS,
+	type PartId,
+	SHIPYARD_ELEMENTS,
+	STAR_CHART_TARGETS,
+} from '#data/starship.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import type { GalaxyState } from '#lib/types/game.js';
@@ -22,9 +32,12 @@ class GalaxyManager {
 
 	shipReady = $derived(PART_IDS.every(id => this.progress[id] === 1));
 
-	/** Measures a nearby star for the charts, once per star and only through the finished telescope. Returns whether it was added. */
+	/** First chart target not measured yet, in the targets' order, null once all are. */
+	nextChart = $derived(STAR_CHART_TARGETS.find(id => !this.charts.includes(id)) ?? null);
+
+	/** Measures a chart target, in any order, once per star and only through the finished telescope. Returns whether it was added. */
 	chart(starId: string): boolean {
-		if (this.progress[CHARTS_PART] < 1 || this.charts.includes(starId) || this.charts.length >= CHARTS_NEEDED) return false;
+		if (this.progress[CHARTS_PART] < 1 || !STAR_CHART_TARGETS.includes(starId) || this.charts.includes(starId)) return false;
 		this.charts = [...this.charts, starId];
 		return true;
 	}
@@ -49,10 +62,10 @@ class GalaxyManager {
 		return { charts: this.charts, introSeen: this.introSeen, parts: this.parts };
 	}
 
-	/** Drops what a tampered or future save can't hold: unknown parts, paid amounts outside [0, price] or not finite, empty, repeated or surplus charts. */
+	/** Drops what a tampered or future save can't hold: unknown parts, paid amounts outside [0, price] or not finite, repeated charts and chart ids that are not targets. */
 	loadState(state: GalaxyState) {
 		const charts = Array.isArray(state.charts) ? state.charts : [];
-		this.charts = [...new Set(charts.filter(id => typeof id === 'string' && id !== ''))].slice(0, CHARTS_NEEDED);
+		this.charts = [...new Set(charts.filter(id => STAR_CHART_TARGETS.includes(id)))];
 		this.introSeen = state.introSeen === true;
 		this.parts = Object.fromEntries(
 			PAID_PART_IDS.flatMap(id => {

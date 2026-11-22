@@ -1,5 +1,6 @@
 import { CurrenciesTypes } from '#data/currencies.js';
 import { zs } from '#data/elements.js';
+import type { StarKind } from '#data/stars.js';
 import type { Price } from '#lib/types/game.js';
 
 /** In build order: the shipyard lists the parts and the 3D ship grows in this order, which follows the order their elements get identified. */
@@ -35,7 +36,11 @@ export interface PaidPart {
 }
 
 export const CHARTS_NAME = 'Star charts';
-export const CHARTS_NEEDED = 6;
+/** Ids from `stars.ts`, nearest first: the nearest stars all turn out too harsh, which is why the first flight goes 12 light-years out. */
+export const STAR_CHART_TARGETS: readonly string[] = ['alpha_centauri', 'barnards_star', 'sirius', 'epsilon_eridani', 'epsilon_indi', 'tau_ceti'];
+export const CHARTS_NEEDED = STAR_CHART_TARGETS.length;
+/** Kinds of star the Orion hull survives without a shield. */
+export const SUPPORTED_BY_HULL: readonly StarKind[] = ['sunlike'];
 /** The stars are measured through it, so the charts wait for this part. */
 export const CHARTS_PART = 'telescope' satisfies PaidPartId;
 

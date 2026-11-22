@@ -136,7 +136,7 @@ export interface EffectSource {
 export type FeatureState = Record<FeatureType, boolean>;
 
 export interface GalaxyState {
-	/** Ids of the nearby stars measured for the star charts, at most `CHARTS_NEEDED`. */
+	/** Ids from `STAR_CHART_TARGETS` measured for the star charts. */
 	charts: string[];
 	/** Whether the shipyard's presentation already played. */
 	introSeen: boolean;

@@ -222,7 +222,14 @@
 	</p>
 	<div class="mt-3 flex flex-wrap gap-1.5">
 		<button class={btn} onclick={unlockShipyard} title="Identifies the elements of every part and grants twice the price of each">Unlock</button>
-		<button class={btn} disabled={galaxyManager.progress[CHARTS_PART] < 1} onclick={() => galaxyManager.chart(`dev-${crypto.randomUUID()}`)}>Chart a star</button>
+		<button
+			class={btn}
+			disabled={galaxyManager.progress[CHARTS_PART] < 1 || !galaxyManager.nextChart}
+			onclick={() => galaxyManager.nextChart && galaxyManager.chart(galaxyManager.nextChart)}
+			title="Measures the next chart target without the reticle"
+		>
+			Chart a star
+		</button>
 		<button class={btn} onclick={() => (galaxyManager.introSeen = false)}>Replay intro</button>
 		<button class={btn} onclick={() => galaxyManager.loadState({ charts: [], introSeen: false, parts: {} })}>Reset</button>
 	</div>

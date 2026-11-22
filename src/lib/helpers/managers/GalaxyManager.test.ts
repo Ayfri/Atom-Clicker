@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { CurrenciesTypes } from '#data/currencies.js';
-import { CHARTS_NEEDED, CHARTS_PART, PAID_PART_IDS, PAID_PARTS, type PaidPartId, PART_IDS, SHIPYARD_ELEMENTS } from '#data/starship.js';
+import { CHARTS_NEEDED, CHARTS_PART, PAID_PART_IDS, PAID_PARTS, type PaidPartId, PART_IDS, SHIPYARD_ELEMENTS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -50,7 +50,7 @@ const buildTelescope = () => {
 };
 const chartAll = () => {
 	buildTelescope();
-	['a', 'b', 'c', 'd', 'e', 'f'].forEach(id => galaxyManager.chart(id));
+	STAR_CHART_TARGETS.forEach(id => galaxyManager.chart(id));
 };
 
 describe('unlock', () => {
@@ -137,25 +137,41 @@ describe('pourPart', () => {
 
 describe('chart', () => {
 	test('is refused until the telescope is fully built, then accepted', () => {
-		expect(galaxyManager.chart('a')).toBe(false);
+		expect(galaxyManager.chart(STAR_CHART_TARGETS[0])).toBe(false);
 		grant(CHARTS_PART);
 		galaxyManager.pourPart(CHARTS_PART, 0.9);
-		expect(galaxyManager.chart('a')).toBe(false);
+		expect(galaxyManager.chart(STAR_CHART_TARGETS[0])).toBe(false);
 		expect(galaxyManager.charts).toEqual([]);
 		galaxyManager.pourPart(CHARTS_PART, 1);
-		expect(galaxyManager.chart('a')).toBe(true);
-		expect(galaxyManager.charts).toEqual(['a']);
+		expect(galaxyManager.chart(STAR_CHART_TARGETS[0])).toBe(true);
+		expect(galaxyManager.charts).toEqual([STAR_CHART_TARGETS[0]]);
 	});
 
-	test('takes six distinct stars, refuses a repeat and a seventh', () => {
+	test('takes each target once and refuses a repeat', () => {
 		buildTelescope();
-		for (let i = 1; i <= CHARTS_NEEDED; i++) {
-			expect(galaxyManager.chart(`star-${i}`)).toBe(true);
-			expect(galaxyManager.progress.charts).toBe(i / CHARTS_NEEDED);
-			expect(galaxyManager.chart(`star-${i}`)).toBe(false);
-		}
-		expect(galaxyManager.chart('star-7')).toBe(false);
-		expect(galaxyManager.charts).toEqual(Array.from({ length: CHARTS_NEEDED }, (_, i) => `star-${i + 1}`));
+		STAR_CHART_TARGETS.forEach((id, i) => {
+			expect(galaxyManager.chart(id)).toBe(true);
+			expect(galaxyManager.progress.charts).toBe((i + 1) / CHARTS_NEEDED);
+			expect(galaxyManager.chart(id)).toBe(false);
+		});
+		expect(galaxyManager.charts).toEqual([...STAR_CHART_TARGETS]);
+	});
+
+	test('refuses an id outside the chart targets', () => {
+		buildTelescope();
+		for (const id of ['sol', 'wolf_359', 'dev-123', '']) expect(galaxyManager.chart(id)).toBe(false);
+		expect(galaxyManager.charts).toEqual([]);
+	});
+
+	test('nextChart walks the targets in order and skips one measured out of order', () => {
+		buildTelescope();
+		expect(galaxyManager.nextChart).toBe(STAR_CHART_TARGETS[0]);
+		galaxyManager.chart(STAR_CHART_TARGETS[1]);
+		expect(galaxyManager.nextChart).toBe(STAR_CHART_TARGETS[0]);
+		galaxyManager.chart(STAR_CHART_TARGETS[0]);
+		expect(galaxyManager.nextChart).toBe(STAR_CHART_TARGETS[2]);
+		STAR_CHART_TARGETS.forEach(id => galaxyManager.chart(id));
+		expect(galaxyManager.nextChart).toBeNull();
 	});
 });
 
@@ -167,9 +183,9 @@ describe('shipReady', () => {
 			galaxyManager.pourPart(id, 1);
 			expect(galaxyManager.shipReady).toBe(false);
 		}
-		for (const id of ['a', 'b', 'c', 'd', 'e']) galaxyManager.chart(id);
+		for (const id of STAR_CHART_TARGETS.slice(0, 5)) galaxyManager.chart(id);
 		expect(galaxyManager.shipReady).toBe(false);
-		galaxyManager.chart('f');
+		galaxyManager.chart(STAR_CHART_TARGETS[5]);
 		expect(galaxyManager.shipReady).toBe(true);
 	});
 
@@ -247,9 +263,10 @@ describe('loadState sanitising', () => {
 		expect(galaxyManager.parts).toEqual({});
 	});
 
-	test('deduplicates charts, cuts them to the number needed and drops empty or non-string ids', () => {
-		galaxyManager.loadState({ ...EMPTY, charts: ['a', 'a', 'b', '', 7 as never, 'c', 'd', 'e', 'f', 'g', 'h'] });
-		expect(galaxyManager.charts).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+	test('keeps only chart targets, once each, in saved order', () => {
+		const [t0, t1] = STAR_CHART_TARGETS;
+		galaxyManager.loadState({ ...EMPTY, charts: [t1, t1, 'dev-x', '', 7 as never, 'sol', t0] });
+		expect(galaxyManager.charts).toEqual([t1, t0]);
 	});
 
 	test('introSeen is true only for a literal true', () => {
@@ -264,8 +281,8 @@ describe('loadState sanitising', () => {
 	test('a state missing a field still loads', () => {
 		galaxyManager.loadState({ parts: { rtg: 4 } } as GalaxyState);
 		expect(galaxyManager.getState()).toEqual({ ...EMPTY, parts: { rtg: 4 } });
-		galaxyManager.loadState({ charts: ['a'] } as GalaxyState);
-		expect(galaxyManager.getState()).toEqual({ ...EMPTY, charts: ['a'] });
+		galaxyManager.loadState({ charts: [STAR_CHART_TARGETS[0]] } as GalaxyState);
+		expect(galaxyManager.getState()).toEqual({ ...EMPTY, charts: [STAR_CHART_TARGETS[0]] });
 		galaxyManager.loadState({ introSeen: true } as GalaxyState);
 		expect(galaxyManager.getState()).toEqual({ ...EMPTY, introSeen: true });
 		galaxyManager.loadState({} as GalaxyState);
