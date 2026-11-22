@@ -49,6 +49,8 @@ import { DEEP_SKY_DISTANCE, EARTH_POLE, galactic, ORIGIN, SKY_DISTANCE, STAR_DIS
 const STAR_COUNT = 3500;
 const FAINT_STAR_COUNT = 14_000;
 const FAINT_STAR_MAGNITUDES = [8, 17] as const;
+/** The random bright field stays under the chart stars the player has to pick out of it. */
+const STAR_FIELD_GAIN = 0.85;
 
 /** Random galactic latitude in degrees, a `band` share of them crowding the Milky Way's plane within about `spread` degrees. */
 const starLatitude = (band: number, spread: number) =>
@@ -93,7 +95,7 @@ function starField(sight: Node<'float'>) {
 	const seen = smoothstep(mix(2.5, 0.7, sight), mix(2.8, 1, sight), star.w);
 	/** Real brightness spreads far wider than the cartoon's: a handful stand out, most are barely there. */
 	const brightness = mix(star.w.mul(0.3).add(0.35), pow(star.w.div(3.6), 3).mul(1.6), realism);
-	material.colorNode = tint.mul(twinkle).mul(brightness).mul(seen).mul(skyLight(star.xyz));
+	material.colorNode = tint.mul(twinkle).mul(brightness).mul(seen).mul(STAR_FIELD_GAIN).mul(skyLight(star.xyz));
 	material.opacityNode = max(disc, ray(offset.x, offset.y).add(ray(offset.y, offset.x)).mul(sparkle));
 	return instancedSprite(material, STAR_COUNT);
 }
