@@ -277,7 +277,7 @@
 
 	<div
 		bind:this={list}
-		class="relative flex min-h-0 flex-col gap-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+		class="custom-scrollbar relative flex min-h-0 flex-col gap-1 overflow-x-hidden overflow-y-auto overscroll-contain pr-1"
 	>
 		{#each lines as line (line.id)}
 			{@const Icon = ICONS[line.id]}
