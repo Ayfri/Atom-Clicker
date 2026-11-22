@@ -25,6 +25,7 @@
 	import { ui } from '#stores/ui.svelte.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import Blueprint from '#components/cosmos/Blueprint.svelte';
+	import MapPanel from '#components/cosmos/galaxy/MapPanel.svelte';
 	import ShipPanel from '#components/cosmos/galaxy/ShipPanel.svelte';
 	import ShipyardIntro from '#components/cosmos/galaxy/ShipyardIntro.svelte';
 	import Iris from '#components/cosmos/Iris.svelte';
@@ -35,7 +36,7 @@
 	import { horizon, lookUp, rateFlash } from '#components/cosmos/transitions.js';
 	import Currency from '#components/ui/Currency.svelte';
 	import Switch from '#components/ui/Switch.svelte';
-	import { ChevronRight, Contrast, FlaskRound, Gauge, List, Orbit, Rocket, Settings2, Telescope, X } from '@lucide/svelte';
+	import { ChevronRight, Contrast, FlaskRound, Gauge, List, Map as MapIcon, Orbit, Rocket, Settings2, Telescope, X } from '@lucide/svelte';
 	import { type Component, onMount, untrack } from 'svelte';
 	import { cubicIn } from 'svelte/easing';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
@@ -175,13 +176,15 @@
 	const starlight = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT));
 	const revealed = $derived(scene?.revealed ? COSMOS_OBJECTS_BY_ID[scene.revealed] : null);
 	const selected = $derived(mode === 'overview' ? scene?.selected : null);
+	const mapOpen = $derived(realmManager.cosmosPanel === 'map');
 	const shipOpen = $derived(realmManager.cosmosPanel === 'ship');
 	const chartedStar = $derived(scene?.revealed ? STARS_BY_ID[scene.revealed] : undefined);
 
 	/** Closed on phones, the sheet would cover the main action. */
 	let skyOpen = $state(wide.current);
 
-	const actionable = $derived(ui.activeModal === null && !realmManager.tableOpen && !realmManager.introPlaying);
+	/** The map is opaque, so the scene, its effects and its timers pause behind it like behind a modal. */
+	const actionable = $derived(ui.activeModal === null && !realmManager.tableOpen && !realmManager.introPlaying && !mapOpen);
 
 	/** The Periodic Table's introduction plays once, at the first calm moment on the sky after the Spectroscope. */
 	$effect(() => {
@@ -215,7 +218,7 @@
 	$effect(() => {
 		if (!charting || mode !== 'overview') return;
 		charting = false;
-		if (galaxyManager.unlocked && galaxyManager.introSeen && !realmManager.shipIntroPlaying) realmManager.cosmosPanel = 'ship';
+		if (galaxyManager.unlocked && galaxyManager.introSeen && !realmManager.shipIntroPlaying && !mapOpen) realmManager.cosmosPanel = 'ship';
 	});
 
 	/**
@@ -508,6 +511,28 @@
 									settingsOpen = false;
 								},
 								title: 'Starship',
+							})}
+						</span>
+					{/if}
+					{#if galaxyManager.charts.length > 0}
+						<span
+							class="relative inline-flex rounded-lg"
+							in:reveal
+						>
+							{@render hudButton({
+								active: mapOpen,
+								'aria-pressed': mapOpen,
+								'data-hint': 'cosmos-map',
+								disabled: mode !== 'overview',
+								icon: MapIcon,
+								label: 'Map',
+								labelled: 'md',
+								onclick: () => {
+									if (mapOpen) realmManager.cosmosPanel = null;
+									else realmManager.openMap();
+									settingsOpen = false;
+								},
+								title: 'Star map',
 							})}
 						</span>
 					{/if}
@@ -819,6 +844,10 @@
 					/>
 				</article>
 			</div>
+		{/if}
+
+		{#if mapOpen}
+			<MapPanel onClose={() => (realmManager.cosmosPanel = null)} />
 		{/if}
 	</div>
 </div>

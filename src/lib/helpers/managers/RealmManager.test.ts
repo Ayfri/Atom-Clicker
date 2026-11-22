@@ -45,6 +45,27 @@ describe('cosmosPanel', () => {
 	});
 });
 
+describe('openMap', () => {
+	test('opens the Cosmos on the map and closes the Table it came from', () => {
+		radiationManager.ionizes = 1;
+		realmManager.tableOpen = true;
+		realmManager.openMap();
+		expect(realmManager.cosmosOpen).toBe(true);
+		expect(realmManager.cosmosPanel).toBe('map');
+		expect(realmManager.tableOpen).toBe(false);
+		expect(realmManager.hintScope).toBe('map');
+	});
+
+	test('closes with the Cosmos and on a save load', () => {
+		realmManager.openMap();
+		realmManager.cosmosOpen = false;
+		expect(realmManager.cosmosPanel).toBeNull();
+		realmManager.openMap();
+		gameManager.loadSaveData(gameManager.getCurrentState());
+		expect(realmManager.cosmosPanel).toBeNull();
+	});
+});
+
 describe('hintScope', () => {
 	test('is the shipyard while its sheet is open, the Table over it, the Cosmos once it closes', () => {
 		radiationManager.ionizes = 1;

@@ -45,15 +45,15 @@
 	const selectedIndex = $derived(realmManager.selectedIndex);
 
 	/**
-	 * The next visit opens on what was on screen: the Cosmos, its shipyard sheet and the Periodic Table over either. The Cosmos comes back at
-	 * once, the sheet and the Table once the save is loaded: a load closes both, and they only open on a save that has them.
+	 * The next visit opens on what was on screen: the Cosmos, its star map or shipyard sheet and the Periodic Table over either. The Cosmos comes
+	 * back at once, the map, the sheet and the Table once the save is loaded: a load closes all three, and they only open on a save that has them.
 	 */
 	const VIEW_KEY = 'atomic-clicker-view';
-	const lastView = getJSON<{ cosmos?: boolean; ship?: boolean; table?: boolean }>(VIEW_KEY, {});
+	const lastView = getJSON<{ cosmos?: boolean; map?: boolean; ship?: boolean; table?: boolean }>(VIEW_KEY, {});
 	let viewRestored = $state(false);
 	realmManager.cosmosOpen = lastView.cosmos === true;
 	$effect(() => {
-		const view = { cosmos: realmManager.cosmosOpen, ship: realmManager.cosmosPanel === 'ship', table: realmManager.tableOpen };
+		const view = { cosmos: realmManager.cosmosOpen, map: realmManager.cosmosPanel === 'map', ship: realmManager.cosmosPanel === 'ship', table: realmManager.tableOpen };
 		if (viewRestored) setItem(VIEW_KEY, JSON.stringify(view));
 	});
 
@@ -186,6 +186,7 @@
 	onMount(() => {
 		gameManager.initialize();
 		if (lastView.ship === true && realmManager.cosmosOpen && galaxyManager.unlocked && galaxyManager.introSeen) realmManager.cosmosPanel = 'ship';
+		else if (lastView.map === true && realmManager.cosmosOpen && galaxyManager.charts.length > 0) realmManager.cosmosPanel = 'map';
 		if (lastView.table === true && periodicManager.unlocked && periodicManager.introSeen) realmManager.tableOpen = true;
 		viewRestored = true;
 

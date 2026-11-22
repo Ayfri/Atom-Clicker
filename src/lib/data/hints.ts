@@ -24,7 +24,7 @@ import { neutrino } from '#stores/neutrino.svelte.js';
 import type { TooltipPosition } from '#stores/tooltip.svelte.js';
 import { photonUpgradesTab, ui } from '#stores/ui.svelte.js';
 
-type HintScope = RealmType | 'cosmos' | 'ship' | 'table';
+type HintScope = RealmType | 'cosmos' | 'map' | 'ship' | 'table';
 
 export interface Hint {
 	/** A button that runs `run` and replaces "Got it", the hint is done by `done` as usual. */
@@ -36,7 +36,7 @@ export interface Hint {
 	/** `realm:name`, the realm prefix also scopes the replay buttons. */
 	id: string;
 	placement?: TooltipPosition;
-	/** Only shown while this realm, the Cosmos above them, the shipyard sheet over the Cosmos or the Periodic Table fills the screen. */
+	/** Only shown while this realm, the Cosmos above them, the star map or the shipyard sheet over the Cosmos or the Periodic Table fills the screen. */
 	realm: HintScope;
 	/** Draws a circular halo instead of a rounded rectangle around the target. */
 	round?: boolean;
@@ -370,6 +370,16 @@ export const HINTS: Hint[] = [
 		targets: ['[data-hint="cosmos-ship"]'],
 		text: 'Every element you identify unlocks a part of your starship. Build the ones you can here.',
 		title: 'The Starship',
+	},
+	{
+		done: () => realmManager.cosmosPanel === 'map' || galaxyManager.flight !== null || galaxyManager.location !== 'sol',
+		id: 'cosmos:map',
+		placement: 'bottom',
+		realm: 'cosmos',
+		show: () => galaxyManager.charts.length > 0,
+		targets: ['[data-hint="cosmos-map"]'],
+		text: 'Every star you measure shows up on the map. Open it to see where a ship can go.',
+		title: 'The star map',
 	},
 	{
 		done: () => galaxyManager.charts.length > 0,

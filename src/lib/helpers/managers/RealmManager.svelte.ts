@@ -23,8 +23,11 @@ export interface RealmConfig {
 class RealmManager {
 	/** Cosmos object the scene flies to next, read once. */
 	cosmosFocus = $state<string | null>(null);
-	/** The sheet the Cosmos shows over its scene. It closes with the Cosmos and on a save load, and stays up under the Table, which gives the player back the ship they left. */
-	cosmosPanel = $state<'ship' | null>(null);
+	/**
+	 * The panel the Cosmos shows over its scene. It closes with the Cosmos and on a save load, and stays up under the Table, which gives the player
+	 * back the ship they left. The map covers the scene, which pauses behind it, the shipyard sheet does not.
+	 */
+	cosmosPanel = $state<'map' | 'ship' | null>(null);
 	/** Element the introduction opens the Table on, read once when it ends. */
 	introFocus: number | null = null;
 	/** The Periodic Table's introduction covers the whole page while it plays. */
@@ -108,7 +111,7 @@ class RealmManager {
 	}
 
 	/** What the hints may point at: the Periodic Table covers whatever is on screen, the shipyard sheet takes over the Cosmos controls under it. */
-	get hintScope(): RealmType | 'cosmos' | 'ship' | 'table' {
+	get hintScope(): RealmType | 'cosmos' | 'map' | 'ship' | 'table' {
 		return this.tableOpen ? 'table' : (this.cosmosPanel ?? this.view);
 	}
 
@@ -125,6 +128,14 @@ class RealmManager {
 		perfTracker.action('cosmos:open');
 		this.cosmosFocus = objectId ?? null;
 		this.cosmosOpen = true;
+	}
+
+	/** Opens the star map from anywhere: it lives in the Cosmos, above the Table it closes. */
+	openMap() {
+		perfTracker.action('galaxy:map');
+		this.tableOpen = false;
+		if (!this.cosmosOpen) this.openCosmos();
+		this.cosmosPanel = 'map';
 	}
 
 	/** `z` is the element the Table selects when it opens, a player who never saw the introduction gets it first. */
