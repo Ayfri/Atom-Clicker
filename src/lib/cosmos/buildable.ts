@@ -235,9 +235,19 @@ export class Buildable {
 
 		const shine = uniform(gloss);
 		const normal = normalWorld.add(crinkle.mul(uniform(ripple).mul(0.35))).normalize();
-		const glint = saturate(dot(normal, halfway)).pow(shine.mul(70).add(6));
-		/** The cartoon lighting gets a hard glint, the realistic one the plain falloff. */
-		const sunGlint = mix(smoothstep(0.35, 0.55, glint).mul(0.5), glint, realism).mul(shine).mul(onSunSide).mul(exposure);
+		const mirror = saturate(dot(normal, halfway));
+		/**
+		 * The Sun on the metal, in three nested parts: a wide sheen that shows from most angles (a round part only meets the exact mirror angle
+		 * when the camera stands just right, so a tight glint alone is almost never on screen), the glint, and in its middle the Sun itself, a
+		 * small spot bright enough to bloom. Hard steps for the cartoon lighting, plain falloffs for the realistic one.
+		 */
+		const drawn = smoothstep(0.62, 0.74, mirror).mul(0.22).add(smoothstep(0.9, 0.93, mirror).mul(0.4)).add(smoothstep(0.985, 0.993, mirror).mul(1.2));
+		const physical = mirror
+			.pow(shine.mul(12).add(3))
+			.mul(0.3)
+			.add(mirror.pow(shine.mul(70).add(6)))
+			.add(mirror.pow(shine.mul(700).add(60)).mul(2.5));
+		const sunGlint = mix(drawn, physical, realism).mul(shine).mul(onSunSide).mul(exposure);
 		/** Polished metal also mirrors the Earth below it and the black sky elsewhere, more toward the edges. */
 		const mirrored = mix(SPACE, EARTH_REFLECTION, smoothstep(-0.15, 0.7, dot(reflect(toCamera.negate(), normal), toEarth)));
 		const reflectivity = shine.mul(oneMinus(dot(normal, toCamera).saturate()).pow(3).mul(0.5).add(0.15));
