@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { dev } from '$app/env';
 	import { NEARBY_STARS, type NearbyStar, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
 	import { DRIVE, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { Hyperspace } from '#helpers/canvas/Hyperspace.js';
@@ -119,6 +120,22 @@
 	});
 
 	$effect(() => hyperspace?.setActive(!realmManager.tableOpen && ui.activeModal === null));
+
+	/** Dev only: the DevTools replay a run on this panel, with or without a flight. The tools load lazily so players never fetch them. */
+	$effect(() => {
+		if (!dev) return;
+		let disposed = false;
+		let release: (() => void) | undefined;
+		import('#lib/cosmos/devTools.svelte.js').then(({ cosmosDev }) => {
+			if (disposed) return;
+			cosmosDev.hyperspace = kind => (phase = kind);
+			release = () => (cosmosDev.hyperspace = null);
+		});
+		return () => {
+			disposed = true;
+			release?.();
+		};
+	});
 </script>
 
 <!-- Captured, so a modal that closes on this same Escape is still seen as open: the key closes one layer at a time. -->

@@ -1,8 +1,9 @@
 import { ELEMENTS } from '#data/elements.js';
 import { CHAINS, FORGED_BY } from '#data/sites.js';
-import { PAID_PART_IDS, PAID_PARTS, PART_IDS, type PartId } from '#data/starship.js';
+import { PAID_PART_IDS, PAID_PARTS, PART_IDS, type PartId, STAR_CHART_TARGETS } from '#data/starship.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
+import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import type { CosmosScene } from './CosmosScene.svelte.js';
 import type { ShipParts } from './starship.js';
@@ -28,8 +29,12 @@ export function liveSurfaces(focus: string | undefined): string[] {
 	return focus && focus !== 'earth' ? [focus] : [];
 }
 
-/** The open Cosmos scene and its star chart observation, so the DevTools panel can reach them. */
-export const cosmosDev = $state<{ chart: (() => void) | null; scene: CosmosScene | null }>({ chart: null, scene: null });
+/** The open Cosmos scene, its star chart observation and the open star map's hyperspace run, so the DevTools panel can reach them. */
+export const cosmosDev = $state<{ chart: (() => void) | null; hyperspace: ((kind: 'arrive' | 'depart') => void) | null; scene: CosmosScene | null }>({
+	chart: null,
+	hyperspace: null,
+	scene: null,
+});
 
 /** Forgets the last measured star and observes it again the way the shipyard's row does. The observation only starts from the home or the ship view. */
 export function replayChart() {
@@ -58,6 +63,35 @@ export function unlockShipyard() {
 	for (const id of PAID_PART_IDS) currenciesManager.add(PAID_PARTS[id].price.currency, PAID_PARTS[id].price.amount * 2);
 }
 
+/** Builds every part and measures every star, so the ship can launch. The parts are paid before the charts: the telescope measures them. */
+export function readyShip() {
+	unlockShipyard();
+	for (const id of PAID_PART_IDS) galaxyManager.pourPart(id, 1);
+	for (const id of STAR_CHART_TARGETS) galaxyManager.chart(id);
+	galaxyManager.introSeen = true;
+}
+
+/** Launches through the real path, making the ship ready first. Returns whether it left. */
+export function launchShip(starId = 'tau_ceti') {
+	if (!galaxyManager.shipReady) readyShip();
+	return galaxyManager.launch(starId, gameManager.clock());
+}
+
+/** Ends the flight now through `tick`, so the landing, the arrival run and the toast play as they do for a real arrival. */
+export function landNow() {
+	const flight = galaxyManager.flight;
+	if (!flight) return;
+	galaxyManager.flight = { ...flight, arrivesAt: gameManager.clock() };
+	galaxyManager.tick(gameManager.clock());
+}
+
+/** Parks the ship by the Earth without a landing, so no toast or arrival run fires. */
+export function backToSol() {
+	galaxyManager.flight = null;
+	galaxyManager.location = 'sol';
+	galaxyManager.landed = null;
+}
+
 /** Writes every surface map to `static/cosmos/` through the dev server, then reloads onto them. */
 export async function bakeCosmos(scene: CosmosScene) {
 	const form = new FormData();
@@ -82,6 +116,10 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
  *   other, `PART_SECONDS` each. The camera only flies from the overview.
  * - `cosmosShipyard()` opens the shipyard on any save, see `unlockShipyard`
  * - `cosmosChart()` replays the last star chart measure, see `replayChart`
+ * - `cosmosReady()` builds the whole ship and measures every star, see `readyShip`
+ * - `cosmosLaunch(starId?)` launches to Tau Ceti by default, see `launchShip`
+ * - `cosmosLand()` lands the flight now, see `landNow`
+ * - `cosmosHome()` parks the ship by the Earth, see `backToSol`
  * `chart` is the Cosmos view's own start of a chart observation. Returns the uninstall to call when the scene is disposed.
  * @example cosmosStartupBench(21, { baked: [], live: ['sky', 'sun'] })
  */
@@ -124,6 +162,10 @@ export function installDevTools(scene: CosmosScene, chart: () => void): () => vo
 		cosmosBake: () => bakeCosmos(scene),
 		cosmosChart: replayChart,
 		cosmosGuestStar: () => scene.spawnGuestStar(),
+		cosmosHome: backToSol,
+		cosmosLand: landNow,
+		cosmosLaunch: launchShip,
+		cosmosReady: readyShip,
 		cosmosScene: scene,
 		cosmosShip,
 		cosmosShipyard: unlockShipyard,

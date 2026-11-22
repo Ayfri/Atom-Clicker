@@ -3,6 +3,7 @@
 	import Currency from '#components/ui/Currency.svelte';
 	import { CURRENCIES, type CurrencyName } from '#data/currencies.js';
 	import { POWER_UPS } from '#data/powerUp.js';
+	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { applyOfflineProgress } from '#helpers/save/offlineProgress.js';
@@ -32,11 +33,18 @@
 		['Played', formatDuration(gameManager.inGameTime)],
 	]);
 
+	/** A starship flight runs on the wall clock, which a skip leaves alone: its timestamps move back instead, and the next tick lands it if it is due. */
+	function advanceFlight(ms: number) {
+		const flight = galaxyManager.flight;
+		if (flight) galaxyManager.flight = { ...flight, arrivesAt: flight.arrivesAt - ms, departedAt: flight.departedAt - ms };
+	}
+
 	/**
 	 * Runs the real tick in at most 1000 steps so achievements and reactor decay behave like played time.
 	 * `inGameTime` is put back afterwards, the save plausibility check flags play time longer than the wall clock.
 	 */
 	function skip(ms: number) {
+		advanceFlight(ms);
 		const inGameTime = gameManager.inGameTime;
 		const steps = Math.min(1000, ms / 1000);
 		for (let i = 0; i < steps; i++) gameManager.tick(ms / steps);
@@ -44,6 +52,7 @@
 	}
 
 	function simulateOffline() {
+		advanceFlight(12 * 3_600_000);
 		const summary = applyOfflineProgress(gameManager, 12 * 3_600_000);
 		if (!summary) return toastStore.info({ message: 'Offline progress is locked or disabled in settings.', title: 'Offline progress' });
 		gameManager.offlineProgressSummary = summary;

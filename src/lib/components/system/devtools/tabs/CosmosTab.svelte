@@ -3,16 +3,18 @@
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { ELEMENTS, FAMILIES } from '#data/elements.js';
 	import { FORGED_BY, MAX_FORGES, SITES } from '#data/sites.js';
+	import { STARS_BY_ID } from '#data/stars.js';
 	import { CHARTS_NAME, CHARTS_PART, PAID_PARTS, PART_IDS } from '#data/starship.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
+	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { statsConfig } from '#helpers/stats.js';
 	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
-	import { bakeCosmos, cosmosDev, replayChart, setIdentified, startCosmosStartupBench, unlockShipyard } from '#lib/cosmos/devTools.svelte.js';
+	import { backToSol, bakeCosmos, cosmosDev, landNow, launchShip, readyShip, replayChart, setIdentified, startCosmosStartupBench, unlockShipyard } from '#lib/cosmos/devTools.svelte.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import { neutrino } from '#stores/neutrino.svelte.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
@@ -66,6 +68,12 @@
 	const shipInProgress = $derived.by(() => {
 		const id = PART_IDS.find(part => galaxyManager.progress[part] > 0 && galaxyManager.progress[part] < 1);
 		return id && `${id === 'charts' ? CHARTS_NAME : PAID_PARTS[id].name} ${(galaxyManager.progress[id] * 100).toFixed(1)}%`;
+	});
+
+	const shipWhere = $derived.by(() => {
+		const { flight, location } = galaxyManager;
+		if (flight) return ` · in flight to ${STARS_BY_ID[flight.to].name}, ${formatDuration(Math.max(0, flight.arrivesAt - gameManager.tickTime))} left`;
+		return location === 'sol' ? '' : ` · at ${STARS_BY_ID[location].name}`;
 	});
 
 	const focusedClickable = $derived(CLICKABLE_OBJECTS.some(object => object.id === cosmosDev.scene?.focused));
@@ -219,9 +227,10 @@
 
 <Section title="Starship">
 	<p class="font-mono text-xs text-white/70">
-		built {shipBuilt} / {PART_IDS.length}{shipInProgress ? ` · ${shipInProgress}` : ''}
+		built {shipBuilt} / {PART_IDS.length}{shipInProgress ? ` · ${shipInProgress}` : ''}{shipWhere}
 	</p>
 	<div class="mt-3 flex flex-wrap gap-1.5">
+		<button class={btn} onclick={readyShip} title="Builds every part and measures every star">Ready ship</button>
 		<button class={btn} onclick={unlockShipyard} title="Identifies the elements of every part and grants twice the price of each">Unlock</button>
 		<button
 			class={btn}
@@ -240,6 +249,11 @@
 			Replay measure
 		</button>
 		<button class={btn} onclick={() => (galaxyManager.introSeen = false)}>Replay intro</button>
+		<button class={btn} disabled={!galaxyManager.canLaunch('tau_ceti')} onclick={() => launchShip()} title="Launches to Tau Ceti">Launch</button>
+		<button class={btn} disabled={!galaxyManager.flight} onclick={landNow} title="Ends the flight now, with the landing run and toast">Land now</button>
+		<button class={btn} disabled={!cosmosDev.hyperspace} onclick={() => cosmosDev.hyperspace?.('depart')} title="Open the star map first">Replay hyperspace</button>
+		<button class={btn} disabled={!cosmosDev.hyperspace} onclick={() => cosmosDev.hyperspace?.('arrive')} title="Open the star map first">Replay arrival</button>
+		<button class={btn} onclick={backToSol}>Back to Sol</button>
 		<button class={btn} onclick={() => galaxyManager.loadState(structuredClone(statsConfig.galaxy.defaultValue))}>Reset</button>
 	</div>
 	{#if !galaxyManager.unlocked}
