@@ -1,19 +1,22 @@
 <script lang="ts" module>
-	import { STARS_BY_ID } from '#data/stars.js';
-	import { SUPPORTED_BY_HULL } from '#data/starship.js';
+	import { starDistance, STARS_BY_ID } from '#data/stars.js';
+	import { DRIVE, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 
-	/** What keeps the ship from this star, empty when it can go. */
+	/** What keeps the ship from this star, empty when it can go. The reach is measured from Sol, as `galaxyManager.reachable` does. */
 	export function blocker(starId: string): string {
 		if (starId === galaxyManager.location) return 'The ship is here.';
 		if (!SUPPORTED_BY_HULL.includes(STARS_BY_ID[starId].kind)) return 'Too harsh for this hull.';
+		if (starDistance('sol', starId) > DRIVE.reach) return "Out of the drive's reach.";
 		return galaxyManager.shipReady ? '' : "The ship isn't finished.";
 	}
 </script>
 
 <script lang="ts">
-	import { STAR_KINDS, starDistance } from '#data/stars.js';
-	import { DRIVE, flightLabel } from '#data/starship.js';
+	import { STAR_KINDS } from '#data/stars.js';
+	import { flightLabel } from '#data/starship.js';
+	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { X } from '@lucide/svelte';
 
 	interface Props {
@@ -34,6 +37,11 @@
 			...(starId === 'sol' ? ['Home'] : []),
 		].join(' · '),
 	);
+
+	function launch() {
+		perfTracker.action('galaxy:launch');
+		galaxyManager.launch(starId, gameManager.clock());
+	}
 </script>
 
 <article class="rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
@@ -42,6 +50,16 @@
 			<h2 class="text-xl font-bold">{star.name}</h2>
 			<p class="text-xs text-white/50">{subline}</p>
 		</div>
+		{#if galaxyManager.canLaunch(starId)}
+			<button
+				class="-mt-1.5 min-h-11 rounded-lg bg-cosmos-reticle px-4 font-semibold text-cosmos-sky transition-colors hover:bg-cosmos-reticle/80"
+				data-hint="map-launch"
+				onclick={launch}
+				type="button"
+			>
+				Launch
+			</button>
+		{/if}
 		<button
 			class="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-white/50 transition-colors hover:bg-white/10 hover:text-white"
 			aria-label="Close"
@@ -59,7 +77,7 @@
 		</div>
 		<div>
 			<dt class="text-[11px] uppercase text-white/50">Flight</dt>
-			<dd class="font-mono text-sm">{starId === galaxyManager.location ? '' : flightLabel(galaxyManager.flightTime(starId))}</dd>
+			<dd class="font-mono text-sm">{starId === galaxyManager.location ? 'Here' : flightLabel(galaxyManager.flightTime(starId))}</dd>
 		</div>
 		<div>
 			<dt class="text-[11px] uppercase text-white/50">Drive</dt>

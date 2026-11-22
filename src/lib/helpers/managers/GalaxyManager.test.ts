@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { CurrenciesTypes } from '#data/currencies.js';
+import { HINTS } from '#data/hints.js';
 import { NEARBY_STARS, starDistance } from '#data/stars.js';
 import {
 	CHARTS_NEEDED,
@@ -18,6 +19,7 @@ import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
+import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 import { loadSavedState, SAVE_KEY, serializeSaveState, validateAndRepairGameState } from '#helpers/save/saves.js';
 import type { GalaxyState } from '#lib/types/game.js';
 
@@ -268,6 +270,19 @@ describe('flight', () => {
 		expect(galaxyManager.landed).toEqual({ at: T + FIRST_FLIGHT_MS, star: 'tau_ceti' });
 	});
 
+	test('a clock set back restarts the flight at the new time with the same duration', () => {
+		readyShip();
+		galaxyManager.launch('tau_ceti', T);
+		const back = T - DAY;
+		galaxyManager.tick(back);
+		expect(galaxyManager.flight).toEqual({ arrivesAt: back + FIRST_FLIGHT_MS, departedAt: back, from: 'sol', to: 'tau_ceti' });
+		galaxyManager.tick(back + FIRST_FLIGHT_MS - 1);
+		expect(galaxyManager.location).toBe('sol');
+		galaxyManager.tick(back + FIRST_FLIGHT_MS);
+		expect(galaxyManager.location).toBe('tau_ceti');
+		expect(galaxyManager.flight).toBeNull();
+	});
+
 	test('refuses a hot star, an unknown id, the current location and a second launch under way', () => {
 		readyShip();
 		for (const id of ['sirius', 'barnards_star', 'unknown', '']) {
@@ -339,6 +354,33 @@ describe('flight', () => {
 		const state = structuredClone(galaxyManager.getState());
 		gameManager.resetLayer(4);
 		expect(galaxyManager.getState()).toEqual(state);
+	});
+
+	test('the launch hint waits for a finished ship and is done once the ship has left', () => {
+		const hint = HINTS.find(({ id }) => id === 'map:launch')!;
+		expect(hint.show!()).toBe(false);
+		readyShip();
+		expect(hint.show!()).toBe(true);
+		expect(hint.done!()).toBe(false);
+		galaxyManager.launch('tau_ceti', T);
+		expect(hint.done!()).toBe(true);
+	});
+
+	test('the map hint waits for a measured star and is done once the map is open', () => {
+		const hint = HINTS.find(({ id }) => id === 'cosmos:map')!;
+		expect(hint.show!()).toBe(false);
+		buildTelescope();
+		expect(hint.show!()).toBe(false);
+		galaxyManager.chart(STAR_CHART_TARGETS[0]);
+		expect(hint.show!()).toBe(true);
+		expect(hint.done!()).toBe(false);
+		try {
+			realmManager.openMap();
+			expect(hint.done!()).toBe(true);
+		} finally {
+			realmManager.cosmosPanel = null;
+			realmManager.cosmosOpen = false;
+		}
 	});
 });
 

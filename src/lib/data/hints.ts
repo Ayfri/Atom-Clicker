@@ -392,6 +392,16 @@ export const HINTS: Hint[] = [
 		title: 'Star charts',
 	},
 	{
+		done: () => galaxyManager.flight !== null || galaxyManager.location !== 'sol',
+		id: 'map:launch',
+		placement: 'top',
+		realm: 'map',
+		show: () => galaxyManager.shipReady,
+		targets: ['[data-hint="map-launch"]'],
+		text: 'The flight takes hours in real time. The game keeps running, even closed.',
+		title: 'Launch',
+	},
+	{
 		dock: 'top',
 		done: () => cosmosManager.guestStars > 0,
 		id: 'cosmos:guest-star',

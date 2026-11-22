@@ -33,6 +33,8 @@
 		<button class={btn} onclick={() => tutorial.forget('cosmos:')}>Replay {HINTS.filter(hint => hint.realm === 'cosmos').length} hints</button>
 		<span>Shipyard</span>
 		<button class={btn} onclick={() => tutorial.forget('ship:')}>Replay {HINTS.filter(hint => hint.realm === 'ship').length} hints</button>
+		<span>Star map</span>
+		<button class={btn} onclick={() => tutorial.forget('map:')}>Replay {HINTS.filter(hint => hint.realm === 'map').length} hints</button>
 		<span>Periodic Table</span>
 		<button class={btn} onclick={() => tutorial.forget('table:')}>Replay {HINTS.filter(hint => hint.realm === 'table').length} hints</button>
 		<label class="flex items-center gap-2">
