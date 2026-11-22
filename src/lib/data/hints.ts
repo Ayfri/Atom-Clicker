@@ -8,6 +8,7 @@ import { APP_REWARD_QUARKS } from '#data/quarks.js';
 import { RealmTypes, type RealmType } from '#data/realms.js';
 import { MAX_UNREAD } from '#data/sites.js';
 import { SKILL_UPGRADES } from '#data/skillTree.js';
+import { CHARTS_PART } from '#data/starship.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -23,7 +24,7 @@ import { neutrino } from '#stores/neutrino.svelte.js';
 import type { TooltipPosition } from '#stores/tooltip.svelte.js';
 import { photonUpgradesTab, ui } from '#stores/ui.svelte.js';
 
-type HintScope = RealmType | 'cosmos' | 'table';
+type HintScope = RealmType | 'cosmos' | 'ship' | 'table';
 
 export interface Hint {
 	/** A button that runs `run` and replaces "Got it", the hint is done by `done` as usual. */
@@ -35,7 +36,7 @@ export interface Hint {
 	/** `realm:name`, the realm prefix also scopes the replay buttons. */
 	id: string;
 	placement?: TooltipPosition;
-	/** Only shown while this realm, or the Cosmos above them, fills the screen. */
+	/** Only shown while this realm, the Cosmos above them, the shipyard sheet over the Cosmos or the Periodic Table fills the screen. */
 	realm: HintScope;
 	/** Draws a circular halo instead of a rounded rectangle around the target. */
 	round?: boolean;
@@ -369,6 +370,16 @@ export const HINTS: Hint[] = [
 		targets: ['[data-hint="cosmos-ship"]'],
 		text: 'Every element you identify unlocks a part of your starship. Build the ones you can here.',
 		title: 'The Starship',
+	},
+	{
+		done: () => galaxyManager.charts.length > 0,
+		id: 'ship:charts',
+		placement: 'top',
+		realm: 'ship',
+		show: () => galaxyManager.progress[CHARTS_PART] === 1,
+		targets: ['[data-hint="ship-charts"]'],
+		text: 'Measure the nearby stars to know which ones a ship can survive.',
+		title: 'Star charts',
 	},
 	{
 		dock: 'top',

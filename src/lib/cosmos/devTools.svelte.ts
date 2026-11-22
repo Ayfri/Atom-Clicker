@@ -2,6 +2,7 @@ import { ELEMENTS } from '#data/elements.js';
 import { CHAINS, FORGED_BY } from '#data/sites.js';
 import { PAID_PART_IDS, PAID_PARTS, PART_IDS, type PartId } from '#data/starship.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import type { CosmosScene } from './CosmosScene.svelte.js';
 import type { ShipParts } from './starship.js';
@@ -27,8 +28,14 @@ export function liveSurfaces(focus: string | undefined): string[] {
 	return focus && focus !== 'earth' ? [focus] : [];
 }
 
-/** The open Cosmos scene, so the DevTools panel can reach it. */
-export const cosmosDev = $state<{ scene: CosmosScene | null }>({ scene: null });
+/** The open Cosmos scene and its star chart observation, so the DevTools panel can reach them. */
+export const cosmosDev = $state<{ chart: (() => void) | null; scene: CosmosScene | null }>({ chart: null, scene: null });
+
+/** Forgets the last measured star and observes it again the way the shipyard's row does. The observation only starts from the home or the ship view. */
+export function replayChart() {
+	galaxyManager.charts = galaxyManager.charts.slice(0, -1);
+	cosmosDev.chart?.();
+}
 
 const shipParts = (progress: (id: PartId) => number) => Object.fromEntries(PART_IDS.map(id => [id, progress(id)])) as ShipParts;
 
@@ -74,10 +81,11 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
  * - `cosmosShip(fraction?)` shows the starship with every part at `fraction` and flies to it, without one it builds the parts one after the
  *   other, `PART_SECONDS` each. The camera only flies from the overview.
  * - `cosmosShipyard()` opens the shipyard on any save, see `unlockShipyard`
- * Returns the uninstall to call when the scene is disposed.
+ * - `cosmosChart()` replays the last star chart measure, see `replayChart`
+ * `chart` is the Cosmos view's own start of a chart observation. Returns the uninstall to call when the scene is disposed.
  * @example cosmosStartupBench(21, { baked: [], live: ['sky', 'sun'] })
  */
-export function installDevTools(scene: CosmosScene): () => void {
+export function installDevTools(scene: CosmosScene, chart: () => void): () => void {
 	const pending = pendingStartupBench();
 	if (pending) {
 		const measures = Object.fromEntries(performance.getEntriesByType('measure').flatMap(({ duration, name }) => (name.startsWith('cosmos:') ? [[name.slice(7), duration]] : [])));
@@ -112,10 +120,21 @@ export function installDevTools(scene: CosmosScene): () => void {
 		} else scene.setShip(shipParts(() => fraction));
 		scene.focusShip();
 	};
-	Object.assign(window, { cosmosBake: () => bakeCosmos(scene), cosmosGuestStar: () => scene.spawnGuestStar(), cosmosScene: scene, cosmosShip, cosmosShipyard: unlockShipyard, cosmosStartupBench: startCosmosStartupBench });
+	Object.assign(window, {
+		cosmosBake: () => bakeCosmos(scene),
+		cosmosChart: replayChart,
+		cosmosGuestStar: () => scene.spawnGuestStar(),
+		cosmosScene: scene,
+		cosmosShip,
+		cosmosShipyard: unlockShipyard,
+		cosmosStartupBench: startCosmosStartupBench,
+	});
+	cosmosDev.chart = chart;
 	cosmosDev.scene = scene;
 	return () => {
 		clearInterval(shipTimer);
-		if (cosmosDev.scene === scene) cosmosDev.scene = null;
+		if (cosmosDev.scene !== scene) return;
+		cosmosDev.chart = null;
+		cosmosDev.scene = null;
 	};
 }

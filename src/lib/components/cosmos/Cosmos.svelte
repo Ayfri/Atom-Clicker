@@ -4,6 +4,8 @@
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { GUEST_STARS } from '#data/guestStars.js';
 	import { SITE_IDS, SITES } from '#data/sites.js';
+	import { STAR_KINDS, starColor, STARS_BY_ID } from '#data/stars.js';
+	import { CHARTS_NEEDED, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { AmbientField } from '#helpers/canvas/AmbientField.js';
 	import { particlesEnabled } from '#helpers/canvas/CanvasLoop.js';
 	import { cosmosFx } from '#helpers/cosmosFx.js';
@@ -14,6 +16,7 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
+	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { reveal } from '#helpers/reveals.svelte.js';
 	import { getItem, getJSON, setItem } from '#helpers/safeLocalStorage.js';
 	import type { CosmosQuality, CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
@@ -70,6 +73,8 @@
 	/** The one popup of the last guest star caught, at the tap and relative to the canvas. */
 	let caught = $state.raw<Popup | null>(null);
 	let caughtKey = 0;
+	/** A chart observation started from the shipyard, which comes back once the view is home, measured or given up on. */
+	let charting = $state(false);
 	let failure = $state('');
 	let fx = $state.raw<AmbientField>();
 	let popups = $state.raw<Popup[]>([]);
@@ -100,6 +105,7 @@
 				hud,
 				limit: untrack(() => cosmosManager.limit),
 				live: tools?.liveSurfaces(focus),
+				onChart: id => galaxyManager.chart(id),
 				onClick: (id, x, y) => cosmosManager.click(id) && cosmosFx.click(id, { x, y }),
 				onDiscover: id => cosmosManager.discover(id),
 				onGuestStar: (x, y) => catchGuestStar(x, y),
@@ -115,7 +121,7 @@
 			scene = instance;
 			cosmosFx.canvas = target;
 			cosmosFx.scene = instance;
-			uninstall = tools?.installDevTools(instance);
+			uninstall = tools?.installDevTools(instance, startChart);
 		})().catch((error: unknown) => (failure = error instanceof Error ? error.message : String(error)));
 		return () => {
 			disposed = true;
@@ -169,6 +175,7 @@
 	const revealed = $derived(scene?.revealed ? COSMOS_OBJECTS_BY_ID[scene.revealed] : null);
 	const selected = $derived(mode === 'overview' ? scene?.selected : null);
 	const shipOpen = $derived(realmManager.cosmosPanel === 'ship');
+	const chartedStar = $derived(scene?.revealed ? STARS_BY_ID[scene.revealed] : undefined);
 
 	/** Closed on phones, the sheet would cover the main action. */
 	let skyOpen = $state(wide.current);
@@ -198,6 +205,17 @@
 	});
 
 	$effect(() => scene?.setShipSheet(shipOpen));
+
+	/**
+	 * Declared before the effects below: they run in order, so the sheet is open when the flight to the ship and the tap-closes-the-sheet check
+	 * read it. A save loaded during the observation can lock the shipyard or replay its presentation, so the sheet only comes back where a tap
+	 * on the ship would open it.
+	 */
+	$effect(() => {
+		if (!charting || mode !== 'overview') return;
+		charting = false;
+		if (galaxyManager.unlocked && galaxyManager.introSeen && !realmManager.shipIntroPlaying) realmManager.cosmosPanel = 'ship';
+	});
 
 	/**
 	 * Opening the sheet flies to the ship from wherever the camera is, closing it flies back to the home view. It waits for the overview (a
@@ -262,6 +280,15 @@
 		caught = amount > 0 ? { key: caughtKey++, text: `+${formatNumber(amount)}`, x: clientX - left, y: clientY - top } : null;
 		const fact = GUEST_STARS[(cosmosManager.guestStars - 1) % GUEST_STARS.length];
 		toastStore.info({ duration: 8000, icon: tierIconStack('star', 0), message: `${fact.name}: ${fact.text}`, title: 'Guest star caught' });
+	}
+
+	/** `observe` runs first and puts the scene out of the overview at once, so closing the sheet starts no flight home and a refusal leaves the sheet open. */
+	function startChart() {
+		const star = galaxyManager.nextChart;
+		if (!star || !scene?.observe(star, () => true)) return;
+		perfTracker.action('galaxy:chart');
+		charting = true;
+		realmManager.cosmosPanel = null;
 	}
 
 	function focusFromList(id: string) {
@@ -590,7 +617,10 @@
 				<div
 					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[calc(50%-var(--cosmos-dock-height)-0.75rem)] flex-col md:inset-x-auto md:top-28 md:bottom-auto md:left-4 md:max-h-[calc(100%-17rem)] md:w-96"
 				>
-					<ShipPanel onClose={() => (realmManager.cosmosPanel = null)} />
+					<ShipPanel
+						onChart={startChart}
+						onClose={() => (realmManager.cosmosPanel = null)}
+					/>
 				</div>
 			{/if}
 			{#if skyOpen && !shipOpen}
@@ -748,13 +778,43 @@
 					/>
 				</article>
 			</div>
+		{:else if mode === 'discovery' && chartedStar}
+			{@const kind = STAR_KINDS[chartedStar.kind]}
+			{@const supported = SUPPORTED_BY_HULL.includes(chartedStar.kind)}
+			<div class="absolute inset-x-0 bottom-(--cosmos-dock-height) flex justify-center p-3 sm:p-4">
+				<article
+					class="discovery-card flex w-full max-w-sm flex-col gap-3 rounded-xl bg-cosmos-hud/95 p-5 shadow-2xl ring-1 ring-white/10 [--card-delay:0.3s]"
+					onanimationstart={event => cosmosFx.discovery(event.currentTarget, starColor(chartedStar))}
+				>
+					<div>
+						<p class="text-[10px] font-semibold uppercase tracking-widest text-cosmos-signal">Star measured · {galaxyManager.charts.length} / {CHARTS_NEEDED}</p>
+						<h2
+							class="text-2xl font-bold"
+							style:color={starColor(chartedStar)}
+						>
+							{chartedStar.name}
+						</h2>
+						<p class="text-xs text-white/50">{chartedStar.spectral} · {kind.label} · {chartedStar.distance.toFixed(1)} light-years</p>
+					</div>
+					<p class="text-sm text-white/75">{kind.text}</p>
+					<p class={['text-sm font-semibold', supported ? 'text-cosmos-reticle' : 'text-white/50']}>
+						{supported ? 'Calm enough for the Orion hull.' : 'Too harsh for this hull.'}
+					</p>
+					<ActionButton
+						class="w-full"
+						icon={Rocket}
+						label="Back to the shipyard"
+						onclick={() => scene?.continue()}
+					/>
+				</article>
+			</div>
 		{/if}
 	</div>
 </div>
 
 <style>
 	.discovery-card {
-		animation: card-in 0.7s 1.8s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+		animation: card-in 0.7s var(--card-delay, 1.8s) cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 	}
 
 	.starlight-popup {

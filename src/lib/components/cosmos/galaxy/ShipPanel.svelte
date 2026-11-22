@@ -7,7 +7,7 @@
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { formatNumber } from '#lib/utils.js';
-	import { Antenna, Atom, BatteryCharging, BedDouble, Check, Clock, Cpu, Disc, Flame, Hammer, HeartPulse, Lock, Map as MapIcon, Network, Radiation, Shield, ShieldHalf, Telescope, Thermometer, X, Zap } from '@lucide/svelte';
+	import { Antenna, Atom, BatteryCharging, BedDouble, Check, Clock, Cpu, Crosshair, Disc, Flame, Hammer, HeartPulse, Lock, Map as MapIcon, Network, Radiation, Shield, ShieldHalf, Telescope, Thermometer, X, Zap } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -29,6 +29,7 @@
 	}
 
 	interface Props {
+		onChart: () => void;
 		onClose: () => void;
 	}
 
@@ -40,7 +41,7 @@
 		row: HTMLElement;
 	}
 
-	let { onClose }: Props = $props();
+	let { onChart, onClose }: Props = $props();
 
 	/** Share of the price a short press (a click or a tap) builds. */
 	const CHUNK = 0.1;
@@ -106,14 +107,14 @@
 		}),
 	);
 	const builtCount = $derived(lines.filter(line => line.state === 'built').length);
-	const firstPayable = $derived(lines.find(line => line.state === 'open' && line.id !== 'charts')?.id);
+	const firstOpen = $derived(lines.find(line => line.state === 'open')?.id);
 	const overall = $derived(PART_IDS.reduce((sum, id) => sum + galaxyManager.progress[id], 0) / PART_IDS.length);
 	/** The hint only shows until the first payment, any part with a paid amount means the player found the gesture. */
 	const showHint = $derived(Object.keys(galaxyManager.parts).length === 0);
 
 	onMount(() => {
 		/** The list is the offset parent of its rows, so a row's `offsetTop` is its place in the scrolled content. */
-		list.scrollTop = list.querySelector<HTMLElement>('[data-first-payable]')?.offsetTop ?? 0;
+		list.scrollTop = list.querySelector<HTMLElement>('[data-first-open]')?.offsetTop ?? 0;
 		return () => {
 			hold = null;
 			chunks.clear();
@@ -189,7 +190,7 @@
 		frame = requestAnimationFrame(run);
 	}
 
-	/** Only a line that takes payments is a button, so a press here can pay unless the currency is empty. */
+	/** Only the row of a part that takes payments calls this, so a press here can pay unless the currency is empty. */
 	function press(id: PaidPartId, row: HTMLElement) {
 		if (!(currenciesManager.getAmount(PAID_PARTS[id].price.currency) > 0)) return broke(id, row);
 		hold = { id, paid: 0, previous: performance.now() + HOLD_DELAY_MS, row };
@@ -222,9 +223,9 @@
 	}
 </script>
 
-{#snippet gauge(fraction: number, glow: boolean)}
+{#snippet gauge(fraction: number, glow: boolean, cyan = false)}
 	<span
-		class={['absolute inset-0 -z-10 origin-left', glow ? 'bg-cosmos-workshop/30 shadow-[0_0_14px_3px_var(--color-cosmos-workshop)]' : 'bg-cosmos-workshop/20']}
+		class={['absolute inset-0 -z-10 origin-left', glow ? 'bg-cosmos-workshop/30 shadow-[0_0_14px_3px_var(--color-cosmos-workshop)]' : cyan ? 'bg-cosmos-reticle/15' : 'bg-cosmos-workshop/20']}
 		style:transform="scaleX({fraction})"
 		aria-hidden="true"
 	></span>
@@ -319,10 +320,17 @@
 					{@render chips(line.missing)}
 				</div>
 			{:else if line.id === 'charts'}
-				<div class="relative isolate flex min-h-12 shrink-0 items-center gap-3 overflow-hidden rounded-lg px-3 py-2">
-					{@render gauge(line.fraction, false)}
+				<button
+					class="relative isolate flex min-h-14 w-full shrink-0 cursor-pointer touch-pan-y items-center gap-3 overflow-hidden rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-left select-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-safe:active:scale-[0.98]"
+					data-first-open={firstOpen === 'charts' ? '' : undefined}
+					data-hint="ship-charts"
+					onclick={onChart}
+					title="Measure the next nearby star"
+					type="button"
+				>
+					{@render gauge(line.fraction, false, true)}
 					<Icon
-						class="shrink-0 text-white/50"
+						class="shrink-0 text-cosmos-reticle"
 						aria-hidden="true"
 						size={18}
 					/>
@@ -333,13 +341,20 @@
 						</span>
 						<span class="truncate font-mono text-[11px] text-white/60">{line.status}</span>
 					</span>
-				</div>
+					<span class="flex w-11 shrink-0 flex-col items-center gap-0.5 text-cosmos-reticle">
+						<Crosshair
+							aria-hidden="true"
+							size={18}
+						/>
+						<span class="text-[10px] font-semibold tracking-wide uppercase">Measure</span>
+					</span>
+				</button>
 			{:else}
 				{@const id = line.id}
 				<button
 					class="group relative isolate flex min-h-14 w-full shrink-0 cursor-pointer touch-pan-y items-center gap-3 overflow-hidden rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-left select-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-safe:active:scale-[0.98] motion-safe:data-building:scale-[0.98]"
 					data-building={building === id ? '' : undefined}
-					data-first-payable={id === firstPayable ? '' : undefined}
+					data-first-open={id === firstOpen ? '' : undefined}
 					onblur={() => cancel(id)}
 					onkeydown={event => keyPress(event, id)}
 					onkeyup={event => (event.key === ' ' || event.key === 'Enter') && release(id)}

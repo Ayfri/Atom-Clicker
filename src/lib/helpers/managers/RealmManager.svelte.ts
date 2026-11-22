@@ -107,9 +107,9 @@ class RealmManager {
 		return this.cosmosOpen && cosmosManager.unlocked ? 'cosmos' : this.selectedRealmId;
 	}
 
-	/** What the hints may point at: the Periodic Table covers whatever is on screen, whose controls stay underneath it. */
-	get hintScope(): RealmType | 'cosmos' | 'table' {
-		return this.tableOpen ? 'table' : this.view;
+	/** What the hints may point at: the Periodic Table covers whatever is on screen, the shipyard sheet takes over the Cosmos controls under it. */
+	get hintScope(): RealmType | 'cosmos' | 'ship' | 'table' {
+		return this.tableOpen ? 'table' : (this.cosmosPanel ?? this.view);
 	}
 
 	/**

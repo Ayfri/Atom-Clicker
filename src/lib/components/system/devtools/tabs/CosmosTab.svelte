@@ -11,7 +11,7 @@
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
-	import { bakeCosmos, cosmosDev, setIdentified, startCosmosStartupBench, unlockShipyard } from '#lib/cosmos/devTools.svelte.js';
+	import { bakeCosmos, cosmosDev, replayChart, setIdentified, startCosmosStartupBench, unlockShipyard } from '#lib/cosmos/devTools.svelte.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import { neutrino } from '#stores/neutrino.svelte.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
@@ -229,6 +229,14 @@
 			title="Measures the next chart target without the reticle"
 		>
 			Chart a star
+		</button>
+		<button
+			class={btn}
+			disabled={!cosmosDev.chart || galaxyManager.progress[CHARTS_PART] < 1}
+			onclick={replayChart}
+			title="Forgets the last measured star and observes it again, from the home or the ship view"
+		>
+			Replay measure
 		</button>
 		<button class={btn} onclick={() => (galaxyManager.introSeen = false)}>Replay intro</button>
 		<button class={btn} onclick={() => galaxyManager.loadState({ charts: [], introSeen: false, parts: {} })}>Reset</button>

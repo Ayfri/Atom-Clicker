@@ -23,9 +23,11 @@ import {
 } from 'three/webgpu';
 import { CLICKABLE_OBJECTS, COSMOS_OBJECTS, CosmosEras } from '#data/cosmos.js';
 import { guestStarSpot } from '#data/guestStars.js';
-import { PART_IDS } from '#data/starship.js';
+import { STARS_BY_ID } from '#data/stars.js';
+import { PART_IDS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { Body, BODY_LOOKS, simClock } from './bodies.js';
+import { ChartStar, chartStarField } from './chartStar.js';
 import type { BenchOptions, BenchScenario, CosmosTuning } from './CosmosBench.js';
 import { Earth } from './earth.js';
 import { GuestStarFlare } from './guestStar.js';
@@ -40,7 +42,7 @@ import { Sun } from './sun.js';
 
 type CosmosMode = 'discovery' | 'intro' | 'observe' | 'overview';
 export type CosmosQuality = 'high' | 'low';
-type Target = Body | Nebula;
+type Target = Body | ChartStar | Nebula;
 
 interface CosmosHud {
 	/** Chevron at the screen edge pointing at the signal while it is outside the reticle. */
@@ -58,6 +60,8 @@ interface CosmosOptions {
 	limit: number;
 	/** Surfaces drawn from their shaders instead of their baked maps, to see edits without baking. */
 	live?: readonly string[];
+	/** Called once a chart star's signal is fully resolved, with its id. */
+	onChart: (starId: string) => void;
 	/** Called with the screen position of a tap on the object the camera already orbits, once its panel is open. */
 	onClick: (id: string, x: number, y: number) => void;
 	/** Called once the signal is fully resolved, as the object starts condensing. */
@@ -174,6 +178,7 @@ export class CosmosScene {
 	readonly #bodies = new Map<string, Body>();
 	readonly #camera = new PerspectiveCamera(50, 1, 0.05, 8000);
 	readonly #canvas: HTMLCanvasElement;
+	readonly #chartStars: ReadonlyMap<string, ChartStar>;
 	readonly #controls: OrbitControls;
 	readonly #earth: Earth;
 	readonly #flare = new GuestStarFlare();
@@ -185,6 +190,7 @@ export class CosmosScene {
 	readonly #markers: PlanetMarkers;
 	/** What `#observerPosition` returns, so a caller uses it before asking again. */
 	readonly #observer = new Vector3();
+	readonly #onChart: (starId: string) => void;
 	readonly #onClick: (id: string, x: number, y: number) => void;
 	readonly #onDiscover: (id: string) => void;
 	readonly #onGuestStar: (x: number, y: number) => void;
@@ -228,8 +234,8 @@ export class CosmosScene {
 	#fovGoal = 55;
 	#fpsFrames = 0;
 	#fpsTime = 0;
-	/** Nebula looked at from beside the Earth, the camera can't orbit something that far. */
-	#gaze: Nebula | null = null;
+	/** Nebula looked at from beside the Earth, the camera can't orbit something that far. Also the chart star just measured, while its card is up. */
+	#gaze: ChartStar | Nebula | null = null;
 	/** The benchmark or a freeze owns the loop, a tab coming back to the foreground must not restart it. */
 	#held = false;
 	#lastFocus = new Vector3();
@@ -247,7 +253,7 @@ export class CosmosScene {
 	#realismGoal = 0;
 	#renders = 0;
 	/** The discovered object condensing, plus the companions growing in with it. */
-	#revealing: Target[] = [];
+	#revealing: (Body | Nebula)[] = [];
 	/** The body drawn with its sharp map, `map` stays null while it loads. */
 	#sharp: { base: Texture; id: string; map: Texture | null } | null = null;
 	/** Built on the first `setShip`, hidden rather than dropped so its shaders stay compiled. */
@@ -271,11 +277,12 @@ export class CosmosScene {
 	private constructor(
 		canvas: HTMLCanvasElement,
 		renderer: WebGPURenderer,
-		{ discovered, focus, hud, limit, onClick, onDiscover, onGuestStar, onShip, orbits, quality, realistic, ship }: CosmosOptions,
+		{ discovered, focus, hud, limit, onChart, onClick, onDiscover, onGuestStar, onShip, orbits, quality, realistic, ship }: CosmosOptions,
 		maps: Map<string, Texture>,
 	) {
 		this.#canvas = canvas;
 		this.#hud = hud;
+		this.#onChart = onChart;
 		this.#onClick = onClick;
 		this.#onDiscover = onDiscover;
 		this.#onGuestStar = onGuestStar;
@@ -292,6 +299,8 @@ export class CosmosScene {
 		};
 		this.#earth = new Earth(albedo('earth'), albedo('earth_masks'), maps.get('clouds'), sinceJ2000);
 		this.#sky = new Sky(albedo, limit, discovered);
+		this.#chartStars = new Map(STAR_CHART_TARGETS.map(id => [id, new ChartStar(STARS_BY_ID[id])]));
+		this.#sky.group.add(chartStarField([...this.#chartStars.values()]));
 		this.#sun = new Sun(maps.get('sun') ?? null);
 		this.#scene.add(this.#sun.group, this.#earth.orbit, this.#earth.group);
 		/** In discovery order, so every parent is placed before the moons orbiting it. */
@@ -429,11 +438,14 @@ export class CosmosScene {
 		return true;
 	}
 
-	/** Closes the discovery card, the camera keeps orbiting the new object and its info panel opens. */
+	/** Closes the discovery card, the camera keeps orbiting the new object and its info panel opens. A measured star has no panel, the view goes home. */
 	continue() {
 		if (this.mode !== 'discovery') return;
 		this.mode = 'overview';
-		this.selected = this.revealed;
+		if (this.#gaze instanceof ChartStar) {
+			this.#gaze = null;
+			this.#flyTo(() => this.#overviewPosition(), () => this.#earth.position, 50, 2.4, () => this.#enterOverview());
+		} else this.selected = this.revealed;
 	}
 
 	dispose() {
@@ -513,7 +525,7 @@ export class CosmosScene {
 	 * Runs in intro mode so the overview HUD can't redirect it.
 	 */
 	observe(id: string, pay: () => boolean): boolean {
-		const target = this.#bodies.get(id) ?? this.#sky.nebulae.get(id);
+		const target = this.#bodies.get(id) ?? this.#sky.nebulae.get(id) ?? this.#chartStars.get(id);
 		if (!target || target.discovered || this.mode !== 'overview' || !pay()) return false;
 		this.mode = 'intro';
 		this.selected = null;
@@ -1266,6 +1278,15 @@ export class CosmosScene {
 	#startDiscovery(target: Target) {
 		this.#hideSignal();
 		this.#target = null;
+		/** `#gaze` keeps the eyepiece on the star while its card is up, no flight and nothing condenses. */
+		if (target instanceof ChartStar) {
+			this.#gaze = target;
+			this.revealed = target.star.id;
+			this.mode = 'discovery';
+			this.#applyGlare();
+			this.#onChart(target.star.id);
+			return;
+		}
 		const { id } = target.object;
 		if (target instanceof Nebula) {
 			target.startReveal();
@@ -1329,7 +1350,7 @@ export class CosmosScene {
 		this.#applyShipShift();
 	}
 
-	/** Camera just above the Earth, turned by the drag and zoomed by the field of view, at the eyepiece or on a nebula. */
+	/** Camera just above the Earth, turned by the drag and zoomed by the field of view, at the eyepiece, on a nebula or on a measured star. */
 	#updateEyepiece(dt: number) {
 		if (Math.abs(this.#fovGoal - this.#camera.fov) > 1e-3) {
 			this.#camera.fov += (this.#fovGoal - this.#camera.fov) * (1 - Math.exp(-dt * ZOOM_EASE));
@@ -1347,8 +1368,8 @@ export class CosmosScene {
 		this.#updateEyepiece(dt);
 
 		const signal = this.#signal;
-		if (target instanceof Nebula) signal.position.copy(this.#camera.position).addScaledVector(target.direction, DEEP_SKY_DISTANCE);
-		else signal.position.copy(target.group.position);
+		if (target instanceof Body) signal.position.copy(target.group.position);
+		else signal.position.copy(this.#camera.position).addScaledVector(target.direction, DEEP_SKY_DISTANCE);
 		const distance = signal.position.distanceTo(this.#camera.position);
 		const viewHeight = 2 * distance * Math.tan(MathUtils.degToRad(this.#camera.fov) / 2);
 		signal.scale.setScalar((viewHeight * SIGNAL_SIZE) / this.#canvas.clientHeight);
@@ -1358,7 +1379,8 @@ export class CosmosScene {
 		const x = (projected.x * this.#canvas.clientWidth) / 2;
 		const y = (-projected.y * this.#canvas.clientHeight) / 2;
 		const inside = !behind && Math.hypot(x, y) < RETICLE_RADIUS;
-		const faint = inside && target.object.era !== CosmosEras.NAKED_EYE && this.#camera.fov > REFRACTOR_FOV;
+		const needsZoom = target instanceof ChartStar ? target.faint : target.object.era !== CosmosEras.NAKED_EYE;
+		const faint = inside && needsZoom && this.#camera.fov > REFRACTOR_FOV;
 		if (faint !== this.faint) this.faint = faint;
 		/** Zooming in resolves faster but makes the drift carry the signal out of the reticle sooner. */
 		const rate = 0.1 * (55 / this.#camera.fov);
@@ -1422,9 +1444,9 @@ export class CosmosScene {
 		return position.clone().addScaledVector(fromSun, -5.6 * size).addScaledVector(along, 2.8 * size).addScaledVector(UP, 1.4 * size);
 	}
 
-	/** Unit direction from `from` to a target (a nebula lies the same way from anywhere), written into `out`. */
+	/** Unit direction from `from` to a target (a nebula or a star lies the same way from anywhere), written into `out`. */
 	#toward(target: Target, from: Vector3, out = new Vector3()) {
-		return target instanceof Nebula ? out.copy(target.direction) : out.copy(target.group.position).sub(from).normalize();
+		return target instanceof Body ? out.copy(target.group.position).sub(from).normalize() : out.copy(target.direction);
 	}
 
 	#zoom(factor: number) {

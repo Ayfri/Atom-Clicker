@@ -54,7 +54,7 @@ const FAINT_STAR_MAGNITUDES = [8, 17] as const;
 const starLatitude = (band: number, spread: number) =>
 	Math.random() < band ? (Math.random() + Math.random() + Math.random() - 1.5) * spread : Math.asin(Math.random() * 2 - 1) * MathUtils.RAD2DEG;
 
-const instancedSprite = (material: PointsNodeMaterial, count: number) => {
+export const instancedSprite = (material: PointsNodeMaterial, count: number) => {
 	const sprite = new Sprite(material);
 	sprite.count = count;
 	sprite.frustumCulled = false;

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 
 beforeEach(() => {
@@ -41,6 +42,21 @@ describe('cosmosPanel', () => {
 		realmManager.cosmosOpen = true;
 		realmManager.tableOpen = false;
 		expect(realmManager.cosmosPanel).toBe('ship');
+	});
+});
+
+describe('hintScope', () => {
+	test('is the shipyard while its sheet is open, the Table over it, the Cosmos once it closes', () => {
+		radiationManager.ionizes = 1;
+		realmManager.cosmosOpen = true;
+		expect(realmManager.hintScope).toBe('cosmos');
+		realmManager.cosmosPanel = 'ship';
+		expect(realmManager.hintScope).toBe('ship');
+		realmManager.tableOpen = true;
+		expect(realmManager.hintScope).toBe('table');
+		realmManager.tableOpen = false;
+		realmManager.cosmosPanel = null;
+		expect(realmManager.hintScope).toBe('cosmos');
 	});
 });
 
