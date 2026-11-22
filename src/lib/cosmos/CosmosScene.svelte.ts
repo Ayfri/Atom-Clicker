@@ -95,8 +95,6 @@ const BLOOM_STRENGTH = 0.65;
 const OBSERVE_BLOOM_STRENGTH = 0.25;
 /** Clock factor in realistic lighting: a day takes 13 minutes, a year 4 hours. */
 const REALISTIC_PACE = 0.05;
-/** Milliseconds of a frame given to the ship's occlusion bake (a 16.7 ms frame at 60 Hz): the bake is spread over tens of frames instead of one long task. */
-const SHIP_BAKE_SLICE = 2;
 /** Objects past the naked eye era only resolve below this field of view. */
 const REFRACTOR_FOV = 25;
 /** Smallest angle between a target and the Sun, closer ones are waited out so the player never observes into the glare. */
@@ -865,11 +863,6 @@ export class CosmosScene {
 		else if (this.mode === 'overview' || this.mode === 'discovery') this.#updateOverview(dt);
 		else if (this.mode === 'observe') this.#updateObserve(dt);
 		this.#updateShipShift(dt);
-		if (this.#ship?.group.visible && this.#ship.baking) {
-			const baking = performance.now();
-			this.#ship.bake(SHIP_BAKE_SLICE);
-			perfTracker.track('cosmos:ship-bake', baking);
-		}
 		this.#adaptExposure(1 - Math.exp(-dt * 3));
 		this.#adaptToGlare(1 - Math.exp(-dt * 3));
 		if (this.#flare.visible && (this.mode !== 'overview' || !this.#flare.update(dt))) this.#hideFlare();

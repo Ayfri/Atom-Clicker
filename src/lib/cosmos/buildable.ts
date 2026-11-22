@@ -20,6 +20,7 @@ import {
 	sin,
 	smoothstep,
 	step,
+	texture3DLevel,
 	uniform,
 	vec3,
 } from 'three/tsl';
@@ -39,6 +40,7 @@ import {
 	Vector3,
 } from 'three/webgpu';
 import { centerOf, diffuse, fresnel, realism, sunFacing, sunlight, toon, toSun } from './shading.js';
+import { C_SPAN, C_ZERO, type ShipVolume, volumeTexture } from './volumeFormat.js';
 
 const CYAN = '#8ff5ff';
 /** Angle in degrees above which two faces make a drawn edge. Low enough to draw every facet of a round part: at 30 a cylinder is two loose rings, not a cage. Flat caps stay empty. */
@@ -64,10 +66,36 @@ const onSunSide = smoothstep(0, 0.25, sunFacing);
 const exposure = mix(1, sunlight, realism);
 /** Lightens the edges facing away from the camera, which separates a part from the one behind it. */
 const rim = fresnel.pow(3).mul(0.1);
-/** Baked per vertex by `occlude`: how much of the sky a point of the paint sees, 1 in the open. */
-const shade = attribute('occlusion', 'float');
-/** The light of the Sun is blocked less than the light of the sky, so the creases of the sunlit side keep most of their brightness. */
-const directShade = mix(1, shade, 0.6);
+/** Bounds of the occlusion volume in ship space and its voxel edge: the placeholder covers the unit cube and reads "unoccluded" everywhere. */
+const volumeMin = uniform(new Vector3());
+const volumePush = uniform(0);
+const volumeSize = uniform(new Vector3(1, 1, 1));
+/**
+ * The ship's occlusion, baked offline into a grid around it (see `bake:ship`) and read once per fragment with a trilinear fetch: `c0` in alpha and
+ * the vector `c` in rgb give the occlusion facing `n` as `c0 + dot(c, n)`. The point is read one voxel off the surface along its normal, so
+ * a fragment never reads the solid behind it. One node for every part: they keep sharing a shader, and the volume swaps in when its file arrives.
+ */
+const volume = texture3DLevel(volumeTexture(new Uint8Array([C_ZERO, C_ZERO, C_ZERO, 255]), [1, 1, 1]), positionLocal.add(normalLocal.mul(volumePush)).sub(volumeMin).div(volumeSize), 0);
+const volumeDirection = volume.rgb.mul(255 / C_SPAN).sub(C_ZERO / C_SPAN);
+/** How much of the light from everywhere a point of the paint receives, 1 in the open. */
+const occlusion = oneMinus(saturate(oneMinus(volume.a.add(dot(volumeDirection, normalLocal))).mul(3)).mul(0.9));
+
+/** Puts a fetched volume in place of the placeholder, every part reads it from the next frame on. */
+export const useOcclusionVolume = ({ dims, min, voxel, voxels }: ShipVolume) => {
+	volume.value = volumeTexture(voxels, dims);
+	volumeMin.value.set(...min);
+	volumePush.value = voxel;
+	volumeSize.value.set(dims[0] * voxel, dims[1] * voxel, dims[2] * voxel);
+};
+
+/**
+ * Light that bounces off paint in a crease keeps a part from going grey (Jimenez et al. 2016, as in Filament's `gtaoMultiBounce`): a pale
+ * paint gets back most of the occluded light, a dark one almost none, and the light takes the paint's own colour.
+ */
+const multiBounce = (visibility: Node<'float'>, albedo: Node<'vec3'>) => {
+	const [a, b, c] = [albedo.mul(2.0404).sub(0.3324), albedo.mul(-4.7951).add(0.6417), albedo.mul(2.7552).add(0.6903)];
+	return max(vec3(visibility), visibility.mul(a).add(b).mul(visibility).add(c).mul(visibility));
+};
 const SPACE = color('#04060a');
 const EARTH_REFLECTION = color('#6f98dc');
 
@@ -122,8 +150,8 @@ export const accented = (geometry: BufferGeometry) => geometry.setAttribute('acc
  * One part of a model with three states: a cyan wireframe (not built), solid metal (built), or metal up to a front moving along the
  * `axis` with the wireframe beyond it. The geometries are merged once, the build is a shader mask driven by `progress`. The metal is
  * painted in the shader (clean paint, a few seams, light from the Sun and the Earth, no texture): everything that differs between
- * parts is a uniform, so the parts built along the same axis share one shader. The geometry needs an `occlusion` attribute (see `occlude`),
- * which darkens the light of the sky and, less, the Sun's, in the creases.
+ * parts is a uniform, so the parts built along the same axis share one shader. The occlusion of the whole ship comes from one volume
+ * (`useOcclusionVolume`), which darkens the light of the sky and, less, the Sun's, in the creases.
  * @example const hull = new Buildable([cylinder, nose], 'x', { accent: '#46526a', base: '#e6e9ed', gloss: 0.2 }); hull.set(0.5);
  */
 export class Buildable {
@@ -170,10 +198,14 @@ export class Buildable {
 		const reflectivity = shine.mul(oneMinus(dot(normal, toCamera).saturate()).pow(3).mul(0.5).add(0.15));
 		const sheen = mix(vec3(1), surface.mul(1.3), shine);
 		const earthLight = saturate(dot(normal, toEarth).mul(0.5).add(0.5)).pow(2);
+		/** Half the paint colour as the albedo of the bounce: at full value white paint gets back nearly all the light a crease loses (0.6 reads 0.87), and the occlusion stops showing on the pale parts. */
+		const shade = multiBounce(occlusion, saturate(surface).mul(0.5));
+		/** The light of the Sun is blocked less than the light of the sky, so the creases of the sunlit side keep most of their brightness. */
+		const directShade = mix(vec3(1), shade, 0.6);
 		const lit = surface.mul(sunlit.mul(directShade).add(EARTHSHINE.mul(earthLight).mul(0.22).add(AMBIENT).mul(shade)));
 
 		const metal = new MeshBasicNodeMaterial();
-		metal.colorNode = mix(lit.add(sheen.mul(sunGlint).mul(directShade)).add(sheen.mul(mirrored).mul(reflectivity).mul(shade)).add(rim), color(CYAN).mul(1.5), glow);
+		metal.colorNode = mix(lit.add(sheen.mul(sunGlint).mul(directShade)).add(sheen.mul(mirrored).mul(reflectivity).mul(occlusion)).add(rim), color(CYAN).mul(1.5), glow);
 		metal.maskNode = progressAlong.lessThanEqual(front);
 		const wire = new LineBasicNodeMaterial({ color: CYAN, depthWrite: false, opacity: 0.55, transparent: true });
 		wire.maskNode = progressAlong.greaterThan(front);

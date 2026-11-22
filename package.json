@@ -3,6 +3,7 @@
 	"version": "0.0.1",
 	"private": true,
 	"scripts": {
+		"bake:ship": "bun --preload ./tests/preload.ts src/lib/cosmos/bake/bakeShip.ts",
 		"dev": "vite dev",
 		"build": "vite build",
 		"preview": "vite preview",
