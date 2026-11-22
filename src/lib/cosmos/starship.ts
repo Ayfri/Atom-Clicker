@@ -7,7 +7,7 @@ import { UP } from './space.js';
 export type ShipParts = Readonly<Record<PartId, number>>;
 
 /** Over half an Earth radius, far out of scale on purpose so the ship can be seen next to the Earth. */
-export const SHIP_LENGTH = 0.9;
+export const SHIP_LENGTH = 0.75;
 const QUARTER_TURN = Math.PI / 2;
 /** Sides of a round part, each one a line of its wireframe: more of them fill the cage in. */
 const RADIAL = 24;

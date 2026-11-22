@@ -4,17 +4,20 @@ import {
 	atan,
 	attribute,
 	cameraPosition,
+	cameraProjectionMatrix,
 	color,
 	dot,
 	fwidth,
 	length,
 	max,
 	mix,
+	modelScale,
 	normalLocal,
 	normalWorld,
 	oneMinus,
 	PI,
 	positionLocal,
+	positionView,
 	positionWorld,
 	reflect,
 	saturate,
@@ -25,6 +28,7 @@ import {
 	uniform,
 	vec2,
 	vec3,
+	vec4,
 } from 'three/tsl';
 import {
 	type BufferGeometry,
@@ -45,6 +49,16 @@ import { centerOf, diffuse, fresnel, realism, sunFacing, sunlight, toon, toSun }
 import { C_SPAN, C_ZERO, type ShipVolume, volumeTexture } from './volumeFormat.js';
 
 const CYAN = '#8ff5ff';
+/**
+ * Opacity of the wireframe of a part not built yet, with the ship small on screen and with it filling the screen: seen from far the same lines
+ * crowd into a few pixels and add up to a glare, up close each one stands alone.
+ */
+const [WIRE_FAR, WIRE_NEAR] = [0.16, 0.55];
+/**
+ * Size of the model's unit length on screen, in half screen heights: about 0.5 for the whole ship in view, over 1 once it fills the screen.
+ * The projection of the view's up vector is the matrix's vertical scale, whatever the field of view.
+ */
+const apparent = modelScale.x.mul(cameraProjectionMatrix.mul(vec4(0, 1, 0, 0)).y).div(positionView.z.negate());
 /** Angle in degrees above which two faces make a drawn edge. Low enough to draw every facet of a round part: at 30 a cylinder is two loose rings, not a cage. Flat caps stay empty. */
 const EDGE_ANGLE = 1;
 /** Share of the part's length behind the build front that glows. */
@@ -262,7 +276,8 @@ export class Buildable {
 		const metal = new MeshBasicNodeMaterial();
 		metal.colorNode = mix(mix(lit.add(sheen.mul(sunGlint).mul(directShade)).add(sheen.mul(mirrored).mul(reflectivity).mul(occlusion)).add(rim), glass, pane), color(CYAN).mul(1.5), glow);
 		metal.maskNode = progressAlong.lessThanEqual(front);
-		const wire = new LineBasicNodeMaterial({ color: CYAN, depthWrite: false, opacity: 0.55, transparent: true });
+		const wire = new LineBasicNodeMaterial({ color: CYAN, depthWrite: false, transparent: true });
+		wire.opacityNode = mix(WIRE_FAR, WIRE_NEAR, smoothstep(0.3, 1.2, apparent));
 		wire.maskNode = progressAlong.greaterThan(front);
 
 		this.mesh = new Mesh(merged, metal);

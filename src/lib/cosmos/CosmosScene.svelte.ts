@@ -116,9 +116,9 @@ const INPUT_SETTLE = 1500;
 const ORBIT_FADE = 0.2;
 const IDLE_FRAME = 1000 / 30;
 /** Where the starship parks from the Earth's center: toward the Sun, along the Earth's orbit and above the ecliptic. */
-const SHIP_SPOT = { above: 1.7, side: -0.9, sunward: 1 };
+const SHIP_SPOT = { above: 2.05, side: -1.1, sunward: 1.2 };
 /** Opening camera of the ship view from the ship's center, same axes. The player's orbit starts from there. */
-const SHIP_VIEW = { above: 0.2, side: 0.3, sunward: 3.4 };
+const SHIP_VIEW = { above: 0.17, side: 0.25, sunward: 2.85 };
 /** Screen radius, in CSS px, around the ship's center that counts as a tap on the ship: a fingertip on a ship a few px wide. */
 const SHIP_PICK_RADIUS = 28;
 /** The ship view orbits no closer than this many radii of the ship's bounding sphere, so the camera never ends up inside a part. */
