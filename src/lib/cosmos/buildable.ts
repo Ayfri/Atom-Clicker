@@ -1,6 +1,7 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
 	abs,
+	atan,
 	attribute,
 	cameraPosition,
 	color,
@@ -22,6 +23,7 @@ import {
 	step,
 	texture3DLevel,
 	uniform,
+	vec2,
 	vec3,
 } from 'three/tsl';
 import {
@@ -126,6 +128,15 @@ const HAZARD = [color('#1c1c1c'), color('#d8a516')] as const;
 const stripes = step(0.5, p.y.add(p.z).mul(12).fract());
 /** A low-frequency ripple for the normal of a foil, fixed to the model so it only glints as the camera moves. */
 const crinkle = vec3(sin(p.x.mul(23).add(1.7)).mul(sin(p.y.mul(19).add(0.3))), sin(p.y.mul(21).add(2.2)).mul(sin(p.z.mul(25).add(1.1))), sin(p.z.mul(17).add(0.9)).mul(sin(p.x.mul(27).add(2.9))));
+/** Angle around the ship's axis. It jumps by a full turn on the half-plane y < 0, z = 0: what reads it keeps a whole number of periods per turn, or stays clear of that line. */
+const angle = atan(p.z, p.y);
+/** A fixed number from 0 to 1 per whole `cell`, the same every frame. */
+const random = (cell: Node<'float'> | Node<'vec2'>) => sin(dot(vec2(cell as Node<'vec2'>), vec2(12.9898, 78.233))).mul(43758.5453).fract();
+/** Ragged outline of the soot, a whole number of waves per turn. */
+const streaks = sin(angle.mul(23)).mul(sin(angle.mul(7).add(1.3))).mul(0.15);
+const TEMPER = color('#8a5a34');
+const GLASS = color('#161d2b');
+const LAMP = color('#ffd9a3');
 
 export interface Look {
 	/** Second color: the pieces marked with `accented`. */
@@ -133,12 +144,18 @@ export interface Look {
 	/** Range along the ship's x axis of a yellow and black hazard band. */
 	band?: readonly [from: number, to: number];
 	base: string;
+	/** Cells with thin bright lines between them on the base color, laid out along x and outward from the axis: where the first cell starts and the size of one. */
+	cells?: { origin: readonly [x: number, radius: number]; size: readonly [x: number, radius: number] };
 	/** Strength of the foil's ripple, 0 for flat panels. */
 	crinkle?: number;
 	/** 0 for matt paint to 1 for polished metal: strength and tightness of the sun's glint and of the reflection of the Earth. */
 	gloss?: number;
+	/** Radius of the soot burnt onto the faces that look backward, darkest at the axis. */
+	scorch?: number;
 	/** The few lines drawn on the paint: rings around the part at x positions (3 at most), circles at radii on its flat faces (2) and seams along it at angles of the yz plane (2). */
 	seams?: { angles?: readonly number[]; circles?: readonly number[]; rings?: readonly number[] };
+	/** A row of `count` windows (an even number) around the accent pieces between two x positions, most of them lit. */
+	windows?: { count: number; x: readonly [from: number, to: number] };
 }
 
 const padded = (values: readonly number[] = [], size: number) => Array.from({ length: size }, (_, i) => values[i] ?? FAR);
@@ -160,7 +177,7 @@ export class Buildable {
 	readonly mesh: Mesh<BufferGeometry, MeshBasicNodeMaterial>;
 	readonly progress = uniform(0).setName('shipProgress');
 
-	constructor(geometries: BufferGeometry[], axis: 'x' | 'y', { accent, band = [1, -1], base, crinkle: ripple = 0, gloss = 0.1, seams = {} }: Look) {
+	constructor(geometries: BufferGeometry[], axis: 'x' | 'y', { accent, band = [1, -1], base, cells, crinkle: ripple = 0, gloss = 0.1, scorch = 0, seams = {}, windows }: Look) {
 		for (const geometry of geometries) if (!geometry.hasAttribute('accent')) geometry.setAttribute('accent', new Float32BufferAttribute(new Float32Array(geometry.attributes.position.count), 1));
 		const merged = mergeGeometries(geometries);
 		merged.computeBoundingBox();
@@ -175,7 +192,9 @@ export class Buildable {
 
 		const [bandFrom, bandTo] = [uniform(band[0]), uniform(band[1])];
 		const inBand = step(bandFrom, p.x).mul(step(p.x, bandTo));
-		const paint = mix(uniform(new Color(base)), uniform(new Color(accent)), attribute('accent', 'float'));
+		const marked = attribute('accent', 'float');
+		const trim = uniform(new Color(accent));
+		const paint = mix(uniform(new Color(base)), trim, marked);
 		/** Darker toward the part's two ends, where it meets its neighbours. */
 		const joint = oneMinus(sin(saturate(progressAlong.sub(from).div(to.sub(from))).mul(PI)));
 		const [first, second] = (seams.angles ?? []).map(angle => uniform(new Vector2(Math.cos(angle), Math.sin(angle))));
@@ -186,7 +205,33 @@ export class Buildable {
 			max(max(rings.x, rings.y), rings.z).mul(ringWeight),
 			max(max(circles.x, circles.y).mul(capWeight), max(along(first ?? none), along(second ?? none))),
 		).mul(nearEnough);
-		const surface = mix(paint.mul(drift.mul(0.06).sub(joint.pow(3).mul(0.12)).add(1)).mul(oneMinus(lines.mul(SEAM))), mix(HAZARD[0], HAZARD[1], stripes), inBand);
+		const painted = paint.mul(drift.mul(0.06).sub(joint.pow(3).mul(0.12)).add(1)).mul(oneMinus(lines.mul(SEAM)));
+
+		const cellAt = vec2(p.x, radius).sub(uniform(new Vector2(...(cells?.origin ?? [0, 0])))).div(uniform(new Vector2(...(cells?.size ?? [1, 1]))));
+		const cellRate = fwidth(cellAt);
+		/** Cells under two pixels melt into one tone, their lines would flicker. */
+		const resolved = oneMinus(smoothstep(0.2, 0.5, max(cellRate.x, cellRate.y))).mul(uniform(cells ? 1 : 0)).mul(oneMinus(marked));
+		const toGrid = abs(cellAt.sub(0.5).fract().sub(0.5));
+		const grid = max(thin(toGrid.x, cellRate.x), thin(toGrid.y, cellRate.y)).mul(resolved);
+		/** No two cells of a panel have quite the same tone. */
+		const celled = mix(painted.mul(random(cellAt.floor()).sub(0.5).mul(0.35).mul(resolved).add(1)), trim.mul(0.7), grid.mul(0.6));
+
+		const reach = uniform(scorch);
+		const soot = oneMinus(smoothstep(reach.mul(0.2), max(reach, 1e-4), radius.add(streaks.mul(reach)))).mul(saturate(normalLocal.x.negate()));
+		/** Soot at the axis, and a ring of heat-tinted metal where it thins out. */
+		const scorched = mix(celled.mul(oneMinus(soot.mul(0.7))), TEMPER, soot.mul(oneMinus(soot)).mul(0.6));
+		const surface = mix(scorched, mix(HAZARD[0], HAZARD[1], stripes), inBand);
+
+		const around = angle.div(Math.PI * 2).mul(uniform(windows?.count ?? 0));
+		const [paneFrom, paneTo] = [uniform(windows?.x[0] ?? 0), uniform(windows?.x[1] ?? 0)];
+		const blur = max(footprint.x, 1e-5);
+		/** The rate is capped: on the line where `angle` jumps it is huge, and that line has to stay the gap between two windows it is. */
+		const pane = oneMinus(smoothstep(0.25, fwidth(around).clamp(1e-4, 0.2).add(0.25), abs(around.fract().sub(0.5))))
+			.mul(smoothstep(paneFrom.sub(blur), paneFrom, p.x))
+			.mul(oneMinus(smoothstep(paneTo, paneTo.add(blur), p.x)))
+			.mul(ringWeight)
+			.mul(marked);
+		const glass = mix(GLASS, LAMP.mul(1.2), step(0.25, random(around.floor())));
 
 		const shine = uniform(gloss);
 		const normal = normalWorld.add(crinkle.mul(uniform(ripple).mul(0.35))).normalize();
@@ -205,7 +250,7 @@ export class Buildable {
 		const lit = surface.mul(sunlit.mul(directShade).add(EARTHSHINE.mul(earthLight).mul(0.22).add(AMBIENT).mul(shade)));
 
 		const metal = new MeshBasicNodeMaterial();
-		metal.colorNode = mix(lit.add(sheen.mul(sunGlint).mul(directShade)).add(sheen.mul(mirrored).mul(reflectivity).mul(occlusion)).add(rim), color(CYAN).mul(1.5), glow);
+		metal.colorNode = mix(mix(lit.add(sheen.mul(sunGlint).mul(directShade)).add(sheen.mul(mirrored).mul(reflectivity).mul(occlusion)).add(rim), glass, pane), color(CYAN).mul(1.5), glow);
 		metal.maskNode = progressAlong.lessThanEqual(front);
 		const wire = new LineBasicNodeMaterial({ color: CYAN, depthWrite: false, opacity: 0.55, transparent: true });
 		wire.maskNode = progressAlong.greaterThan(front);

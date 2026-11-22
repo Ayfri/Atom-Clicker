@@ -155,7 +155,7 @@ export class Starship {
 				accented(rod(0.083, 0.335, 0.365)),
 			],
 			'x',
-			{ accent: '#3d4860', base: '#e8ebef', gloss: 0.25, seams: { angles: [0.7, 3.8], rings: [0.318, 0.385] } },
+			{ accent: '#3d4860', base: '#e8ebef', gloss: 0.25, seams: { angles: [0.7, 3.8], rings: [0.318, 0.385] }, windows: { count: 22, x: [0.344, 0.356] } },
 		),
 		charts: new Buildable(
 			[
@@ -191,7 +191,7 @@ export class Starship {
 				),
 			],
 			'y',
-			{ accent: '#6a6f7a', base: '#4a4e57', gloss: 0.55, seams: { angles: [0.5, 2.6], circles: [0.1, 0.19] } },
+			{ accent: '#6a6f7a', base: '#4a4e57', gloss: 0.55, scorch: 0.2, seams: { angles: [0.5, 2.6], circles: [0.1, 0.19] } },
 		),
 		pulse: new Buildable(
 			[
@@ -211,7 +211,7 @@ export class Starship {
 		radiators: new Buildable(
 			DIAGONALS.flatMap(angle => [panel(0.14, 0.108, 0.004, 0.19, 0.106, angle), accented(panel(0.12, 0.008, 0.012, 0.19, 0.075, angle))]),
 			'x',
-			{ accent: '#8d949f', base: '#23262c', gloss: 0.06 },
+			{ accent: '#a9b1bd', base: '#14234a', cells: { origin: [0.12, 0.052], size: [0.02, 0.018] }, gloss: 0.6 },
 		),
 		rods: new Buildable(controlRods(), 'x', { accent: '#c8ccd2', base: '#2d3036', gloss: 0.5 }),
 		rtg: new Buildable([new CylinderGeometry(0.012, 0.012, 0.64, 8).translate(0.06, 0, 0), ...generator(1), ...generator(-1)], 'y', { accent: '#b8bdc6', base: '#2a2c32', gloss: 0.5 }),
