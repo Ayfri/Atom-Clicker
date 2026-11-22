@@ -1433,18 +1433,15 @@
 								in:scale={{ start: 0.85 }}
 							>
 								<span class="flex items-center gap-1.5">
-									<span style:color={info.color}>
-										{#if count === size}
-											<Star
-												class="fill-amber-300 text-amber-300"
-												size={14}
-											/>
-										{:else}
-											{@render statIcon(info.stat, 14)}
-										{/if}
-									</span>
+									<span style:color={info.color}>{@render statIcon(info.stat, 14)}</span>
 									<span class="font-bold tabular-nums">+{count * info.step}%</span>
 									<span class="text-white/45">{family === 'lanthanide' ? 'Light gain' : STAT_LABELS[info.stat]}</span>
+									{#if count === size}
+										<Star
+											class="fill-amber-300 text-amber-300"
+											size={12}
+										/>
+									{/if}
 								</span>
 								<span class="h-0.5 overflow-hidden rounded-full bg-white/8">
 									<span
