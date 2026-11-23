@@ -132,13 +132,22 @@
 				 * run, deferred it would show up as "Loading the cosmos…" once the run ends. The label names the build for an incident it causes.
 				 */
 				perfTracker.action('galaxy:system');
-				const instance = await SystemScene.create(target, { ...visiting, onZoomOut: zoomToMap, orbits: view.orbits ?? true, quality: view.quality, realistic: view.realistic, webgl: tools?.webglSwitch() });
+				const instance = await SystemScene.create(target, {
+					...visiting,
+					hud,
+					onSun: () => galaxyManager.findSun(visiting.star),
+					onZoomOut: zoomToMap,
+					orbits: view.orbits ?? true,
+					quality: view.quality,
+					realistic: view.realistic,
+					webgl: tools?.webglSwitch(),
+				});
 				if (disposed) return instance.dispose();
 				created = instance;
 				system = instance;
 				cosmosFx.canvas = target;
 				cosmosFx.scene = instance;
-				tools?.installStateTools();
+				uninstall = tools?.installStateTools(instance);
 				return;
 			}
 			/** Three.js is a ~280 KB gzip chunk, only fetched once the Cosmos opens. */
@@ -224,8 +233,10 @@
 	const view = $derived(scene ?? system);
 	const chartLabel = $derived(view?.chartLabel ? { star: STARS_BY_ID[view.chartLabel.id], x: view.chartLabel.x, y: view.chartLabel.y } : null);
 
-	/** Only the Solar System's scene has the reticle, discoveries and panels that read `mode`. */
+	/** Only the Solar System's scene has discoveries and panels that read `mode`. */
 	const mode = $derived(scene?.mode);
+	/** The reticle is up for an observation of the Solar System's sky, or while the colony's sky hunts for the Sun. */
+	const observing = $derived(mode === 'observe' || system?.mode === 'sky');
 	const next = $derived(cosmosManager.nextDiscovery);
 	const instrument = $derived(cosmosManager.nextInstrument);
 	const atoms = $derived(currenciesManager.getAmount(CurrenciesTypes.ATOMS));
@@ -694,7 +705,7 @@
 			{/if}
 		</header>
 
-		<div class={['pointer-events-none absolute inset-0', mode !== 'observe' && 'hidden']}>
+		<div class={['pointer-events-none absolute inset-0', !observing && 'hidden']}>
 			<div
 				class="absolute left-1/2 top-1/2 size-28 -translate-1/2 rounded-full border border-cosmos-reticle/40"
 				data-hint="cosmos-reticle"
@@ -740,9 +751,11 @@
 				<ChevronRight size={32} />
 			</div>
 			<div class="absolute inset-x-0 bottom-(--cosmos-dock-height) flex flex-col items-center gap-3 px-16 pt-6 pb-3 md:px-6 lg:pb-6">
-				<p class={['max-w-sm text-center text-xs [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]', scene?.faint ? 'text-cosmos-reticle' : 'text-white/70']}>
-					{#if scene?.faint}
+				<p class={['max-w-sm text-center text-xs [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]', view?.faint ? 'text-cosmos-reticle' : 'text-white/70']}>
+					{#if view?.faint}
 						Too faint at this zoom, pinch or scroll to zoom in on it.
+					{:else if system}
+						Find the Sun and keep it inside the reticle until the ring fills. Pinch or scroll to zoom.
 					{:else}
 						Keep the signal inside the reticle until the ring fills. Pinch or scroll to zoom.
 					{/if}
@@ -752,7 +765,7 @@
 					icon: X,
 					label: 'Stop observing',
 					labelled: 'always',
-					onclick: () => scene?.stopObserving(),
+					onclick: () => view?.stopObserving(),
 				})}
 			</div>
 		</div>

@@ -82,10 +82,13 @@ const isColony = (colony: unknown): colony is GalaxyColony =>
 	Object.hasOwn(STARS_BY_ID, colony.star);
 const isShieldList = (ids: unknown) => Array.isArray(ids) && isUnique(ids) && ids.every(id => (SHIELD_IDS as readonly unknown[]).includes(id));
 
-/** The saved shipyard when it has the shape an honest `getState` writes, null otherwise. Nothing past this reads an unchecked field. */
+/**
+ * The saved shipyard when it has the shape an honest `getState` writes, null otherwise. Nothing past this reads an unchecked field.
+ * `sunFound` may be missing: a page opened before the colony sky shipped still submits states without it, which count as none.
+ */
 export function readGalaxy(value: unknown): AuditedGalaxy | null {
 	if (!isObject(value)) return null;
-	const { charts, colonies, parts, studies, surveyed } = value;
+	const { charts, colonies, parts, studies, sunFound, surveyed } = value;
 	const ok =
 		Array.isArray(charts) &&
 		isUnique(charts) &&
@@ -95,6 +98,7 @@ export function readGalaxy(value: unknown): AuditedGalaxy | null {
 		Array.isArray(colonies) &&
 		colonies.every(isColony) &&
 		isUnique(colonies.map(({ star }) => star)) &&
+		(sunFound === undefined || (Array.isArray(sunFound) && isUnique(sunFound) && sunFound.every(star => colonies.some(colony => colony.star === star)))) &&
 		isObject(surveyed) &&
 		Object.values(surveyed).every(list => Array.isArray(list) && list.every(index => Number.isInteger(index))) &&
 		isObject(studies) &&

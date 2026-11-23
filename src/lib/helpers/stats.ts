@@ -62,6 +62,7 @@ export const statsConfig = {
 			parts: {},
 			shields: [],
 			studies: {},
+			sunFound: [],
 			surveyed: {},
 			tested: [],
 			trip: null,

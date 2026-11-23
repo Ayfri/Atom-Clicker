@@ -435,6 +435,16 @@ export const HINTS: Hint[] = [
 		title: 'Survey',
 	},
 	{
+		done: () => galaxyManager.sunFound.length > 0,
+		id: 'system:sky',
+		placement: 'bottom',
+		realm: 'system',
+		show: () => colonyHere() !== undefined && galaxyManager.surveyedBodies.length > galaxyManager.colonies.length,
+		targets: ['[data-hint="system-sky"]'],
+		text: 'The sky is different here. Find the Sun.',
+		title: 'A new sky',
+	},
+	{
 		done: () => galaxyManager.shields.length > 0,
 		id: 'map:harsh',
 		placement: 'bottom',

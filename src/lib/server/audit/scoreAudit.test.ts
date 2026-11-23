@@ -768,6 +768,7 @@ describe('galaxy', () => {
 			};
 
 			fly('tau_ceti');
+			expect(galaxyManager.findSun('tau_ceti')).toBe(true);
 			COLONY_PIECES.forEach((_, piece) => {
 				pay(piece);
 				if (piece > 0 || rewind === 0) return;
@@ -873,6 +874,11 @@ describe('galaxy', () => {
 			expect(galaxyManager.getState()).toEqual(fixture.state.galaxy);
 		});
 
+		test('a state from a page opened before the colony sky has no sunFound and counts as none', () => {
+			expect(fixture.state.galaxy.sunFound).toEqual(['tau_ceti']);
+			expect(issuesOf(state => Reflect.deleteProperty(state.galaxy, 'sunFound'))).toEqual([]);
+		});
+
 		test('a clock set back an hour after the station was bought refuses no honest save', () => {
 			const rewound = playGalaxy(HOUR);
 			const [tau] = rewound.state.galaxy.colonies;
@@ -917,6 +923,9 @@ describe('galaxy', () => {
 			['an unknown shield id', 'galaxy', state => (state.galaxy.shields = [...state.galaxy.shields, 'ghost' as never])],
 			['a colony at "constructor"', 'galaxy', state => (state.galaxy.colonies[0].star = 'constructor')],
 			['two colonies at one star', 'galaxy', state => (state.galaxy.colonies[1].star = state.galaxy.colonies[0].star)],
+			['a Sun found from a star without a colony', 'galaxy', state => state.galaxy.sunFound.push('sirius')],
+			['a Sun found twice from one star', 'galaxy', state => state.galaxy.sunFound.push('tau_ceti')],
+			['a found Sun that is a string', 'galaxy', state => (state.galaxy.sunFound = 'tau_ceti' as never)],
 			['a galaxy that is left out', 'malformed:galaxy', state => Reflect.deleteProperty(state, 'galaxy')],
 			['a galaxy that is a string', 'malformed:galaxy', state => Object.assign(state, { galaxy: 'x' })],
 
@@ -1075,7 +1084,7 @@ describe('galaxy', () => {
 			});
 
 		test('the claims the shipyard earned pass, and the audit remembers all of them', () => {
-			const honest = ['galaxy_systems_1', 'galaxy_bodies_5', 'galaxy_bodies_10', 'galaxy_shield_flare_1'];
+			const honest = ['galaxy_systems_1', 'galaxy_bodies_5', 'galaxy_bodies_10', 'galaxy_shield_flare_1', 'galaxy_sun_found'];
 			expect(surveyedCount()).toBeGreaterThanOrEqual(10);
 			const { earnedAchievements, issues } = claiming(honest);
 			expect(issues).toEqual([]);
@@ -1093,6 +1102,12 @@ describe('galaxy', () => {
 			const { earnedAchievements, issues } = claiming(['galaxy_systems_2'], state => (state.galaxy.colonies[1].settled = true));
 			expect(issues).toContain('systems');
 			expect(earnedAchievements).not.toContain('galaxy_systems_2');
+		});
+
+		test('a Sun claim backed by a forged sunFound is refused and never remembered', () => {
+			const { earnedAchievements, issues } = claiming(['galaxy_sun_found'], state => (state.galaxy.sunFound = ['sirius']));
+			expect(issues).toContain('galaxy');
+			expect(earnedAchievements).not.toContain('galaxy_sun_found');
 		});
 	});
 });

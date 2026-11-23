@@ -9,6 +9,7 @@ import { getItem, setItem } from '#helpers/safeLocalStorage.js';
 import type { CosmosScene } from './CosmosScene.svelte.js';
 import type { ShipParts } from './starship.js';
 import type { WorldOptions } from './system/gallery.js';
+import type { SystemScene } from './system/SystemScene.svelte.js';
 
 const STARTUP_BENCH_KEY = 'cosmos-startup-bench';
 /** `cosmosShip()` builds the parts in the order of `PART_IDS`, each over this long. */
@@ -31,16 +32,18 @@ export function liveSurfaces(focus: string | undefined): string[] {
 	return focus && focus !== 'earth' ? [focus] : [];
 }
 
-/** The open Cosmos scene, its star chart observation, its zoom out to the star map and the open star map's hyperspace run, so the DevTools panel can reach them. */
+/** The open Cosmos scene or star system, its star chart observation, its zoom out to the star map and the open star map's hyperspace run, so the DevTools panel can reach them. */
 export const cosmosDev = $state<{
 	chart: (() => void) | null;
 	hyperspace: ((kind: 'arrive' | 'depart') => void) | null;
 	scene: CosmosScene | null;
+	system: SystemScene | null;
 	zoomOut: (() => void) | null;
 }>({
 	chart: null,
 	hyperspace: null,
 	scene: null,
+	system: null,
 	zoomOut: null,
 });
 
@@ -132,9 +135,10 @@ export function cosmosWebGL(on = true) {
 
 /**
  * The tools that read and write game state only, so they work over any scene: the Solar System's or a star system's. They stay installed
- * until the page closes.
+ * until the page closes, `cosmosSky` drives the star system in `cosmosDev.system`. Returns the call that lets go of that system when it is disposed.
  */
-export function installStateTools() {
+export function installStateTools(system?: SystemScene) {
+	if (system) cosmosDev.system = system;
 	Object.assign(window, {
 		cosmosHome: backToSol,
 		cosmosLand: landNow,
@@ -142,9 +146,13 @@ export function installStateTools() {
 		cosmosPiece: finishPiece,
 		cosmosReady: readyShip,
 		cosmosShipyard: unlockShipyard,
+		cosmosSky: () => cosmosDev.system?.observeSun() ?? false,
 		cosmosTrip: finishTrip,
 		cosmosWebGL,
 	});
+	return () => {
+		if (cosmosDev.system === system) cosmosDev.system = null;
+	};
 }
 
 /** Writes every surface map to `static/cosmos/` through the dev server, then reloads onto them. */
@@ -180,12 +188,13 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
  * - `cosmosHome()` parks the ship by the Earth, see `backToSol`
  * - `cosmosTrip()` ends the trip between two bodies now, see `finishTrip`
  * - `cosmosPiece()` ends the colony piece under way now, see `finishPiece`
+ * - `cosmosSky()` flies to the colony world of the star system on screen and looks for the Sun, false anywhere else, see `SystemScene.observeSun`
  * - `cosmosWorlds(options?)` bakes the generated worlds in a full-screen viewer of its own, one per archetype or those of `options.star`, and
  *   returns the timings and a `close()` that frees them (also Escape), see `showWorlds`. The Cosmos stops drawing meanwhile.
  * - `cosmosWebGL(on?)` draws the star systems with WebGL 2 from the next reload, which a screenshot captures, see `cosmosWebGL`
  * `chart` is the Cosmos view's own start of a chart observation, `zoomOut` replays the star map opened by zooming out of the system.
  * The ones that only touch game state (`cosmosHome`, `cosmosLand`, `cosmosLaunch`, `cosmosPiece`, `cosmosReady`, `cosmosShipyard`, `cosmosTrip`, `cosmosWebGL`) also exist
- * over a star system, see `installStateTools`. Returns the uninstall to call when the scene is disposed.
+ * over a star system, see `installStateTools`, which also gives `cosmosSky` the scene it drives. Returns the uninstall to call when the scene is disposed.
  * @example cosmosStartupBench(21, { baked: [], live: ['sky', 'sun'] })
  * @example await cosmosWorlds({ star: 'epsilon_indi', quality: 'low' })
  */

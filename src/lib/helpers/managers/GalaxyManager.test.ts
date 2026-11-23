@@ -70,6 +70,7 @@ const EMPTY: GalaxyState = {
 	parts: {},
 	shields: [],
 	studies: {},
+	sunFound: [],
 	surveyed: {},
 	tested: [],
 	trip: null,
@@ -942,6 +943,7 @@ describe('survey', () => {
 	test('colonies, surveys, shields and Colonists survive every prestige layer and an Ionize, a full reset empties them', () => {
 		galaxyManager.shields = galaxyManager.tested = ['flare_1'];
 		fullTauCetiRun();
+		expect(galaxyManager.findSun('tau_ceti')).toBe(true);
 		const state = structuredClone(galaxyManager.getState());
 		const amounts = [colonists(), earned()];
 		gameManager.resetLayer(4);
@@ -1427,8 +1429,78 @@ describe('shields', () => {
 	});
 });
 
+describe('findSun', () => {
+	test('is refused at Sol, during a flight and at a star without a colony, and pays nothing', () => {
+		readyShip();
+		expect(galaxyManager.findSun('tau_ceti')).toBe(false);
+		galaxyManager.launch('tau_ceti', T);
+		galaxyManager.tick(T + FIRST_FLIGHT_MS);
+		expect(galaxyManager.findSun('tau_ceti')).toBe(false);
+		galaxyManager.foundColony(T + FIRST_FLIGHT_MS);
+		galaxyManager.launch('sol', T + FIRST_FLIGHT_MS);
+		expect(galaxyManager.findSun('tau_ceti')).toBe(false);
+		expect(galaxyManager.sunFound).toEqual([]);
+	});
+
+	test('is refused for a star the ship is not parked at', () => {
+		landAndFound('tau_ceti', T);
+		landAndFound('epsilon_indi', T + DAY);
+		expect(galaxyManager.findSun('tau_ceti')).toBe(false);
+		expect(galaxyManager.sunFound).toEqual([]);
+	});
+
+	test('is accepted once at the colony star the ship is parked at, without paying anything', () => {
+		starlight();
+		landAndFound('tau_ceti', T);
+		const before = [colonists(), currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)];
+		expect(galaxyManager.findSun('tau_ceti')).toBe(true);
+		expect(galaxyManager.findSun('tau_ceti')).toBe(false);
+		expect(galaxyManager.sunFound).toEqual(['tau_ceti']);
+		expect([colonists(), currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)]).toEqual(before);
+	});
+
+	describe('loadState', () => {
+		const withColonies: GalaxyState = {
+			...EMPTY,
+			charts: [...STAR_CHART_TARGETS],
+			colonies: [{ at: T, pieces: [], settled: false, star: 'tau_ceti' }],
+			surveyed: { tau_ceti: [2] },
+		};
+		const loaded = (sunFound: unknown) => {
+			galaxyManager.loadState({ ...withColonies, sunFound: sunFound as string[] });
+			return galaxyManager.sunFound;
+		};
+
+		test('keeps the colony stars once each and drops duplicates, non-strings, stars without a colony and inherited keys', () => {
+			expect(loaded(['tau_ceti', 'tau_ceti', 7, null, 'sirius', 'constructor'])).toEqual(['tau_ceti']);
+			expect(loaded('tau_ceti')).toEqual([]);
+		});
+
+		test('a missing field gives none and a valid list round trips', () => {
+			galaxyManager.loadState({ ...withColonies, sunFound: undefined } as unknown as GalaxyState);
+			expect(galaxyManager.sunFound).toEqual([]);
+			expect(loaded(['tau_ceti'])).toEqual(['tau_ceti']);
+			expect(galaxyManager.getState().sunFound).toEqual(['tau_ceti']);
+		});
+	});
+});
+
 describe('hints', () => {
 	const hint = (id: string) => HINTS.find(entry => entry.id === id)!;
+
+	test('system:sky waits for a survey beyond the colony world and is done once the Sun is found', () => {
+		const sky = hint('system:sky');
+		const ready = stationed();
+		expect(sky.show!()).toBe(false);
+		galaxyManager.sendShip(3, ready);
+		galaxyManager.tick(galaxyManager.trip!.arrivesAt);
+		expect(sky.show!()).toBe(false);
+		expect(galaxyManager.survey(3)).toBe(true);
+		expect(sky.show!()).toBe(true);
+		expect(sky.done!()).toBe(false);
+		galaxyManager.findSun('tau_ceti');
+		expect(sky.done!()).toBe(true);
+	});
 
 	test('system:colony shows once the ship has landed at a star without a colony and is done when one is founded', () => {
 		const colony = hint('system:colony');
@@ -1530,6 +1602,15 @@ describe('galaxy achievements', () => {
 		expect(holds('galaxy_shield_flare_1')).toBe(false);
 		galaxyManager.buyShield('flare_1');
 		expect(holds('galaxy_shield_flare_1')).toBe(true);
+	});
+
+	test('galaxy_sun_found needs the Sun found from a colony, a load without a colony there drops it', () => {
+		landAndFound('tau_ceti', T);
+		expect(holds('galaxy_sun_found')).toBe(false);
+		galaxyManager.findSun('tau_ceti');
+		expect(holds('galaxy_sun_found')).toBe(true);
+		galaxyManager.loadState({ ...EMPTY, sunFound: ['sirius'] });
+		expect(holds('galaxy_sun_found')).toBe(false);
 	});
 
 	test('a settled system survives every prestige layer', () => {

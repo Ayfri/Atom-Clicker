@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { CurrenciesTypes } from '#data/currencies.js';
-	import { starColor, STARS_BY_ID } from '#data/stars.js';
+	import { SOL, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
 	import { COLONY_PIECES, flightLabel, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
 	import { generateSystem } from '#data/systems.js';
 	import { WORKSHOP } from '#helpers/cosmosFx.js';
@@ -14,7 +14,7 @@
 	import FillLine from '#components/cosmos/FillLine.svelte';
 	import BodyCard from '#components/cosmos/galaxy/BodyCard.svelte';
 	import Currency from '#components/ui/Currency.svelte';
-	import { Crosshair, Flag, Hammer, Orbit, Rocket, X } from '@lucide/svelte';
+	import { Crosshair, Flag, Hammer, Orbit, Rocket, Telescope, X } from '@lucide/svelte';
 
 	interface Props {
 		scene: SystemScene;
@@ -51,6 +51,8 @@
 	const selected = $derived(scene.selected === null ? undefined : system.bodies[scene.selected]);
 	/** The ship is already at the body of `here`: its survey row stands in for the signal, there is nowhere to send the ship. */
 	const labelled = $derived(signals.filter(index => index !== here));
+	/** The camera flies to the colony world's sky or stands in it: the bottom stack and the signal labels give way to the reticle and the Sun's card. */
+	const looking = $derived(scene.observing);
 
 	let holding = $state(false);
 	let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -142,10 +144,25 @@
 		/>
 		{formatNumber(currenciesManager.getAmount(CurrenciesTypes.COLONISTS))} Colonists
 	</p>
+	{#if colony && scene.mode === 'overview' && !scene.flying}
+		<button
+			class="pointer-events-auto mt-1 flex min-h-11 items-center gap-2 self-start rounded-lg bg-cosmos-hud/80 px-3 text-xs font-semibold text-cosmos-reticle ring-1 ring-cosmos-reticle/40"
+			aria-label="Look for the Sun from {world.name}"
+			data-hint="system-sky"
+			onclick={() => scene.observeSun()}
+			type="button"
+		>
+			<Telescope
+				aria-hidden="true"
+				size={16}
+			/>
+			Sky
+		</button>
+	{/if}
 </div>
 
 <!-- Signal labels sit on this layer only through the transform the scene writes, so they never cause a layout. -->
-<div class="pointer-events-none absolute inset-0 z-5 overflow-hidden">
+<div class={['pointer-events-none absolute inset-0 z-5 overflow-hidden', looking && 'hidden']}>
 	{#each labelled as index, position (index)}
 		<button
 			class="pointer-events-none invisible absolute top-0 left-0 flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-cosmos-hud/80 px-3 text-xs font-semibold whitespace-nowrap text-cosmos-reticle tabular-nums ring-1 ring-cosmos-reticle/40 will-change-transform"
@@ -159,10 +176,35 @@
 	{/each}
 </div>
 
+{#if scene.mode === 'sun'}
+	<div class="pointer-events-none absolute inset-x-3 bottom-(--cosmos-dock-height) z-10 flex justify-center pt-6 pb-3 *:pointer-events-auto md:inset-x-6 lg:pb-6">
+		<article class={CARD}>
+			<div>
+				<p class="text-[10px] font-semibold tracking-widest text-cosmos-signal uppercase">Sun found</p>
+				<h2
+					class="text-2xl font-bold"
+					style:color={starColor(SOL)}
+				>
+					Sol
+				</h2>
+				<p class="text-xs text-white/50 tabular-nums">{SOL.spectral} · Home · {starDistance('sol', scene.star).toFixed(1)} light-years</p>
+			</div>
+			<p class="text-sm text-white/75">Its light took {Math.round(starDistance('sol', scene.star))} years to reach {world.name}.</p>
+			<ActionButton
+				class="w-full"
+				icon={Flag}
+				label="Back to the colony"
+				onclick={() => scene.stopObserving()}
+			/>
+		</article>
+	</div>
+{/if}
+
 <div
 	class={[
 		'pointer-events-none absolute inset-x-3 bottom-(--cosmos-dock-height) z-10 flex max-h-[45%] min-h-0 flex-col items-center gap-2 pt-6 pb-3 *:pointer-events-auto md:inset-x-6 lg:pb-6',
 		realmManager.cosmosPanel === 'ship' && 'max-md:hidden',
+			looking && 'hidden',
 	]}
 >
 	{#if !colony}

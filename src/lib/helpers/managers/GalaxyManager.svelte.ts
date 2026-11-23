@@ -76,6 +76,8 @@ class GalaxyManager {
 	 * timestamp, so the first tick after any gap finishes it whatever the tick rate.
 	 */
 	studying = $state.raw<{ at: number; id: string } | null>(null);
+	/** Colony stars whose sky found the Sun, once each. */
+	sunFound = $state.raw<string[]>([]);
 	/** Body indices surveyed at each colony star, in survey order, the colony world included. */
 	surveyed = $state.raw<Record<string, number[]>>({});
 	/** Shields whose reactor test passed, a shield can only be bought once it is here. */
@@ -275,6 +277,13 @@ class GalaxyManager {
 		return true;
 	}
 
+	/** Records that the sky of the colony star the ship is parked at found the Sun, once per star. Returns whether it was new. */
+	findSun(star: string): boolean {
+		if (this.visiting !== star || !this.colonyAt(star) || this.sunFound.includes(star)) return false;
+		this.sunFound = [...this.sunFound, star];
+		return true;
+	}
+
 	/** Surveys the body the ship stands on, which pays its Colonists once and opens its moons. Returns whether it was surveyed. */
 	survey(bodyIndex: number): boolean {
 		const body = this.currentSystem?.bodies[bodyIndex];
@@ -341,6 +350,7 @@ class GalaxyManager {
 			parts: this.parts,
 			shields: this.shields,
 			studies,
+			sunFound: this.sunFound,
 			surveyed: this.surveyed,
 			tested: this.tested,
 			trip: this.trip,
@@ -361,6 +371,7 @@ class GalaxyManager {
 	 * - Studies: kept for surveyed bodies only, with a whole level above 0. A study under way is dropped, `getState` saved it as done.
 	 * - Body: kept only at a colony without a flight, when it is a planet or a moon of a surveyed planet. The colony world is null.
 	 * - Trip: kept only where a body is kept, leaving from the ship's body for another body that is surveyed or open.
+	 * - Sun found: colony stars once each, a missing list is none.
 	 * A kept flight or trip keeps its times as saved: a shortened one is not repaired here. A piece starting in the future is re-anchored by `tick`.
 	 * A load never sets `landed`, never pays and restarts the reactor hold.
 	 */
@@ -382,6 +393,8 @@ class GalaxyManager {
 			colonies.push({ at: colony.at, pieces, settled: colony.settled === true && pieces.length === COLONY_PIECES.length, star: colony.star });
 		}
 		this.colonies = colonies;
+		const found: unknown[] = Array.isArray(state.sunFound) ? state.sunFound : [];
+		this.sunFound = [...new Set(found)].filter((star): star is string => colonies.some(colony => colony.star === star));
 		this.location = state.location === 'sol' || this.reachable.includes(state.location) ? state.location : 'sol';
 		const flight = state.flight;
 		this.flight =

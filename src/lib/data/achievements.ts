@@ -461,6 +461,21 @@ function createShieldAchievements(): Achievement[] {
 	}));
 }
 
+/** Audited: `sunFound` only grows, and the audit refuses a star without a colony. */
+function createColonySkyAchievements(): Achievement[] {
+	return [
+		{
+			audited: true,
+			id: 'galaxy_sun_found',
+			name: 'Pale Yellow Dot',
+			description: 'Find the Sun in the sky of a colony',
+			iconStack: tierIconStack('star', 0),
+			condition: () => galaxyManager.sunFound.length > 0,
+			hiddenCondition: galaxyLocked,
+		},
+	];
+}
+
 function createCurrencyAchievements(types: CurrencyName[], audited = false): AchievementGroup[] {
 	return types
 		.map(type => CURRENCIES[type])
@@ -632,6 +647,7 @@ export const ACHIEVEMENT_GROUPS: AchievementGroup[] = [
 	{ achievements: createSystemAchievements(), name: 'Systems', tiered: true },
 	{ achievements: createSurveyedWorldAchievements(), name: 'Surveyed Worlds', tiered: true },
 	{ achievements: createShieldAchievements(), name: 'Shields', tiered: false },
+	{ achievements: createColonySkyAchievements(), name: 'Colony Sky', tiered: false },
 ];
 
 export const ACHIEVEMENTS = Object.fromEntries(ACHIEVEMENT_GROUPS.flatMap(group => group.achievements).map(achievement => [achievement.id, achievement]));

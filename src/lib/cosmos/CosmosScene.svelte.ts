@@ -31,6 +31,7 @@ import { Body, BODY_LOOKS, simClock } from './bodies.js';
 import { type ChartSpot, ChartStar, chartStarField, nearestChartStar } from './chartStar.js';
 import type { BenchOptions, BenchScenario, CosmosTuning } from './CosmosBench.js';
 import { Earth } from './earth.js';
+import { Eyepiece, type EyepieceHud, MIN_ELONGATION, SKY_DRIFT } from './eyepiece.js';
 import { GuestStarFlare } from './guestStar.js';
 import { bakeSurfaces, liveSurface, loadSurface, loadSurfaces, SHARP } from './maps.js';
 import { DAY_MS, J2000, OrbitLine, orbitFade } from './orbits.js';
@@ -46,19 +47,12 @@ type CosmosMode = 'discovery' | 'intro' | 'observe' | 'overview';
 export type CosmosQuality = 'high' | 'low';
 type Target = Body | ChartStar | Nebula;
 
-interface CosmosHud {
-	/** Chevron at the screen edge pointing at the signal while it is outside the reticle. */
-	arrow: HTMLElement;
-	/** Ring on the signal, filled through its `--progress` variable and written directly because it changes every frame. */
-	progress: HTMLElement;
-}
-
 interface CosmosOptions {
 	/** Ids of the objects already in the sky, the others stay hidden until discovered. */
 	discovered: readonly string[];
 	/** Object to start on, skipping the intro, so a reload lands back where the player was. */
 	focus?: string;
-	hud: CosmosHud;
+	hud: EyepieceHud;
 	limit: number;
 	/** Surfaces drawn from their shaders instead of their baked maps, to see edits without baking. */
 	live?: readonly string[];
@@ -103,19 +97,12 @@ const DEFAULT_TUNING: CosmosTuning = { bloom: 0.5, bloomEvery: 2, idleCap: true,
 const BLOOM_STRENGTH = 0.65;
 /** At the eyepiece the bloom stays a soft halo, the Sun would dazzle the player hunting a faint signal. */
 const OBSERVE_BLOOM_STRENGTH = 0.25;
-/** Objects past the naked eye era only resolve below this field of view. */
-const REFRACTOR_FOV = 25;
-/** Smallest angle between a target and the Sun, closer ones are waited out so the player never observes into the glare. */
-const MIN_ELONGATION = MathUtils.degToRad(35);
 /** Observation zoom range, a wider view stretches the sky like a fisheye. */
 const FOV_RANGE = [12, 55] as const;
 /** Looking at a nebula zooms further, the Crab is a third of a degree wide. */
 const GAZE_FOV_RANGE = [2, 55] as const;
 /** Screen radius under which an object still counts as clicked, so far planets stay easy to pick. */
 const PICK_RADIUS = 18;
-/** Without a clock drive the sky slides out of the eyepiece as the Earth turns, real telescopes had the same problem. */
-const SKY_DRIFT = 0.016;
-const RETICLE_RADIUS = 56;
 const SIGNAL_SIZE = 44;
 /** Rate of the exponential ease toward a wheel zoom goal, ~90% of the way in 0.25 s. */
 const ZOOM_EASE = 9;
@@ -209,7 +196,7 @@ export class CosmosScene {
 	readonly #flightLook = new Vector3();
 	/** The view directions `#adaptToGlare` compares, it never calls anything that reads them. */
 	readonly #glare = { away: new Vector3(), body: new Vector3(), forward: new Vector3(), sun: new Vector3() };
-	readonly #hud: CosmosHud;
+	readonly #eyepiece: Eyepiece;
 	readonly #markers: PlanetMarkers;
 	/** What `#observerPosition` returns, so a caller uses it before asking again. */
 	readonly #observer = new Vector3();
@@ -278,7 +265,6 @@ export class CosmosScene {
 	#covered = false;
 	/** Where a pointer went down outside observation, a release close to it is a click. */
 	#press: { x: number; y: number } | null = null;
-	#progress = 0;
 	#qualityProbe = { frames: 0, time: 0 };
 	/** The farthest the orbit controls zoom out, which the ship view narrows to its framing. */
 	#reach = 0;
@@ -313,7 +299,7 @@ export class CosmosScene {
 		maps: Map<string, Texture>,
 	) {
 		this.#canvas = canvas;
-		this.#hud = hud;
+		this.#eyepiece = new Eyepiece(hud);
 		this.#onChart = onChart;
 		this.#onClick = onClick;
 		this.#onDiscover = onDiscover;
@@ -584,7 +570,7 @@ export class CosmosScene {
 		};
 		this.#flyTo(() => this.#observerPosition(), look, 50, 2.4, () => {
 			({ pitch: this.#pitch, yaw: this.#yaw } = aim());
-			this.#progress = 0;
+			this.#eyepiece.progress = 0;
 			this.#fovGoal = 50;
 			this.#signal.visible = true;
 			this.mode = 'observe';
@@ -984,8 +970,7 @@ export class CosmosScene {
 
 	#hideSignal() {
 		this.#signal.visible = false;
-		this.#hud.arrow.style.opacity = '0';
-		this.#hud.progress.style.opacity = '0';
+		this.#eyepiece.hide();
 		this.faint = false;
 	}
 
@@ -1507,28 +1492,10 @@ export class CosmosScene {
 		signal.scale.setScalar((viewHeight * SIGNAL_SIZE) / this.#canvas.clientHeight);
 
 		const projected = signal.position.clone().project(this.#camera);
-		const behind = projected.z > 1;
-		const x = (projected.x * this.#canvas.clientWidth) / 2;
-		const y = (-projected.y * this.#canvas.clientHeight) / 2;
-		const inside = !behind && Math.hypot(x, y) < RETICLE_RADIUS;
 		const needsZoom = target instanceof ChartStar ? target.faint : target.object.era !== CosmosEras.NAKED_EYE;
-		const faint = inside && needsZoom && this.#camera.fov > REFRACTOR_FOV;
+		const faint = this.#eyepiece.update(dt, projected, this.#canvas.clientWidth, this.#canvas.clientHeight, this.#camera.fov, needsZoom);
 		if (faint !== this.faint) this.faint = faint;
-		/** Zooming in resolves faster but makes the drift carry the signal out of the reticle sooner. */
-		const rate = 0.1 * (55 / this.#camera.fov);
-		this.#progress = inside && !faint ? Math.min(1, this.#progress + dt * rate) : Math.max(0, this.#progress - dt * 0.06);
-		const onScreen = !behind && Math.abs(projected.x) < 0.92 && Math.abs(projected.y) < 0.92;
-		const ring = this.#hud.progress.style;
-		ring.opacity = onScreen ? '1' : '0';
-		ring.transform = `translate(${x}px, ${y}px)`;
-		ring.setProperty('--progress', String(this.#progress));
-		this.#hud.arrow.style.opacity = inside || onScreen ? '0' : '1';
-		if (!onScreen) {
-			const angle = Math.atan2(behind ? -y : y, behind ? -x : x);
-			const radius = Math.min(this.#canvas.clientWidth, this.#canvas.clientHeight) / 2 - 36;
-			this.#hud.arrow.style.transform = `translate(${Math.cos(angle) * radius}px, ${Math.sin(angle) * radius}px) rotate(${angle}rad)`;
-		}
-		if (this.#progress >= 1) this.#startDiscovery(target);
+		if (this.#eyepiece.progress >= 1) this.#startDiscovery(target);
 	}
 
 	#updateOverview(dt: number) {

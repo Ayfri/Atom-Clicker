@@ -189,6 +189,8 @@ export interface GalaxyState {
 	shields: ShieldId[];
 	/** Body id (`star:index`) to its study level, a study under way is saved as done. There is no `studying` field. */
 	studies: Record<string, number>;
+	/** Colony stars whose sky found the Sun, once each. */
+	sunFound: string[];
 	/** Star id to the body indices surveyed there in survey order, the colony world included. */
 	surveyed: Record<string, number[]>;
 	/** Shields whose reactor test passed, a shield can only be bought once it is here. */

@@ -280,6 +280,9 @@
 		<button class={btn} disabled={!cosmosDev.zoomOut || galaxyManager.charts.length === 0} onclick={() => cosmosDev.zoomOut?.()} title="Needs a measured star">Replay zoom to map</button>
 		<button class={btn} disabled={!galaxyManager.trip} onclick={finishTrip} title="Ends the trip between two bodies now, the ship lands at the body">Finish trip</button>
 		<button class={btn} disabled={!pieceBuilding} onclick={finishPiece} title="Ends the colony piece under way at the star the ship is parked at">Finish colony piece</button>
+		<button class={btn} disabled={!cosmosDev.system} onclick={() => cosmosDev.system?.observeSun()} title="Flies to the colony world of the star system on screen and looks for the Sun, from a settled view">
+			Colony sky
+		</button>
 		<button class={btn} onclick={backToSol}>Back to Sol</button>
 		<button class={btn} onclick={() => galaxyManager.loadState(structuredClone(statsConfig.galaxy.defaultValue))}>Reset</button>
 	</div>
