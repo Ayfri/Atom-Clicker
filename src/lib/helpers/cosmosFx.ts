@@ -1,17 +1,22 @@
 import { COSMOS_OBJECTS_BY_ID } from '#data/cosmos.js';
 import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 import { AmbientField } from '#helpers/canvas/AmbientField.js';
-import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
 
 /** Same as `--color-cosmos-workshop`, the canvas can't read the CSS variable. */
-const WORKSHOP = '#ffd27a';
+export const WORKSHOP = '#ffd27a';
 
 type Point = { x: number; y: number };
+
+/** What the effects read of the open scene, the Solar System's or a star system's. `sun` is the star there. */
+interface FxScene {
+	readonly mode: string;
+	onScreen(): { id: string; x: number; y: number }[];
+}
 
 /** Bursts of the Cosmos HUD, drawn on the Cosmos' own ambient field. Imported by components only. */
 class CosmosFx {
 	canvas: HTMLCanvasElement | null = null;
-	scene: CosmosScene | null = null;
+	scene: FxScene | null = null;
 
 	aperture(origin: MouseEvent) {
 		AmbientField.emit('cosmos', 'bloom', origin, { color: CURRENCIES[CurrenciesTypes.STARLIGHT].color });

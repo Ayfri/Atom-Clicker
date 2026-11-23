@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three/webgpu';
 import { COSMOS_OBJECTS_BY_ID } from '#data/cosmos.js';
-import { apparentMagnitude, equatorial, NEARBY_STARS, SOL, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
+import { apparentMagnitude, directionFrom, equatorial, NEARBY_STARS, SOL, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
 import { CHARTS_NEEDED, DRIVE, STAR_CHART_TARGETS } from '#data/starship.js';
 import { EARTH_POLE, GALAXY_CORE, GALAXY_NORMAL } from '#lib/cosmos/space.js';
 
@@ -30,6 +30,25 @@ describe('NEARBY_STARS', () => {
 		const magnitude = apparentMagnitude(SOL, STARS_BY_ID.tau_ceti);
 		expect(magnitude).toBeGreaterThan(2.5);
 		expect(magnitude).toBeLessThan(2.7);
+	});
+
+	test('directionFrom: from the Sun it is the star position normalized, the Sun seen from a star is the exact opposite', () => {
+		for (const id of STAR_CHART_TARGETS) {
+			const star = STARS_BY_ID[id];
+			const seen = directionFrom(SOL, star);
+			const expected = star.position.map(axis => axis / star.distance);
+			for (const axis of [0, 1, 2]) expect(seen[axis]).toBeCloseTo(expected[axis], 12);
+			const back = directionFrom(star, SOL);
+			for (const axis of [0, 1, 2]) expect(back[axis]).toBeCloseTo(-seen[axis], 12);
+		}
+	});
+
+	test('directionFrom: another star shifts by its parallax, and the result is a unit vector', () => {
+		const [tau, epsilon] = [STARS_BY_ID.tau_ceti, STARS_BY_ID.epsilon_indi];
+		const seen = directionFrom(tau, epsilon);
+		expect(Math.hypot(...seen)).toBeCloseTo(1, 12);
+		const fromSun = directionFrom(SOL, epsilon);
+		expect(Math.hypot(seen[0] - fromSun[0], seen[1] - fromSun[1], seen[2] - fromSun[2])).toBeGreaterThan(0.1);
 	});
 
 	test('Sirius is the brightest system seen from the Sun', () => {

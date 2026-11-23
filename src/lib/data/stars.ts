@@ -162,6 +162,13 @@ export const apparentMagnitude = (star: NearbyStar, from: NearbyStar) => star.ab
 /** Straight-line distance between two catalogue stars, in light-years. */
 export const starDistance = (a: string, b: string) => gap(STARS_BY_ID[a], STARS_BY_ID[b]);
 
+/** Unit direction, in the Cosmos' scene frame, from one catalogue star to another: where `to` shows in the sky of `from`. They must be two different stars. */
+export const directionFrom = (from: NearbyStar, to: NearbyStar): [number, number, number] => {
+	const [x, y, z] = [to.position[0] - from.position[0], to.position[1] - from.position[1], to.position[2] - from.position[2]];
+	const length = Math.hypot(x, y, z);
+	return [x / length, y / length, z / length];
+};
+
 const SPECTRAL_COLORS: Record<SpectralClass, string> = { A: '#cad7ff', F: '#eef0ff', G: '#fff1d6', K: '#ffd2a1', M: '#ff9d5c' };
 
 export const starColor = (star: NearbyStar) => SPECTRAL_COLORS[star.spectral[0] as SpectralClass];

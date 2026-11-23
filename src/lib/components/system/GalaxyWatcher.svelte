@@ -69,10 +69,17 @@
 		const watching = untrack(() => realmManager.view === 'cosmos' && realmManager.cosmosPanel === 'map' && !realmManager.tableOpen && ui.activeModal === null) && !document.hidden;
 		if (watching) return;
 		const { name } = STARS_BY_ID[landed.star];
+		const colonized = untrack(() => galaxyManager.colonies.some(colony => colony.star === landed.star));
 		toastStore.info(
 			landed.star === 'sol' ?
 				{ action: () => visit('ship'), actionLabel: 'Open the shipyard', icon: Rocket, message: 'The ship is parked by the Earth again.', title: `${DRIVE.name} is back home` }
-			:	{ action: () => realmManager.openMap(), actionLabel: 'Open the map', icon: Rocket, message: `The ship waits at ${name} for its next flight.`, title: `${DRIVE.name} reached ${name}` },
+			:	{
+					action: () => visit(null),
+					actionLabel: 'Explore the system',
+					icon: Rocket,
+					message: `The ship is in orbit of ${name}.${colonized ? '' : ' Found a colony to explore its worlds.'}`,
+					title: `${DRIVE.name} reached ${name}`,
+				},
 		);
 	});
 </script>

@@ -1,6 +1,6 @@
 import { instancedBufferAttribute, length, max, mix, oneMinus, smoothstep, uv } from 'three/tsl';
 import { AdditiveBlending, Color, InstancedBufferAttribute, MathUtils, type Node, PointsNodeMaterial, type Sprite, Vector3 } from 'three/webgpu';
-import { apparentMagnitude, type NearbyStar, SOL, starColor } from '#data/stars.js';
+import { apparentMagnitude, directionFrom, type NearbyStar, SOL, starColor } from '#data/stars.js';
 import { realism, skyLight } from './shading.js';
 import { instancedSprite } from './sky.js';
 import { STAR_DISTANCE } from './space.js';
@@ -10,16 +10,22 @@ const NAKED_EYE_MAGNITUDE = 6;
 /** Sprite side in px of the faintest and of the brightest chart target. */
 const SIZE = [16, 26] as const;
 
-/** A nearby star the player measures at the reticle, a third kind of target next to the bodies and the nebulae. */
+/**
+ * A nearby star the player measures at the reticle, a third kind of target next to the bodies and the nebulae. `from` is the star the sky is
+ * seen from, the Sun by default: the direction and the brightness are those of that sky.
+ */
 export class ChartStar {
 	readonly direction: Vector3;
 	/** A measured star stays observable: the manager picks the next target and refuses a repeat. */
 	readonly discovered = false;
 	readonly faint: boolean;
 
-	constructor(readonly star: NearbyStar) {
-		this.direction = new Vector3(...star.position).normalize();
-		this.faint = apparentMagnitude(star, SOL) > NAKED_EYE_MAGNITUDE;
+	constructor(
+		readonly star: NearbyStar,
+		readonly from: NearbyStar = SOL,
+	) {
+		this.direction = new Vector3(...directionFrom(from, star));
+		this.faint = apparentMagnitude(star, from) > NAKED_EYE_MAGNITUDE;
 	}
 }
 
@@ -51,9 +57,9 @@ export function nearestChartStar(spots: readonly ChartSpot[], x: number, y: numb
 export function chartStarField(stars: readonly ChartStar[]): Sprite {
 	const data = new Float32Array(stars.length * 4);
 	const tints = new Float32Array(stars.length * 3);
-	stars.forEach(({ direction, star }, i) => {
+	stars.forEach(({ direction, from, star }, i) => {
 		/** 1 for Sirius down to 0 at the naked-eye limit and beyond. */
-		const prominence = MathUtils.clamp((NAKED_EYE_MAGNITUDE - apparentMagnitude(star, SOL)) / 7.5, 0, 1);
+		const prominence = MathUtils.clamp((NAKED_EYE_MAGNITUDE - apparentMagnitude(star, from)) / 7.5, 0, 1);
 		const point = direction.clone().multiplyScalar(STAR_DISTANCE);
 		data.set([point.x, point.y, point.z, MathUtils.lerp(SIZE[0], SIZE[1], prominence)], i * 4);
 		tints.set(new Color(starColor(star)).multiplyScalar(MathUtils.lerp(1.1, 1.6, prominence)).toArray(), i * 3);

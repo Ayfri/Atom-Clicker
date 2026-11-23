@@ -4,8 +4,9 @@
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { GUEST_STARS } from '#data/guestStars.js';
 	import { SITE_IDS, SITES } from '#data/sites.js';
-	import { STAR_KINDS, starColor, STARS_BY_ID } from '#data/stars.js';
+	import { STAR_KINDS, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
 	import { CHARTS_NEEDED, DRIVE, flightLeft, flightProgress, SUPPORTED_BY_HULL } from '#data/starship.js';
+	import { generateSystem } from '#data/systems.js';
 	import { AmbientField } from '#helpers/canvas/AmbientField.js';
 	import { particlesEnabled } from '#helpers/canvas/CanvasLoop.js';
 	import { cosmosFx } from '#helpers/cosmosFx.js';
@@ -20,6 +21,7 @@
 	import { reveal } from '#helpers/reveals.svelte.js';
 	import { getItem, getJSON, setItem } from '#helpers/safeLocalStorage.js';
 	import type { CosmosQuality, CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
+	import type { SystemScene } from '#lib/cosmos/system/SystemScene.svelte.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
 	import { ui } from '#stores/ui.svelte.js';
@@ -28,6 +30,7 @@
 	import MapPanel from '#components/cosmos/galaxy/MapPanel.svelte';
 	import ShipPanel from '#components/cosmos/galaxy/ShipPanel.svelte';
 	import ShipyardIntro from '#components/cosmos/galaxy/ShipyardIntro.svelte';
+	import SystemHud from '#components/cosmos/galaxy/SystemHud.svelte';
 	import Iris from '#components/cosmos/Iris.svelte';
 	import ObjectPanel from '#components/cosmos/ObjectPanel.svelte';
 	import SiteLine from '#components/cosmos/SiteLine.svelte';
@@ -84,20 +87,50 @@
 	let quality = $state(getJSON<Partial<CosmosView>>(VIEW_KEY, {}).quality);
 	let scene = $state.raw<CosmosScene | null>(null);
 	let settingsOpen = $state(false);
+	/** The star system the ship is parked at, in place of the Solar System's `scene`. */
+	let system = $state.raw<SystemScene | null>(null);
 
+	/** The canvas is keyed on what is visited, so each scene gets a canvas of its own: a second renderer on one would inherit stale GL state. */
 	$effect(() => {
 		if (!arrow || !canvas || !progressRing) return;
 		const hud = { arrow, progress: progressRing };
 		const target = canvas;
+		const visiting = untrack(() => {
+			const star = galaxyManager.visiting;
+			if (!star) return null;
+			const { colony } = generateSystem(STARS_BY_ID[star]);
+			const paid = galaxyManager.colonies.find(entry => entry.star === star)?.pieces.length ?? 0;
+			return {
+				shipBody: galaxyManager.body ?? colony,
+				shipFocus: paid === 0,
+				signals: galaxyManager.signals(gameManager.tickTime),
+				star,
+				surveyed: galaxyManager.surveyed[star] ?? [],
+				trip: galaxyManager.trip,
+			};
+		});
 		const discovered = untrack(() => [...cosmosManager.discovered]);
 		const ship = untrack(() => (galaxyManager.unlocked && galaxyManager.introSeen && galaxyManager.home ? galaxyManager.progress : undefined));
 		const focus = untrack(() => realmManager.cosmosFocus) ?? getItem(FOCUS_KEY, 'sessionStorage') ?? undefined;
 		untrack(() => (realmManager.cosmosFocus = null));
-		let created: CosmosScene | null = null;
+		let created: CosmosScene | SystemScene | null = null;
 		let disposed = false;
 		let uninstall: (() => void) | undefined;
 		(async () => {
 			const tools = dev ? await import('#lib/cosmos/devTools.svelte.js') : null;
+			if (visiting) {
+				const { SystemScene } = await import('#lib/cosmos/system/SystemScene.svelte.js');
+				const view = getJSON<Partial<CosmosView>>(VIEW_KEY, {});
+				const instance = await SystemScene.create(target, { ...visiting, onZoomOut: zoomToMap, orbits: view.orbits ?? true, quality: view.quality, webgl: tools?.webglSwitch() });
+				if (disposed) return instance.dispose();
+				perfTracker.action('galaxy:system');
+				created = instance;
+				system = instance;
+				cosmosFx.canvas = target;
+				cosmosFx.scene = instance;
+				tools?.installStateTools();
+				return;
+			}
 			/** Three.js is a ~280 KB gzip chunk, only fetched once the Cosmos opens. */
 			const { CosmosScene } = await import('#lib/cosmos/CosmosScene.svelte.js');
 			const instance = await CosmosScene.create(target, {
@@ -135,6 +168,7 @@
 			cosmosFx.canvas = null;
 			cosmosFx.scene = null;
 			scene = null;
+			system = null;
 		};
 	});
 
@@ -170,8 +204,11 @@
 
 	let pointer = $state({ x: 0, y: 0 });
 	const hovered = $derived(scene?.hovered ? COSMOS_OBJECTS_BY_ID[scene.hovered] : null);
-	const chartLabel = $derived(scene?.chartLabel ? { star: STARS_BY_ID[scene.chartLabel.id], x: scene.chartLabel.x, y: scene.chartLabel.y } : null);
+	/** The scene on screen, whichever it is: what the header's buttons, settings and star names read. */
+	const view = $derived(scene ?? system);
+	const chartLabel = $derived(view?.chartLabel ? { star: STARS_BY_ID[view.chartLabel.id], x: view.chartLabel.x, y: view.chartLabel.y } : null);
 
+	/** Only the Solar System's scene has the reticle, discoveries and panels that read `mode`. */
 	const mode = $derived(scene?.mode);
 	const next = $derived(cosmosManager.nextDiscovery);
 	const instrument = $derived(cosmosManager.nextInstrument);
@@ -209,6 +246,7 @@
 		}
 	});
 	$effect(() => scene?.setPaused(!actionable));
+	$effect(() => system?.setPaused(!actionable));
 	$effect(() => fx?.setActive(actionable));
 	$effect(() => scene?.setBuilding(research !== null));
 	$effect(() => scene?.setLimit(cosmosManager.limit));
@@ -282,8 +320,9 @@
 		if (scene?.mode === 'overview') setItem(FOCUS_KEY, scene.focused, 'sessionStorage');
 	});
 
+	/** A star system has no realistic lighting, it leaves the saved choice of the Solar System's as it was. */
 	$effect(() => {
-		if (scene) setItem(VIEW_KEY, JSON.stringify({ orbits: scene.orbits, quality, realistic: scene.realistic } satisfies CosmosView));
+		if (view) setItem(VIEW_KEY, JSON.stringify({ orbits: view.orbits, quality, realistic: scene ? scene.realistic : (getJSON<Partial<CosmosView>>(VIEW_KEY, {}).realistic ?? false) } satisfies CosmosView));
 	});
 
 	$effect(() => {
@@ -360,6 +399,18 @@
 	</label>
 {/snippet}
 
+{#snippet shipSheet()}
+	<!-- On desktop the sheet takes the Sky list's column on the left: the realm switcher owns the bottom right corner. -->
+	<div
+		class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[calc(50%-var(--cosmos-dock-height)-0.75rem)] flex-col md:inset-x-auto md:top-28 md:bottom-auto md:left-4 md:max-h-[calc(100%-17rem)] md:w-96"
+	>
+		<ShipPanel
+			onChart={startChart}
+			onClose={() => (realmManager.cosmosPanel = null)}
+		/>
+	</div>
+{/snippet}
+
 <!-- The desktop side nav stays reachable on the left. -->
 <div
 	class="fixed inset-x-0 bottom-[var(--mobile-dock-height,0px)] z-45 select-none bg-black text-white lg:left-18"
@@ -368,13 +419,15 @@
 	out:lookUp|global={{ duration: 600, easing: cubicIn }}
 >
 	<div class="absolute inset-0 overflow-hidden">
-		<canvas
-			bind:this={canvas}
-			class={['pointer-events-auto z-0 h-full w-full touch-none', (hovered || (scene?.shipHovered && !shipOpen)) && 'cursor-pointer']}
-			in:lookUp|global={{ lag: 0.35 }}
-			onpointerdown={() => (settingsOpen = false)}
-			out:lookUp|global={{ duration: 600, easing: cubicIn, lag: 0.35 }}
-		></canvas>
+		{#key galaxyManager.visiting ?? 'sol'}
+			<canvas
+				bind:this={canvas}
+				class={['pointer-events-auto z-0 h-full w-full touch-none', (hovered || (scene?.shipHovered && !shipOpen) || system?.hovered) && 'cursor-pointer']}
+				in:lookUp|global={{ lag: 0.35 }}
+				onpointerdown={() => (settingsOpen = false)}
+				out:lookUp|global={{ duration: 600, easing: cubicIn, lag: 0.35 }}
+			></canvas>
+		{/key}
 		<canvas
 			class="z-0 size-full"
 			aria-hidden="true"
@@ -383,7 +436,7 @@
 		<div
 			class={[
 				'pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-linear-to-t from-[#24407a]/70 via-[#0e1a3a]/30 to-transparent transition-[opacity,visibility] duration-700',
-				scene ? 'invisible opacity-0' : 'opacity-100',
+				view ? 'invisible opacity-0' : 'opacity-100',
 			]}
 			aria-hidden="true"
 			out:horizon|global={{ duration: 600, easing: cubicIn }}
@@ -423,7 +476,7 @@
 					class="font-semibold"
 					style:color={starColor(star)}>{star.name}</span
 				>
-				<span class="text-[11px] text-white/50 tabular-nums">{star.distance.toFixed(1)} ly · {star.spectral}</span>
+				<span class="text-[11px] text-white/50 tabular-nums">{starDistance(system?.star ?? 'sol', star.id).toFixed(1)} ly · {star.spectral}</span>
 				{#if flight}
 					<span class="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-cosmos-workshop tabular-nums">
 						<Rocket
@@ -440,6 +493,8 @@
 					</span>
 				{:else if galaxyManager.flight === null && galaxyManager.location === star.id}
 					<span class="text-[11px] font-medium text-cosmos-reticle">The ship is here</span>
+				{:else if star.id === 'sol'}
+					<span class="text-[11px] text-white/50">Home</span>
 				{:else if !galaxyManager.charts.includes(star.id)}
 					<span class="text-[11px] text-white/40">Not measured yet</span>
 				{:else if SUPPORTED_BY_HULL.includes(star.kind)}
@@ -498,8 +553,8 @@
 			]}
 			in:fly|global={{ delay: 450, duration: 400, y: -12 }}
 		>
-			{#if dev && scene}
-				<p class="font-mono text-[10px] text-white/35 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{scene.backend} · {scene.fps} fps</p>
+			{#if dev && view}
+				<p class="font-mono text-[10px] text-white/35 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{view.backend} · {view.fps} fps</p>
 			{/if}
 			<div
 				class="order-last flex w-full flex-col items-center text-center [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:absolute sm:inset-x-0 sm:top-0 sm:order-none sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]"
@@ -522,21 +577,23 @@
 					</p>
 				{/key}
 			</div>
-			{#if scene}
+			{#if view}
 				<div class="pointer-events-auto relative ml-auto flex items-start gap-2">
-					{@render hudButton({
-						active: skyOpen,
-						'aria-pressed': skyOpen,
-						'data-hint': 'cosmos-sky',
-						disabled: mode !== 'overview' || shipOpen,
-						icon: List,
-						label: 'Sky',
-						labelled: 'md',
-						onclick: () => {
-							skyOpen = !skyOpen;
-							settingsOpen = false;
-						},
-					})}
+					{#if scene}
+						{@render hudButton({
+							active: skyOpen,
+							'aria-pressed': skyOpen,
+							'data-hint': 'cosmos-sky',
+							disabled: mode !== 'overview' || shipOpen,
+							icon: List,
+							label: 'Sky',
+							labelled: 'md',
+							onclick: () => {
+								skyOpen = !skyOpen;
+								settingsOpen = false;
+							},
+						})}
+					{/if}
 					{#if galaxyManager.unlocked && galaxyManager.introSeen}
 						<span
 							class="relative inline-flex rounded-lg"
@@ -546,7 +603,7 @@
 								active: shipOpen,
 								'aria-pressed': shipOpen,
 								'data-hint': 'cosmos-ship',
-								disabled: mode !== 'overview',
+								disabled: view.mode !== 'overview',
 								icon: Rocket,
 								label: 'Starship',
 								labelled: 'md',
@@ -567,7 +624,7 @@
 								active: mapOpen,
 								'aria-pressed': mapOpen,
 								'data-hint': 'cosmos-map',
-								disabled: mode !== 'overview',
+								disabled: view.mode !== 'overview',
 								icon: MapIcon,
 								label: 'Map',
 								labelled: 'md',
@@ -610,11 +667,13 @@
 							class="absolute right-0 top-full mt-2 flex w-60 flex-col rounded-xl bg-cosmos-hud/95 p-1.5 shadow-2xl ring-1 ring-white/10"
 							transition:fly={{ duration: 150, y: -6 }}
 						>
-							{@render setting(Orbit, 'Orbits', scene.orbits, on => scene?.setOrbits(on))}
-							{@render setting(Contrast, 'Realistic lighting', scene.realistic, on => scene?.setRealistic(on))}
-							{@render setting(Gauge, 'High quality', scene.quality === 'high', on => {
+							{@render setting(Orbit, 'Orbits', view.orbits, on => view?.setOrbits(on))}
+							{#if scene}
+								{@render setting(Contrast, 'Realistic lighting', scene.realistic, on => scene?.setRealistic(on))}
+							{/if}
+							{@render setting(Gauge, 'High quality', view.quality === 'high', on => {
 								quality = on ? 'high' : 'low';
-								scene?.setQuality(quality);
+								view?.setQuality(quality);
 							})}
 						</div>
 					{/if}
@@ -687,21 +746,18 @@
 
 		{#if failure}
 			<p class="absolute inset-x-0 top-1/2 px-6 text-center text-sm text-red-300">The 3D view failed to start: {failure}</p>
+		{:else if system}
+			<SystemHud scene={system} />
+			{#if shipOpen}
+				{@render shipSheet()}
+			{/if}
 		{:else if !scene}
 			<p class="absolute inset-x-0 top-1/2 text-center text-sm text-white/50">Loading the cosmos…</p>
 		{:else if realmManager.shipIntroPlaying}
 			<ShipyardIntro {scene} />
 		{:else if mode === 'overview'}
 			{#if shipOpen}
-				<!-- On desktop the sheet takes the Sky list's column on the left: the realm switcher owns the bottom right corner. -->
-				<div
-					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[calc(50%-var(--cosmos-dock-height)-0.75rem)] flex-col md:inset-x-auto md:top-28 md:bottom-auto md:left-4 md:max-h-[calc(100%-17rem)] md:w-96"
-				>
-					<ShipPanel
-						onChart={startChart}
-						onClose={() => (realmManager.cosmosPanel = null)}
-					/>
-				</div>
+				{@render shipSheet()}
 			{/if}
 			{#if skyOpen && !shipOpen}
 				<div

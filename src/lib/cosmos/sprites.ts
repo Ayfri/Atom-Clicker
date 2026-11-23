@@ -1,6 +1,6 @@
 import { color, float, fract, instancedBufferAttribute, length, oneMinus, pow, saturate, sin, smoothstep, time, uv } from 'three/tsl';
 import { AdditiveBlending, Color, InstancedBufferAttribute, MathUtils, type Node, type PerspectiveCamera, PointsNodeMaterial, Sprite, SpriteNodeMaterial } from 'three/webgpu';
-import type { Body } from './bodies.js';
+import type { Body, BodyObject } from './bodies.js';
 import { realism } from './shading.js';
 
 const radial = () => length(uv().sub(0.5)).mul(2);
@@ -39,10 +39,10 @@ export function signalSprite() {
 /** A dot on its orbit where each planet is, so a planet shrunk to a pixel stays findable. */
 export class PlanetMarkers {
 	readonly sprite: Sprite;
-	readonly #bodies: readonly Body[];
+	readonly #bodies: readonly Body<BodyObject>[];
 	readonly #markers: InstancedBufferAttribute;
 
-	constructor(bodies: readonly Body[]) {
+	constructor(bodies: readonly Body<BodyObject>[]) {
 		this.#bodies = bodies;
 		this.#markers = new InstancedBufferAttribute(new Float32Array(bodies.length * 4), 4);
 		const marker = instancedBufferAttribute<'vec4'>(this.#markers, 'vec4');

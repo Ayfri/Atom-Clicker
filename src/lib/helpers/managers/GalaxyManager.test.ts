@@ -259,6 +259,27 @@ describe('reachable', () => {
 	});
 });
 
+describe('visiting', () => {
+	test('is the star the ship is parked at, null at Sol and during any flight, a flight from a colony star included', () => {
+		readyShip();
+		expect(galaxyManager.visiting).toBeNull();
+		galaxyManager.launch('tau_ceti', T);
+		expect(galaxyManager.visiting).toBeNull();
+		galaxyManager.tick(T + FIRST_FLIGHT_MS);
+		expect(galaxyManager.visiting).toBe('tau_ceti');
+		galaxyManager.foundColony(T + FIRST_FLIGHT_MS);
+		galaxyManager.launch('sol', T + FIRST_FLIGHT_MS);
+		expect(galaxyManager.visiting).toBeNull();
+		galaxyManager.tick(T + FIRST_FLIGHT_MS + HOP_MS);
+		expect(galaxyManager.visiting).toBeNull();
+	});
+
+	test('a load with a location and no flight shows that star', () => {
+		galaxyManager.loadState({ ...EMPTY, charts: [...STAR_CHART_TARGETS], location: 'tau_ceti' });
+		expect(galaxyManager.visiting).toBe('tau_ceti');
+	});
+});
+
 describe('flight', () => {
 	test('launch is refused until the ship is ready, and a ready ship takes exactly the first flight time', () => {
 		chartAll();

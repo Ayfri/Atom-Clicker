@@ -87,7 +87,7 @@ class GalaxyManager {
 	 * Milliseconds the core has held the CPM of the shield under test in a row, counted in tick time like `radiationManager.ionizeHold`. The
 	 * wall clock never counts, and offline progress never ticks, so time away adds nothing. Not saved, a reload restarts the hold.
 	 */
-	#heldMs = 0;
+	#heldMs = $state(0);
 	/** The shield the hold counts for, so a hold never carries over to another shield. */
 	#testing: ShieldId | undefined = undefined;
 
@@ -106,6 +106,9 @@ class GalaxyManager {
 
 	/** The ship is parked by the Earth, where the Cosmos draws it. */
 	home = $derived(this.flight === null && this.location === 'sol');
+
+	/** The star whose system the Cosmos shows: the one the ship is parked at. During any flight the Cosmos shows the Solar System. */
+	visiting = $derived(this.flight === null && this.location !== 'sol' ? this.location : null);
 
 	/** Kinds of star the ship survives now: the hull's own and those of the shields bought. */
 	supportedKinds = $derived([...SUPPORTED_BY_HULL, ...this.shields.map(id => SHIELDS[id].kind)]);
@@ -139,6 +142,11 @@ class GalaxyManager {
 		for (const { boost, id } of this.surveyedBodies) totals.set(boost.stat, (totals.get(boost.stat) ?? 0) + boost.amount * (1 + this.level(id)));
 		return [{ effects: [...totals].map(([stat, sum]) => mul(stat, 1 + sum)), id: 'galaxy_bodies', name: 'Surveyed worlds' }];
 	});
+
+	/** How long the core has held the CPM of the shield under test, updated by each tick. */
+	get heldMs() {
+		return this.#heldMs;
+	}
 
 	level(bodyId: string): number {
 		return this.studies[bodyId] ?? 0;

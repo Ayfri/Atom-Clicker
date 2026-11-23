@@ -189,6 +189,8 @@
 				return;
 			}
 			instance.play(kind, color, () => {
+				/** Before `phase` clears: the map canvas would mount under the exit fade. The system the ship landed in is already behind the panel. */
+				if (kind === 'arrive' && (arrival ?? galaxyManager.location) !== 'sol') return close();
 				phase = null;
 				if (kind !== 'arrive') return;
 				selected = arrival;

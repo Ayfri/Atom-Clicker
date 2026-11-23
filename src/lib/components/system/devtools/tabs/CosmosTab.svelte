@@ -18,6 +18,7 @@
 		backToSol,
 		bakeCosmos,
 		cosmosDev,
+		cosmosWebGL,
 		landNow,
 		launchShip,
 		readyShip,
@@ -26,10 +27,12 @@
 		showWorlds,
 		startCosmosStartupBench,
 		unlockShipyard,
+		webglSwitch,
 	} from '#lib/cosmos/devTools.svelte.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import { neutrino } from '#stores/neutrino.svelte.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
+	import Switch from '#components/ui/Switch.svelte';
 	import LevelList from '../LevelList.svelte';
 	import NumberInput from '../NumberInput.svelte';
 	import Section from '../Section.svelte';
@@ -64,6 +67,7 @@
 
 	let benchRuns = $state(10);
 	let benching = $state(false);
+	let webgl = $state(webglSwitch());
 
 	const next = $derived(cosmosManager.nextDiscovery);
 	const timersLeft = $derived(Math.max(cosmosManager.wideningMs, cosmosManager.research?.leftMs ?? 0, cosmosManager.studying?.leftMs ?? 0));
@@ -296,6 +300,10 @@
 {/snippet}
 
 <Section title="Scene">
+	<label class="mb-2 flex items-center justify-between gap-3 text-xs text-white/70" title="Star systems draw with WebGL 2 after a reload, a screenshot captures it and not a WebGPU canvas">
+		WebGL renderer (screenshots)
+		<Switch bind:checked={webgl} label="WebGL renderer" onchange={cosmosWebGL} />
+	</label>
 	{#if cosmosDev.scene}
 		{@render sceneTools(cosmosDev.scene)}
 	{:else}

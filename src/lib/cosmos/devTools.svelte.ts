@@ -5,6 +5,7 @@ import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
+import { getItem, setItem } from '#helpers/safeLocalStorage.js';
 import type { CosmosScene } from './CosmosScene.svelte.js';
 import type { ShipParts } from './starship.js';
 import type { WorldOptions } from './system/gallery.js';
@@ -101,6 +102,32 @@ export function backToSol() {
 	galaxyManager.landed = null;
 }
 
+const WEBGL_KEY = 'cosmos-webgl';
+
+/** Whether the star systems draw on the WebGL 2 backend, which the browser's screenshots capture and a WebGPU canvas never shows. */
+export const webglSwitch = () => getItem(WEBGL_KEY, 'sessionStorage') === '1';
+
+/** Takes effect when the system view next mounts, a reload while the ship is at a star does it. */
+export function cosmosWebGL(on = true) {
+	setItem(WEBGL_KEY, on ? '1' : '0', 'sessionStorage');
+	console.log(`The star systems draw with ${on ? 'WebGL 2' : 'the default backend'} from the next reload, reload the page.`);
+}
+
+/**
+ * The tools that read and write game state only, so they work over any scene: the Solar System's or a star system's. They stay installed
+ * until the page closes.
+ */
+export function installStateTools() {
+	Object.assign(window, {
+		cosmosHome: backToSol,
+		cosmosLand: landNow,
+		cosmosLaunch: launchShip,
+		cosmosReady: readyShip,
+		cosmosShipyard: unlockShipyard,
+		cosmosWebGL,
+	});
+}
+
 /** Writes every surface map to `static/cosmos/` through the dev server, then reloads onto them. */
 export async function bakeCosmos(scene: CosmosScene) {
 	const form = new FormData();
@@ -134,8 +161,10 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
  * - `cosmosHome()` parks the ship by the Earth, see `backToSol`
  * - `cosmosWorlds(options?)` bakes the generated worlds in a full-screen viewer of its own, one per archetype or those of `options.star`, and
  *   returns the timings and a `close()` that frees them (also Escape), see `showWorlds`. The Cosmos stops drawing meanwhile.
+ * - `cosmosWebGL(on?)` draws the star systems with WebGL 2 from the next reload, which a screenshot captures, see `cosmosWebGL`
  * `chart` is the Cosmos view's own start of a chart observation, `zoomOut` replays the star map opened by zooming out of the system.
- * Returns the uninstall to call when the scene is disposed.
+ * The ones that only touch game state (`cosmosHome`, `cosmosLand`, `cosmosLaunch`, `cosmosReady`, `cosmosShipyard`, `cosmosWebGL`) also exist
+ * over a star system, see `installStateTools`. Returns the uninstall to call when the scene is disposed.
  * @example cosmosStartupBench(21, { baked: [], live: ['sky', 'sun'] })
  * @example await cosmosWorlds({ star: 'epsilon_indi', quality: 'low' })
  */
@@ -174,17 +203,13 @@ export function installDevTools(scene: CosmosScene, chart: () => void, zoomOut: 
 		} else scene.setShip(shipParts(() => fraction));
 		scene.focusShip();
 	};
+	installStateTools();
 	Object.assign(window, {
 		cosmosBake: () => bakeCosmos(scene),
 		cosmosChart: replayChart,
 		cosmosGuestStar: () => scene.spawnGuestStar(),
-		cosmosHome: backToSol,
-		cosmosLand: landNow,
-		cosmosLaunch: launchShip,
-		cosmosReady: readyShip,
 		cosmosScene: scene,
 		cosmosShip,
-		cosmosShipyard: unlockShipyard,
 		cosmosStartupBench: startCosmosStartupBench,
 		cosmosWorlds: (options?: WorldOptions) => showWorlds(scene, options),
 	});
