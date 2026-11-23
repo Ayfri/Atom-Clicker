@@ -322,15 +322,18 @@ export const DEEP_SKY: DeepSkyObject[] = [
 		size: [5, 5],
 	},
 	{
-		/** The cosmic microwave background as Planck mapped it, in false colors: warmer and cooler by a few parts in 100,000. */
+		/**
+		 * The cosmic microwave background as Planck mapped it, in false colors: warmer and cooler by a few parts in 100,000. A faint patch
+		 * that fades out toward its edges, a full-strength rectangle read as a glitch over the sky.
+		 */
 		angle: 0,
 		animate: (baked, _p, clock, motion) => baked.mul(sin(clock.mul((Math.PI * 2) / 45)).mul(motion).mul(0.15).add(1)),
 		at: [264, 48],
 		discovery: ['cmb', '#ffcf9a'],
-		draw: p => mix(color('#2b4cff'), color('#ff6a3a'), saturate(noise(p, 7, 3, 5).mul(1.4).add(0.5))).mul(0.14),
+		draw: p => mix(color('#2b4cff'), color('#ff6a3a'), saturate(noise(p, 7, 3, 5).mul(1.4).add(0.5))).mul(exp(dot(p, p).mul(-1.6)).mul(0.09)),
 		id: 'cmb',
 		magnitude: 16.5,
-		size: [36, 24],
+		size: [26, 17],
 	},
 	{
 		/** NGC 4993, the galaxy around the GW170817 kilonova, with its violet flash off the core as in August 2017. */
