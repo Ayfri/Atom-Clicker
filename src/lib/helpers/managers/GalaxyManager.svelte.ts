@@ -14,6 +14,10 @@ import {
 	type PaidPartId,
 	PART_IDS,
 	type PartId,
+	SHIELD_HOLD_MS,
+	SHIELD_IDS,
+	type ShieldId,
+	SHIELDS,
 	SHIPYARD_ELEMENTS,
 	STAR_CHART_TARGETS,
 	SUPPORTED_BY_HULL,
@@ -24,6 +28,7 @@ import { mul } from '#helpers/effects.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
+import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import type { EffectSource, EffectStat, GalaxyColony, GalaxyColonyPiece, GalaxyFlight, GalaxyState, GalaxyTrip } from '#lib/types/game.js';
 
 /** A body the ship can head for or stand on: a planet, or a moon whose planet is surveyed. */
@@ -33,6 +38,12 @@ const isOpen = ({ bodies }: GeneratedSystem, surveyed: readonly number[], index:
 /** A clock corrected backwards would otherwise freeze the countdown of a flight or trip at its whole duration, so it restarts at `now`. */
 const restarted = <T extends { arrivesAt: number; departedAt: number }>(leg: T, now: number): T =>
 	now < leg.departedAt ? { ...leg, arrivesAt: now + leg.arrivesAt - leg.departedAt, departedAt: now } : leg;
+
+/** Shield ids a save can hold, once each. */
+const knownShields = (ids: unknown): ShieldId[] => {
+	const known: unknown[] = Array.isArray(ids) ? ids : [];
+	return [...new Set(known)].filter((id): id is ShieldId => (SHIELD_IDS as readonly unknown[]).includes(id));
+};
 
 /** Everything here is kept through every prestige. */
 class GalaxyManager {
@@ -56,6 +67,8 @@ class GalaxyManager {
 	location = $state('sol');
 	/** Amount of each paid part's price already poured, in the currency of that price. */
 	parts = $state.raw<Partial<Record<PaidPartId, number>>>({});
+	/** Shields bought, each one lets the hull survive one more kind of star. */
+	shields = $state.raw<ShieldId[]>([]);
 	/** Study level of each surveyed body, by body id (`star:index`). */
 	studies = $state.raw<Record<string, number>>({});
 	/**
@@ -65,8 +78,18 @@ class GalaxyManager {
 	studying = $state.raw<{ at: number; id: string } | null>(null);
 	/** Body indices surveyed at each colony star, in survey order, the colony world included. */
 	surveyed = $state.raw<Record<string, number[]>>({});
+	/** Shields whose reactor test passed, a shield can only be bought once it is here. */
+	tested = $state.raw<ShieldId[]>([]);
 	/** The trip under way, null while the ship stays. */
 	trip = $state.raw<GalaxyTrip | null>(null);
+
+	/**
+	 * Milliseconds the core has held the CPM of the shield under test in a row, counted in tick time like `radiationManager.ionizeHold`. The
+	 * wall clock never counts, and offline progress never ticks, so time away adds nothing. Not saved, a reload restarts the hold.
+	 */
+	#heldMs = 0;
+	/** The shield the hold counts for, so a hold never carries over to another shield. */
+	#testing: ShieldId | undefined = undefined;
 
 	unlocked = $derived(SHIPYARD_ELEMENTS.every(z => periodicManager.identifiedSet.has(z)));
 
@@ -84,9 +107,12 @@ class GalaxyManager {
 	/** The ship is parked by the Earth, where the Cosmos draws it. */
 	home = $derived(this.flight === null && this.location === 'sol');
 
-	/** Measured stars of a kind the hull survives, within the drive's reach of Sol, in catalogue order. */
+	/** Kinds of star the ship survives now: the hull's own and those of the shields bought. */
+	supportedKinds = $derived([...SUPPORTED_BY_HULL, ...this.shields.map(id => SHIELDS[id].kind)]);
+
+	/** Measured stars of a kind the ship survives, within the drive's reach of Sol, in catalogue order. */
 	reachable = $derived(
-		NEARBY_STARS.filter(star => this.charts.includes(star.id) && SUPPORTED_BY_HULL.includes(star.kind) && starDistance('sol', star.id) <= DRIVE.reach).map(star => star.id),
+		NEARBY_STARS.filter(star => this.charts.includes(star.id) && this.supportedKinds.includes(star.kind) && starDistance('sol', star.id) <= DRIVE.reach).map(star => star.id),
 	);
 
 	/** Systems the ship already knows the way to: a flight to one of them takes `HOP_MS` whatever the distance. */
@@ -150,6 +176,16 @@ class GalaxyManager {
 		this.parts = { ...this.parts, [id]: amount === left ? price.amount : Math.min(price.amount, paid + amount) };
 		/** An ask paid in full returns `fraction` itself, `amount / price` can land an ulp under it and read as a short payment. */
 		return amount === asked ? fraction : amount / price.amount;
+	}
+
+	/** Pays the Colonists of a shield whose reactor test passed and whose element is identified. Returns whether it was bought. */
+	buyShield(id: ShieldId): boolean {
+		const { colonists, element } = SHIELDS[id];
+		if (this.shields.includes(id) || !this.tested.includes(id) || !periodicManager.identifiedSet.has(element)) return false;
+		if (currenciesManager.getAmount(CurrenciesTypes.COLONISTS) < colonists) return false;
+		currenciesManager.remove(CurrenciesTypes.COLONISTS, colonists);
+		this.shields = [...this.shields, id];
+		return true;
 	}
 
 	canLaunch(starId: string): boolean {
@@ -232,8 +268,11 @@ class GalaxyManager {
 		return true;
 	}
 
-	/** Lands the flight and the trip once their time has come, also ones that ended while the game was closed, then pays the finished colonies. */
-	tick(now: number) {
+	/**
+	 * Lands the flight and the trip once their time has come, also ones that ended while the game was closed, then pays the finished colonies.
+	 * `deltaMs` is the game time the tick covers, what the reactor test counts. A tick that only moves the clock passes 0.
+	 */
+	tick(now: number, deltaMs = 0) {
 		if (this.flight !== null) {
 			const flight = restarted(this.flight, now);
 			if (now < flight.arrivesAt) this.flight = flight;
@@ -260,6 +299,7 @@ class GalaxyManager {
 				this.studying = null;
 			} else if (at !== this.studying.at) this.studying = { at, id };
 		}
+		this.testShield(deltaMs);
 		/** Pieces restart at `now` when the clock was corrected backwards, like a flight, so a colony never waits on a time that already passed. */
 		if (this.colonies.some(({ pieces }) => pieces.some(({ at }) => at > now))) {
 			this.colonies = this.colonies.map(colony => ({ ...colony, pieces: colony.pieces.map(piece => (piece.at > now ? { ...piece, at: now } : piece)) }));
@@ -282,8 +322,10 @@ class GalaxyManager {
 			introSeen: this.introSeen,
 			location: this.location,
 			parts: this.parts,
+			shields: this.shields,
 			studies,
 			surveyed: this.surveyed,
+			tested: this.tested,
 			trip: this.trip,
 		};
 	}
@@ -291,6 +333,8 @@ class GalaxyManager {
 	/**
 	 * Drops what a tampered or future save can't hold, in this order:
 	 * - Charts: kept once each, only star chart targets.
+	 * - Shields: known ids once each, loaded before the colonies and the location because the stars the ship can reach depend on them.
+	 *   A bought shield is also tested.
 	 * - Colonies: objects with a finite `at` and a reachable star, the first one per star.
 	 * - Pieces: objects with a finite `at` and a finite `ms` above 0, cut at the first invalid one and after the last piece of the list.
 	 * - Settled: true only for a saved `true` with every piece paid.
@@ -301,11 +345,15 @@ class GalaxyManager {
 	 * - Body: kept only at a colony without a flight, when it is a planet or a moon of a surveyed planet. The colony world is null.
 	 * - Trip: kept only where a body is kept, leaving from the ship's body for another body that is surveyed or open.
 	 * A kept flight or trip keeps its times as saved: a shortened one is not repaired here. A piece starting in the future is re-anchored by `tick`.
-	 * A load never sets `landed` and never pays.
+	 * A load never sets `landed`, never pays and restarts the reactor hold.
 	 */
 	loadState(state: GalaxyState) {
 		const charts = Array.isArray(state.charts) ? state.charts : [];
 		this.charts = [...new Set(charts.filter(id => STAR_CHART_TARGETS.includes(id)))];
+		this.shields = knownShields(state.shields);
+		this.tested = knownShields([...this.shields, ...(Array.isArray(state.tested) ? state.tested : [])]);
+		this.#heldMs = 0;
+		this.#testing = undefined;
 		const colonies: GalaxyColony[] = [];
 		for (const colony of Array.isArray(state.colonies) ? state.colonies : []) {
 			if (!Number.isFinite(colony?.at) || !this.reachable.includes(colony.star) || colonies.some(({ star }) => star === colony.star)) continue;
@@ -364,6 +412,23 @@ class GalaxyManager {
 				return typeof paid === 'number' && Number.isFinite(paid) && paid > 0 ? [[id, Math.min(paid, PAID_PARTS[id].price.amount)]] : [];
 			}),
 		);
+	}
+
+	/**
+	 * Adds the tick to the hold while the core stays at the CPM of the first untested shield whose element is identified, or restarts it. A
+	 * locked shield never blocks a later one, and one shared hold restarts whenever the shield under test changes.
+	 */
+	private testShield(deltaMs: number) {
+		const id = SHIELD_IDS.find(shield => !this.tested.includes(shield) && periodicManager.identifiedSet.has(SHIELDS[shield].element));
+		if (id !== this.#testing) {
+			this.#testing = id;
+			this.#heldMs = 0;
+		}
+		if (id === undefined) return;
+		this.#heldMs = radiationManager.currentCpm >= SHIELDS[id].cpm ? this.#heldMs + deltaMs : 0;
+		if (this.#heldMs < SHIELD_HOLD_MS) return;
+		this.tested = [...this.tested, id];
+		this.#heldMs = 0;
 	}
 
 	private colonyAt(star: string) {

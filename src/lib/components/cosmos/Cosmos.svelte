@@ -444,6 +444,8 @@
 					<span class="text-[11px] text-white/40">Not measured yet</span>
 				{:else if SUPPORTED_BY_HULL.includes(star.kind)}
 					<span class="text-[11px] text-[#ffe9c4]/80">Calm, the hull holds</span>
+				{:else if galaxyManager.supportedKinds.includes(star.kind)}
+					<span class="text-[11px] text-[#ffe9c4]/80">{STAR_KINDS[star.kind].label}, the shield holds</span>
 				{:else}
 					<span class="text-[11px] text-white/50">{STAR_KINDS[star.kind].label}, too harsh for the hull</span>
 				{/if}

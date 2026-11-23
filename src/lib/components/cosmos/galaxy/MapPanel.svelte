@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { dev } from '$app/env';
 	import { NEARBY_STARS, type NearbyStar, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
-	import { DRIVE, SUPPORTED_BY_HULL } from '#data/starship.js';
+	import { DRIVE } from '#data/starship.js';
 	import { Hyperspace } from '#helpers/canvas/Hyperspace.js';
 	import { type MapStar, StarMap } from '#helpers/canvas/StarMap.js';
 	import { cosmosFx } from '#helpers/cosmosFx.js';
@@ -73,10 +73,10 @@
 	function lookOf(star: NearbyStar): MapStar['look'] {
 		if (star.id === 'sol') return 'home';
 		if (!galaxyManager.charts.includes(star.id)) return 'grey';
-		return SUPPORTED_BY_HULL.includes(star.kind) ? 'lit' : 'harsh';
+		return galaxyManager.supportedKinds.includes(star.kind) ? 'lit' : 'harsh';
 	}
 
-	/** A new array only when the measured stars change: the canvas skips its redraw while this identity holds. */
+	/** A new array only when the measured stars or the shields change: the canvas skips its redraw while this identity holds. */
 	const stars = $derived(
 		NEARBY_STARS.map((star): MapStar => {
 			const look = lookOf(star);
@@ -239,7 +239,7 @@
 			<p class="text-xs text-white/50">{DRIVE.name} · reach {DRIVE.reach} ly</p>
 			{#if !showFlight}
 				<ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-white/55">
-					<li class="flex items-center gap-1"><span class="text-[#ffe9c4]" aria-hidden="true">✦</span> Calm</li>
+					<li class="flex items-center gap-1"><span class="text-[#ffe9c4]" aria-hidden="true">✦</span> Safe</li>
 					<li class="flex items-center gap-1"><span class="text-white/60" aria-hidden="true">◎</span> Too harsh</li>
 					<li class="flex items-center gap-1"><span class="text-[#c8d6ff]/60" aria-hidden="true">•</span> Not measured</li>
 				</ul>

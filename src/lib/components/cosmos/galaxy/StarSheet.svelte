@@ -1,12 +1,16 @@
 <script lang="ts" module>
 	import { starDistance, STARS_BY_ID } from '#data/stars.js';
-	import { DRIVE, SUPPORTED_BY_HULL } from '#data/starship.js';
+	import { DRIVE, SHIELDS, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 
 	/** What keeps the ship from this star, empty when it can go. The reach is measured from Sol, as `galaxyManager.reachable` does. */
 	export function blocker(starId: string): string {
+		const { kind } = STARS_BY_ID[starId];
 		if (starId === galaxyManager.location) return 'The ship is here.';
-		if (!SUPPORTED_BY_HULL.includes(STARS_BY_ID[starId].kind)) return 'Too harsh for this hull.';
+		if (!galaxyManager.supportedKinds.includes(kind)) {
+			const shield = Object.values(SHIELDS).find(entry => entry.kind === kind);
+			return shield ? `Needs the ${shield.name}.` : 'Too harsh for this hull.';
+		}
 		if (starDistance('sol', starId) > DRIVE.reach) return "Out of the drive's reach.";
 		return galaxyManager.shipReady ? '' : "The ship isn't finished.";
 	}
@@ -27,7 +31,7 @@
 	let { onClose, starId }: Props = $props();
 
 	const star = $derived(STARS_BY_ID[starId]);
-	const safe = $derived(SUPPORTED_BY_HULL.includes(star.kind));
+	const safe = $derived(galaxyManager.supportedKinds.includes(star.kind));
 	const status = $derived(blocker(starId));
 	const subline = $derived(
 		[
@@ -85,7 +89,7 @@
 		</div>
 		<div>
 			<dt class="text-[11px] uppercase text-white/50">Radiation</dt>
-			<dd class={['font-mono text-sm', safe ? 'text-cosmos-reticle' : 'text-white/50']}>{safe ? 'Safe' : 'Too harsh'}</dd>
+			<dd class={['font-mono text-sm', safe ? 'text-cosmos-reticle' : 'text-white/50']}>{SUPPORTED_BY_HULL.includes(star.kind) ? 'Safe' : safe ? 'Shielded' : 'Too harsh'}</dd>
 		</div>
 	</dl>
 

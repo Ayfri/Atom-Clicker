@@ -42,6 +42,31 @@ export const STAR_CHART_TARGETS: readonly string[] = ['alpha_centauri', 'barnard
 export const CHARTS_NEEDED = STAR_CHART_TARGETS.length;
 /** Kinds of star the Orion hull survives without a shield. */
 export const SUPPORTED_BY_HULL: readonly StarKind[] = ['sunlike'];
+
+interface Shield {
+	/** Colonists paid to fit the shield once its reactor test passed. */
+	colonists: number;
+	/** Reactor output, in CPM, the core must hold for `SHIELD_HOLD_MS` in a row to pass the test. */
+	cpm: number;
+	/** Atomic number that must be identified before the test counts and the shield is bought. */
+	element: number;
+	/** The kind of star the shield lets the hull survive. */
+	kind: StarKind;
+	name: string;
+}
+
+/**
+ * The CPM must be held `SHIELD_HOLD_MS` in a row, because a peak can be touched for a second by pushing the control rods, which proves
+ * nothing. Holding it is a gesture the player knows from Ionize only until the reactor settles above the line on its own: a late reactor
+ * then passes the test in the background, which is accepted. 60,000 CPM is under what the late-game reactor holds (the cap is 126,000), so
+ * a fully upgraded reactor always passes.
+ */
+export const SHIELDS = {
+	flare_1: { colonists: 450, cpm: 60_000, element: zs('Pb')[0], kind: 'active', name: 'Flare shield I' },
+} as const satisfies Record<string, Shield>;
+export type ShieldId = keyof typeof SHIELDS;
+export const SHIELD_IDS = Object.keys(SHIELDS) as ShieldId[];
+export const SHIELD_HOLD_MS = 60_000;
 /** The stars are measured through it, so the charts wait for this part. */
 export const CHARTS_PART = 'telescope' satisfies PaidPartId;
 

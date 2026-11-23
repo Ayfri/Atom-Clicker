@@ -6,7 +6,7 @@ import type { GeneratorType } from '#data/generators.js';
 import type { IconName } from '#data/iconNames.js';
 import type { RealmType } from '#data/realms.js';
 import type { SiteId } from '#data/sites.js';
-import type { PaidPartId } from '#data/starship.js';
+import type { PaidPartId, ShieldId } from '#data/starship.js';
 import type { UpgradeCategory } from '#data/upgrades.js';
 import type { GameManager } from '#helpers/managers/GameManager.svelte.js';
 import type { IconStackSpec } from '#helpers/iconStacks.js';
@@ -185,10 +185,14 @@ export interface GalaxyState {
 	location: string;
 	/** Amount of each paid part's price already poured, in the price's own currency. */
 	parts: Partial<Record<PaidPartId, number>>;
+	/** Shields bought, each one lets the hull survive one more kind of star. */
+	shields: ShieldId[];
 	/** Body id (`star:index`) to its study level, a study under way is saved as done. There is no `studying` field. */
 	studies: Record<string, number>;
 	/** Star id to the body indices surveyed there in survey order, the colony world included. */
 	surveyed: Record<string, number[]>;
+	/** Shields whose reactor test passed, a shield can only be bought once it is here. */
+	tested: ShieldId[];
 	/** The trip under way, null while the ship stays. */
 	trip: GalaxyTrip | null;
 }

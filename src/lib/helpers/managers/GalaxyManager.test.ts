@@ -16,11 +16,14 @@ import {
 	PAID_PARTS,
 	type PaidPartId,
 	PART_IDS,
+	SHIELD_HOLD_MS,
+	SHIELDS,
 	SHIPYARD_ELEMENTS,
 	STAR_CHART_TARGETS,
 	tripMs,
 } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
+import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -56,7 +59,20 @@ afterAll(() => {
 
 afterEach(() => storage.clear());
 
-const EMPTY: GalaxyState = { body: null, charts: [], colonies: [], flight: null, introSeen: false, location: 'sol', parts: {}, studies: {}, surveyed: {}, trip: null };
+const EMPTY: GalaxyState = {
+	body: null,
+	charts: [],
+	colonies: [],
+	flight: null,
+	introSeen: false,
+	location: 'sol',
+	parts: {},
+	shields: [],
+	studies: {},
+	surveyed: {},
+	tested: [],
+	trip: null,
+};
 const ALL_ELEMENTS = [...new Set(PAID_PART_IDS.flatMap(id => PAID_PARTS[id].elements))];
 
 beforeEach(() => {
@@ -859,7 +875,8 @@ describe('survey', () => {
 		expect(galaxyManager.systems).toBe(1);
 	});
 
-	test('colonies, surveys and Colonists survive every prestige layer and an Ionize, a full reset empties them', () => {
+	test('colonies, surveys, shields and Colonists survive every prestige layer and an Ionize, a full reset empties them', () => {
+		galaxyManager.shields = galaxyManager.tested = ['flare_1'];
 		fullTauCetiRun();
 		const state = structuredClone(galaxyManager.getState());
 		const amounts = [colonists(), earned()];
@@ -1188,6 +1205,180 @@ describe('worlds', () => {
 			load();
 			expect(galaxyManager.studying).toBeNull();
 		});
+	});
+});
+
+describe('shields', () => {
+	const FLARE = SHIELDS.flare_1;
+	const HOLD = SHIELD_HOLD_MS / 1000;
+	const EPSILON = 'epsilon_eridani';
+	const withoutLead = () => {
+		periodicManager.identified = ALL_ELEMENTS.filter(z => z !== FLARE.element);
+	};
+
+	/** A flooded core on a fully upgraded reactor, which sits at its 126,000 CPM cap. */
+	const flood = () => {
+		radiationManager.upgradeLevels = { coolant_pumps: 20, fusion_ignition: 10 };
+		chromaticManager.upgradeLevels = { blue_coolant: 50 };
+		radiationManager.setControlRodLevel(1);
+		radiationManager.mass = 1e6;
+		expect(radiationManager.currentCpm).toBeGreaterThan(FLARE.cpm);
+	};
+	/** One game second per tick, the clock stays put because the hold only counts tick time. */
+	const hold = (seconds: number) => {
+		for (let i = 0; i < seconds; i++) galaxyManager.tick(T, 1000);
+	};
+	const pass = () => {
+		galaxyManager.tested = ['flare_1'];
+		currenciesManager.add(CurrenciesTypes.COLONISTS, FLARE.colonists);
+	};
+
+	describe('reactor test', () => {
+		test('passes after the CPM is held a whole minute in a row', () => {
+			flood();
+			hold(HOLD - 1);
+			expect(galaxyManager.tested).toEqual([]);
+			hold(1);
+			expect(galaxyManager.tested).toEqual(['flare_1']);
+		});
+
+		test('a tick below the CPM restarts the hold', () => {
+			flood();
+			hold(HOLD - 1);
+			radiationManager.mass = 0;
+			hold(1);
+			radiationManager.mass = 1e6;
+			hold(HOLD - 1);
+			expect(galaxyManager.tested).toEqual([]);
+			hold(1);
+			expect(galaxyManager.tested).toEqual(['flare_1']);
+		});
+
+		test('a tick that only moves the clock adds no held time', () => {
+			flood();
+			hold(HOLD - 1);
+			galaxyManager.tick(T + 3_600_000);
+			expect(galaxyManager.tested).toEqual([]);
+			hold(1);
+			expect(galaxyManager.tested).toEqual(['flare_1']);
+		});
+
+		test('waits for the element to be identified', () => {
+			withoutLead();
+			flood();
+			hold(2 * HOLD);
+			expect(galaxyManager.tested).toEqual([]);
+		});
+
+		test('a reload restarts the hold', () => {
+			flood();
+			hold(HOLD - 1);
+			galaxyManager.loadState(structuredClone(galaxyManager.getState()));
+			hold(HOLD - 1);
+			expect(galaxyManager.tested).toEqual([]);
+			hold(1);
+			expect(galaxyManager.tested).toEqual(['flare_1']);
+		});
+
+		test('60 real game ticks of a flooded core test the shield', () => {
+			flood();
+			for (let i = 0; i < HOLD - 1; i++) gameManager.tick(1000, true, true);
+			expect(galaxyManager.tested).toEqual([]);
+			gameManager.tick(1000, true, true);
+			expect(galaxyManager.tested).toEqual(['flare_1']);
+		});
+	});
+
+	describe('buyShield', () => {
+		test('is refused until the reactor test passed', () => {
+			currenciesManager.add(CurrenciesTypes.COLONISTS, FLARE.colonists);
+			expect(galaxyManager.buyShield('flare_1')).toBe(false);
+			expect(colonists()).toBe(FLARE.colonists);
+			expect(galaxyManager.shields).toEqual([]);
+		});
+
+		test('is refused with one Colonist short and without the element', () => {
+			galaxyManager.tested = ['flare_1'];
+			currenciesManager.add(CurrenciesTypes.COLONISTS, FLARE.colonists - 1);
+			expect(galaxyManager.buyShield('flare_1')).toBe(false);
+			currenciesManager.add(CurrenciesTypes.COLONISTS, 1);
+			withoutLead();
+			expect(galaxyManager.buyShield('flare_1')).toBe(false);
+			expect(colonists()).toBe(FLARE.colonists);
+			expect(galaxyManager.shields).toEqual([]);
+		});
+
+		test('takes exactly its price once, and a second purchase is refused', () => {
+			pass();
+			expect(galaxyManager.buyShield('flare_1')).toBe(true);
+			expect(colonists()).toBe(0);
+			expect(galaxyManager.shields).toEqual(['flare_1']);
+			currenciesManager.add(CurrenciesTypes.COLONISTS, FLARE.colonists);
+			expect(galaxyManager.buyShield('flare_1')).toBe(false);
+			expect(colonists()).toBe(FLARE.colonists);
+			expect(galaxyManager.shields).toEqual(['flare_1']);
+		});
+	});
+
+	describe('reach', () => {
+		test('an active star opens to the ship once the shield is bought', () => {
+			readyShip();
+			expect(STAR_CHART_TARGETS).toContain(EPSILON);
+			expect(galaxyManager.reachable).not.toContain(EPSILON);
+			expect(galaxyManager.canLaunch(EPSILON)).toBe(false);
+			expect(galaxyManager.launch(EPSILON, T)).toBe(false);
+			pass();
+			galaxyManager.buyShield('flare_1');
+			expect(galaxyManager.reachable).toContain(EPSILON);
+			expect(galaxyManager.canLaunch(EPSILON)).toBe(true);
+			expect(galaxyManager.launch(EPSILON, T)).toBe(true);
+		});
+	});
+
+	describe('save', () => {
+		const epsilon = (): GalaxyState => ({
+			...EMPTY,
+			charts: [...STAR_CHART_TARGETS],
+			colonies: [{ at: T, pieces: [], settled: false, star: EPSILON }],
+			location: EPSILON,
+			shields: ['flare_1'],
+			surveyed: { [EPSILON]: [generateSystem(STARS_BY_ID[EPSILON]).colony] },
+			tested: ['flare_1'],
+		});
+
+		test('both lists round trip through both saves', () => {
+			pass();
+			galaxyManager.buyShield('flare_1');
+			const state = structuredClone(galaxyManager.getState());
+			expect(state).toMatchObject({ shields: ['flare_1'], tested: ['flare_1'] });
+			gameManager.resetAll();
+			galaxyManager.loadState(state);
+			expect(galaxyManager.getState()).toEqual(state);
+
+			storage.set(SAVE_KEY, serializeSaveState(gameManager.getCurrentState()));
+			gameManager.resetAll();
+			gameManager.loadSaveData(loadSavedState().state!);
+			expect(galaxyManager.getState()).toEqual(state);
+		});
+
+		test('a location and a colony at an active star survive with the shield', () => {
+			galaxyManager.loadState(epsilon());
+			expect(galaxyManager.getState()).toEqual(epsilon());
+		});
+
+		test('the same save without the shield drops the colony and the location', () => {
+			galaxyManager.loadState({ ...epsilon(), shields: [], tested: [] });
+			expect(galaxyManager.getState()).toEqual({ ...EMPTY, charts: [...STAR_CHART_TARGETS] });
+		});
+
+		test('drops unknown ids and duplicates, and a bought shield counts as tested', () => {
+			galaxyManager.loadState({ ...EMPTY, shields: ['flare_1', 'flare_1', 'ghost', 7] as never, tested: ['phantom', 'constructor'] as never });
+			expect(galaxyManager.shields).toEqual(['flare_1']);
+			expect(galaxyManager.tested).toEqual(['flare_1']);
+			galaxyManager.loadState({ ...EMPTY, shields: 'flare_1' as never, tested: 'flare_1' as never });
+			expect(galaxyManager.getState()).toEqual(EMPTY);
+		});
+
 	});
 });
 
