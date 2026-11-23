@@ -21,7 +21,8 @@
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { reveal } from '#helpers/reveals.svelte.js';
 	import { getItem, getJSON, setItem } from '#helpers/safeLocalStorage.js';
-	import type { CosmosQuality, CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
+	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
+	import type { CosmosQuality } from '#lib/cosmos/sceneStage.svelte.js';
 	import type { SystemScene } from '#lib/cosmos/system/SystemScene.svelte.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
@@ -580,7 +581,7 @@
 			in:fly|global={{ delay: 450, duration: 400, y: -12 }}
 		>
 			{#if dev && view}
-				<p class="font-mono text-[10px] text-white/35 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{view.backend} · {view.fps} fps</p>
+				<p class="font-mono text-[10px] text-white/35 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{view.stage.backend} · {view.stage.fps} fps</p>
 			{/if}
 			<div
 				class="order-last flex w-full flex-col items-center text-center [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:absolute sm:inset-x-0 sm:top-0 sm:order-none sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]"

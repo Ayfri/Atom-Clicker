@@ -296,7 +296,7 @@
 
 {#snippet sceneTools(scene: CosmosScene)}
 	<div class="flex flex-col gap-2 text-xs">
-		<span class="font-mono text-white/50">{scene.backend} · {scene.fps} fps · {scene.mode}</span>
+		<span class="font-mono text-white/50">{scene.stage.backend} · {scene.stage.fps} fps · {scene.mode}</span>
 		<div class="flex flex-wrap items-center gap-1.5">
 			<button class={btn} disabled={benching || scene.mode !== 'overview'} onclick={renderBench} title="Times every rendering variant, from the overview">
 				{benching ? 'Benching…' : 'Render bench'}

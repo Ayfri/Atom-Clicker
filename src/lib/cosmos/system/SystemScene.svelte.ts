@@ -1,29 +1,20 @@
-import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { pass, texture, uniform, vec3 } from 'three/tsl';
+import { texture, uniform, vec3 } from 'three/tsl';
 import {
 	BufferGeometry,
 	DataTexture,
 	Float32BufferAttribute,
 	Line,
 	LineDashedNodeMaterial,
-	type Material,
 	MathUtils,
 	Matrix4,
-	Mesh,
-	NeutralToneMapping,
-	type Node,
-	NodeUpdateType,
 	type Object3D,
-	PerspectiveCamera,
-	RenderPipeline,
 	type RenderTarget,
-	Scene,
-	Sprite,
+	type Sprite,
 	SRGBColorSpace,
 	type Texture,
 	type TextureNode,
 	Vector3,
-	WebGPURenderer,
+	type WebGPURenderer,
 } from 'three/webgpu';
 import { SOL, STARS_BY_ID } from '#data/stars.js';
 import { PART_IDS, STAR_CHART_TARGETS } from '#data/starship.js';
@@ -33,12 +24,11 @@ import { perfTracker } from '#helpers/perf/perfTracker.js';
 import type { GalaxyTrip } from '#lib/types/game.js';
 import { Body, type BodyLook, type BodyObject } from '../bodies.js';
 import { type ChartSpot, ChartStar, chartStarField, nearestChartStar } from '../chartStar.js';
-import type { CosmosQuality } from '../CosmosScene.svelte.js';
 import { Eyepiece, type EyepieceHud, MIN_ELONGATION, SKY_DRIFT } from '../eyepiece.js';
 import { loadSurface } from '../maps.js';
 import { OrbitRig, ZOOM_EASE } from '../orbitRig.js';
 import { DAY_MS, J2000, orbitFade } from '../orbits.js';
-import { stopLoop } from '../renderLoop.js';
+import { BLOOM_STRENGTH, type CosmosQuality, createRenderer, MAX_PIXEL_RATIO, SceneStage } from '../sceneStage.svelte.js';
 import { centerOf, detail, exposure, glare, realism, REALISTIC_PACE, releaseCenter } from '../shading.js';
 import { Sky } from '../sky.js';
 import { EARTH_ORBIT, ORIGIN, SKY_DISTANCE, STAR_DISTANCE, TURN, UP } from '../space.js';
@@ -90,7 +80,6 @@ interface Flight {
 
 const BLOOM_EVERY = 2;
 const BLOOM_SCALE = 0.5;
-const BLOOM_STRENGTH = 0.65;
 /** From the colony's sky the bloom stays a soft halo, the star would dazzle the player hunting for the Sun. */
 const SKY_BLOOM_STRENGTH = 0.25;
 /** Zoom range of the colony's sky, a wider view stretches it like a fisheye. */
@@ -104,7 +93,6 @@ const SKY_FOV = 50;
 const SUN_FOV = 30;
 /** The flight to the sky lands looking this far past the Sun, so the player has to find it. */
 const SKY_AIM = { pitch: 0.35, yaw: 1.1 } as const;
-const MAX_PIXEL_RATIO = 1.5;
 /** Limiting magnitude of the sky seen from a star: the bright field and the Milky Way, no faint stars and no deep-sky objects. */
 const SKY_LIMIT = 5;
 /** Screen radius under which a body still counts as tapped, so a far planet stays easy to pick. */
@@ -128,10 +116,7 @@ const LABEL_BOX = { height: 44, spacing: 4, width: 124 };
  * a quarter of that distance gets twice the light and one at four times it half, outer worlds stay readable.
  */
 const EXPOSURE_ADAPTATION = 0.5;
-/** OrbitControls' damping keeps the view moving for about this long after the last input. */
-const INPUT_SETTLE = 1500;
 const ORBIT_FADE = 0.2;
-const IDLE_FRAME = 1000 / 30;
 const INTRO_SECONDS = 2.5;
 const FLY_SECONDS = 2.2;
 /** On a phone (under `breakpoint` px) the followed body sits at `height` of the screen's height, clear of the cards on the bottom half. */
@@ -164,7 +149,6 @@ const direction = (yaw: number, pitch: number, out: Vector3) => out.setFromSpher
  * @example const scene = await SystemScene.create(canvas, { hud, onSun, onZoomOut, orbits: true, shipBody: 2, signals: [], star: 'tau_ceti', surveyed: [2], trip: null });
  */
 export class SystemScene {
-	backend = $state('');
 	/** The star whose name is up, with its screen position in client px: hovered by a mouse or tapped on a touch screen. */
 	chartLabel = $state<ChartSpot | null>(null);
 	/** The Sun is inside the reticle but too faint at this zoom. */
@@ -173,7 +157,6 @@ export class SystemScene {
 	focused = $state<number | null>(null);
 	/** The camera is in a flight, the Sky button only starts from a settled view. */
 	flying = $state(false);
-	fps = $state(0);
 	/** The pointer is over something a tap picks. */
 	hovered = $state(false);
 	mode = $state<SystemMode>('intro');
@@ -188,6 +171,7 @@ export class SystemScene {
 
 	/** Signal labels of the HUD by body index: `#placeLabels` writes their transform after each render. */
 	readonly labels = new Map<number, HTMLElement>();
+	readonly stage: SceneStage;
 	readonly star: string;
 
 	/** Where the camera looks while it looks around: the look point of the flight to the sky, and the scratch of `#updateSky`. */
@@ -205,9 +189,7 @@ export class SystemScene {
 	/** Bodies whose texture is baked. */
 	readonly #baked = new Set<number>();
 	readonly #blank = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
-	readonly #bloom: ReturnType<typeof bloom>;
 	readonly #bodies: Body<BodyObject>[] = [];
-	readonly #camera = new PerspectiveCamera(OVERVIEW_FOV, 1, 0.05, 8000);
 	readonly #canvas: HTMLCanvasElement;
 	/** The Sun and the chart targets as seen from this star, their directions fixed for the whole visit. */
 	readonly #chartStars: readonly ChartStar[];
@@ -230,14 +212,10 @@ export class SystemScene {
 	readonly #onZoomOut: () => void;
 	/** Scratch of `#placeLabels`. */
 	readonly #parentSpot = new Vector3();
-	readonly #pipeline: RenderPipeline;
 	/** The fingers and the mouse button held down while looking around, which turn the view or zoom it. */
 	readonly #pointers = new Map<number, { x: number; y: number }>();
 	readonly #projected = new Vector3();
-	readonly #renderer: WebGPURenderer;
-	readonly #resize: ResizeObserver;
 	readonly #rig: OrbitRig;
-	readonly #scene = new Scene();
 	readonly #ship = new Starship();
 	/** Scratch of `#placeShip`. */
 	readonly #shipFrame = { back: new Vector3(), basis: new Matrix4(), from: new Vector3(), nose: new Vector3(), to: new Vector3(), toStar: new Vector3(), up: new Vector3() };
@@ -253,8 +231,6 @@ export class SystemScene {
 	readonly #tripLine: Line<BufferGeometry, LineDashedNodeMaterial>;
 	/** Scratch of `#viewFrom`, whose result only lives until the flight has read it. */
 	readonly #viewFrame = { along: new Vector3(), fromStar: new Vector3(), view: new Vector3() };
-	readonly #withBloom: Node;
-	readonly #withoutBloom: Node;
 
 	/**
 	 * Where the pointer or finger is that raised `chartLabel`, how far the star may drift from it, the seconds left and the canvas's place when
@@ -266,25 +242,18 @@ export class SystemScene {
 	#flight: Flight | null = null;
 	/** Field of view the colony's sky eases toward, zoomed by the wheel and a pinch. */
 	#fovGoal = SKY_FOV;
-	#fpsFrames = 0;
-	#fpsTime = 0;
 	/** Build share of every colony piece, null while there is no colony: the station and the base only exist with one. */
 	#fractions: readonly number[] | null;
-	#lastInput = 0;
-	#lastRender = 0;
-	#lastTime = 0;
 	#paused = false;
 	#pitch = 0;
 	/** Where a pointer went down, a release close to it is a tap. */
 	#press: { x: number; y: number } | null = null;
-	#qualityProbe = { frames: 0, time: 0 };
 	/** Bodies to bake, the next one first. */
 	#queue: number[] = [];
 	/** What `realism` eases toward, 1 for the real sunlight. */
 	#realismGoal = 0;
 	/** The farthest the orbit controls zoom out. */
 	#reach = 0;
-	#renders = 0;
 	/** Bodies growing in after their survey. */
 	#revealing: Body<BodyObject>[] = [];
 	#shipBody: number;
@@ -313,8 +282,8 @@ export class SystemScene {
 		this.#eyepiece = new Eyepiece(hud);
 		this.#onSun = onSun;
 		this.#onZoomOut = onZoomOut;
-		this.#renderer = renderer;
-		this.backend = 'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL 2';
+		this.stage = new SceneStage(canvas, renderer, () => this.#fit());
+		this.stage.bloom.setResolutionScale(BLOOM_SCALE);
 		this.star = star;
 		this.#shipBody = shipBody;
 		this.#fractions = pieces;
@@ -346,13 +315,13 @@ export class SystemScene {
 			const parent = body.parent === null ? undefined : this.#looks[body.parent];
 			const drawn = new Body(object, this.#looks[body.index], parent, false, false, node.rgb, sinceJ2000);
 			this.#bodies.push(drawn);
-			this.#scene.add(drawn.group);
-			if (drawn.orbit) this.#scene.add(drawn.orbit);
+			this.stage.scene.add(drawn.group);
+			if (drawn.orbit) this.stage.scene.add(drawn.orbit);
 		}
 		const planets = this.#bodies.filter(body => body.around === 'sun');
 		const reach = Math.max(...planets.map(({ look }) => look.distance * (1 + (look.eccentricity ?? 0))));
 		this.#reach = reach * 1.8;
-		this.#camera.far = reach * 3.6 + SKY_DISTANCE;
+		this.stage.camera.far = reach * 3.6 + SKY_DISTANCE;
 
 		const { radius, tint } = starLook(nearby);
 		this.#sun = new Sun(sunMasks, { radius, tint });
@@ -374,27 +343,19 @@ export class SystemScene {
 		this.#tripLine = new Line(route, dashed);
 		this.#tripLine.frustumCulled = false;
 		this.#tripLine.visible = false;
-		this.#scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, this.#station.group, this.#dot, this.#tripLine, this.#signal, ...this.#signalSprites);
+		this.stage.scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, this.#station.group, this.#dot, this.#tripLine, this.#signal, ...this.#signalSprites);
 		/** The base is a child of the world's mesh, so it turns with the surface. */
 		this.#site = siteOf(system.bodies[system.colony].seed);
 		this.#base.place(this.#site, this.#looks[system.colony].radius);
 		this.#bodies[system.colony].mesh.add(this.#base.group);
 		this.setPieces(pieces);
 
-		const sceneColor = pass(this.#scene, this.#camera).getTextureNode('output');
-		this.#bloom = bloom(sceneColor, BLOOM_STRENGTH, 0.3, 1);
-		this.#bloom.setResolutionScale(BLOOM_SCALE);
-		this.#withoutBloom = sceneColor;
-		this.#withBloom = sceneColor.add(this.#bloom);
-		this.#pipeline = new RenderPipeline(renderer, this.#withBloom);
-
-		this.#rig = new OrbitRig(this.#camera, canvas);
+		this.#rig = new OrbitRig(this.stage.camera, canvas);
 
 		this.orbits = orbits;
 		orbitFade.value = orbits ? 1 : 0;
 		this.#placeBodies();
 		this.#placeShip();
-		this.#resize = new ResizeObserver(() => this.#fit());
 		this.#fit();
 
 		/** The colony world is known from Earth, so it is drawn from the start, surveyed or not. Then the surveyed bodies, then the signals so a survey finds its texture ready. */
@@ -413,18 +374,20 @@ export class SystemScene {
 	 * before rethrowing, so a retry starts from nothing.
 	 */
 	static async create(canvas: HTMLCanvasElement, options: SystemOptions) {
-		/** Reversed float depth, like the Solar System's scene, which needs it out to Pluto's orbit. */
-		const renderer = new WebGPURenderer({ antialias: true, canvas, forceWebGL: options.webgl, reversedDepthBuffer: true });
+		const renderer = createRenderer(canvas, { forceWebGL: options.webgl });
 		let scene: SystemScene | undefined;
 		try {
-			/** Neutral keeps the flat cartoon colors as picked. */
-			renderer.toneMapping = NeutralToneMapping;
-			renderer.setClearColor(0x000000, 1);
-			renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
 			const [sunMasks, milkyWay] = await Promise.all([loadSurface('sun').catch(() => null), loadSurface('sky').catch(() => null), renderer.init()]);
 			const built = new SystemScene(canvas, renderer, options, sunMasks, milkyWay);
 			scene = built;
-			built.#listen();
+			built.stage.listen({
+				down: built.#onPointerDown,
+				frame: built.#frame,
+				move: built.#onPointerMove,
+				up: built.#onPointerUp,
+				visibility: built.#onVisibility,
+				wheel: built.#onWheel,
+			});
 			const archetypes = new Set(generateSystem(STARS_BY_ID[options.star]).bodies.map(body => body.archetype));
 			/** A bake closed mid-way leaves the GPU call without its target, which is no error to report. */
 			built.#baker.compile(archetypes).then(
@@ -434,7 +397,7 @@ export class SystemScene {
 			/** The build and the first render are two tasks with a frame in between, the delay queues the render behind the timers that came due. */
 			await new Promise<void>(resolve => setTimeout(resolve, 1));
 			built.#compileHidden();
-			built.#start();
+			built.stage.run(true);
 			return built;
 		} catch (error) {
 			/** A renderer that never initialized has nothing to dispose and rejects. */
@@ -445,28 +408,14 @@ export class SystemScene {
 	}
 
 	dispose() {
-		stopLoop(this.#renderer);
-		this.#resize.disconnect();
-		this.#canvas.removeEventListener('pointerdown', this.#onPointerDown);
-		this.#canvas.removeEventListener('wheel', this.#onWheel, { capture: true });
-		window.removeEventListener('pointermove', this.#onPointerMove);
-		window.removeEventListener('pointerup', this.#onPointerUp);
-		window.removeEventListener('pointercancel', this.#onPointerUp);
-		document.removeEventListener('visibilitychange', this.#onVisibility);
 		this.#rig.dispose();
-		this.#scene.traverse(object => {
-			if (!(object instanceof Mesh || object instanceof Sprite || object instanceof Line)) return;
-			object.geometry.dispose();
-			(object.material as Material).dispose();
-		});
 		for (const target of this.#targets.values()) target.dispose();
 		this.#baker.dispose();
 		this.#blank.dispose();
 		for (const map of this.#maps) map.dispose();
 		/** Only the ids of this system, the Earth's uniform belongs to the Solar System's shaders. */
 		for (const { object } of this.#bodies) releaseCenter(object.id);
-		this.#pipeline.dispose();
-		this.#renderer.dispose();
+		this.stage.dispose();
 	}
 
 	/** Flies to the ship and follows it from then on, also along a trip. Does nothing when the camera is already on it. */
@@ -543,7 +492,7 @@ export class SystemScene {
 		const { height, width } = this.#size;
 		const drawn = [{ id: 'sun', position: ORIGIN }, ...this.#bodies.filter(body => body.group.visible).map(body => ({ id: body.object.id, position: body.group.position }))];
 		return drawn.flatMap(({ id, position }) => {
-			const projected = this.#projected.copy(position).project(this.#camera);
+			const projected = this.#projected.copy(position).project(this.stage.camera);
 			if (projected.z > 1 || Math.abs(projected.x) > 0.95 || Math.abs(projected.y) > 0.95) return [];
 			return [{ id, x: ((projected.x + 1) / 2) * width, y: ((1 - projected.y) / 2) * height }];
 		});
@@ -610,15 +559,15 @@ export class SystemScene {
 	 */
 	setQuality(quality: CosmosQuality) {
 		const high = quality === 'high';
-		this.#qualityProbe.frames = -1;
+		this.stage.endProbe();
 		this.quality = quality;
 		detail.value = high ? 1 : 0;
 		this.#sky.setQuality(high);
-		this.#scene.traverse(object => {
+		this.stage.scene.traverse(object => {
 			if (object.userData.highOnly) object.visible = high;
 		});
 		this.#applyGlare();
-		this.#renderer.setPixelRatio(high ? Math.min(devicePixelRatio, MAX_PIXEL_RATIO) : 1);
+		this.stage.renderer.setPixelRatio(high ? Math.min(devicePixelRatio, MAX_PIXEL_RATIO) : 1);
 		this.#fit();
 		for (const index of this.#baked) if (!this.#queue.includes(index)) this.#queue.push(index);
 	}
@@ -649,7 +598,7 @@ export class SystemScene {
 
 	/** Eases the exposure toward the viewed point's distance from the star (the camera's during a flight), never under 3 star radii. `ease` 1 jumps there. */
 	#adaptExposure(ease: number) {
-		const viewed = this.#flight || this.mode !== 'overview' ? this.#camera.position : this.#rig.controls.target;
+		const viewed = this.#flight || this.mode !== 'overview' ? this.stage.camera.position : this.#rig.controls.target;
 		const distance = Math.max(viewed.length(), this.#sun.radius * 3);
 		const goal = 2 * Math.log(this.#habitable) + EXPOSURE_ADAPTATION * 2 * Math.log(distance / this.#habitable);
 		exposure.value = Math.exp(MathUtils.lerp(Math.log(exposure.value), goal, ease));
@@ -659,13 +608,7 @@ export class SystemScene {
 	#applyGlare() {
 		const high = this.quality === 'high';
 		this.#sun.corona = high;
-		this.#bloom.strength.value = this.#looking ? SKY_BLOOM_STRENGTH : BLOOM_STRENGTH;
-		const output = high ? this.#withBloom : this.#withoutBloom;
-		if (this.#pipeline.outputNode === output) return;
-		this.#pipeline.outputNode = output;
-		this.#pipeline.needsUpdate = true;
-		/** The rebuild registers the bloom for frame updates only if its next render has it on, built on a skipped frame it froze on a stale glare. */
-		this.#renders = -1;
+		this.stage.setBloom(high, this.#looking ? SKY_BLOOM_STRENGTH : BLOOM_STRENGTH);
 	}
 
 	/** Bakes the next body of the queue, once the shaders are compiled. A body surveyed meanwhile then shows, growing in or not. */
@@ -686,7 +629,7 @@ export class SystemScene {
 
 	/** Where a chart star is on the screen, null behind the camera or past the edge of the view. A star is a direction, so it never moves with the camera. */
 	#chartSpot({ direction, star }: ChartStar, rect: Pick<DOMRect, 'height' | 'left' | 'top' | 'width'>): ChartSpot | null {
-		const projected = this.#skyPoint(direction, this.#projected).project(this.#camera);
+		const projected = this.#skyPoint(direction, this.#projected).project(this.stage.camera);
 		if (projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) return null;
 		return { id: star.id, x: rect.left + ((1 + projected.x) * rect.width) / 2, y: rect.top + ((1 - projected.y) * rect.height) / 2 };
 	}
@@ -714,15 +657,13 @@ export class SystemScene {
 
 	#fit() {
 		const { clientHeight, clientWidth } = this.#canvas;
-		if (!clientWidth || !clientHeight) return;
+		if (!this.stage.resize(clientWidth, clientHeight)) return;
 		this.#size.height = clientHeight;
 		this.#size.width = clientWidth;
-		this.#renderer.setSize(clientWidth, clientHeight, false);
-		this.#camera.aspect = clientWidth / clientHeight;
 		/** The colony's sky is centered: the reticle sits in the middle of the screen, so the hold zone must too. */
-		if (!this.observing && innerWidth < FOCUS_SHIFT.breakpoint) this.#camera.setViewOffset(clientWidth, clientHeight, 0, clientHeight * (0.5 - FOCUS_SHIFT.height), clientWidth, clientHeight);
-		else this.#camera.clearViewOffset();
-		this.#camera.updateProjectionMatrix();
+		if (!this.observing && innerWidth < FOCUS_SHIFT.breakpoint) this.stage.camera.setViewOffset(clientWidth, clientHeight, 0, clientHeight * (0.5 - FOCUS_SHIFT.height), clientWidth, clientHeight);
+		else this.stage.camera.clearViewOffset();
+		this.stage.camera.updateProjectionMatrix();
 	}
 
 	#flyToShip(duration: number) {
@@ -744,8 +685,8 @@ export class SystemScene {
 		this.#warp = null;
 		this.flying = true;
 		this.#rig.release();
-		const fromPosition = this.#camera.position.clone();
-		const fromLook = this.#camera.getWorldDirection(new Vector3()).multiplyScalar(10).add(fromPosition);
+		const fromPosition = this.stage.camera.position.clone();
+		const fromLook = this.stage.camera.getWorldDirection(new Vector3()).multiplyScalar(10).add(fromPosition);
 		this.#flight = { duration, elapsed: 0, fromLook, fromPosition, onEnd, toLook: look, toPosition: to };
 	}
 
@@ -759,13 +700,9 @@ export class SystemScene {
 	}
 
 	#frame = (now: number) => {
-		/** A few ms of slack so a 60 Hz display renders every other frame instead of drifting between one and two. */
-		const idle = (this.mode === 'overview' || this.mode === 'sun') && !this.#flight && now - this.#lastInput > INPUT_SETTLE;
-		/** Skipped before any scene work, and `#lastTime` stays put so the next frame's dt covers the skipped time. */
-		if (idle && now - this.#lastRender < IDLE_FRAME - 4) return;
+		const dt = this.stage.tick(now, (this.mode === 'overview' || this.mode === 'sun') && !this.#flight);
+		if (dt === null) return;
 		const start = performance.now();
-		const dt = this.#lastTime ? Math.min((now - this.#lastTime) / 1000, 0.1) : 0;
-		this.#lastTime = now;
 		this.#simTime += dt * REALISTIC_PACE ** realism.value;
 		this.#placeBodies();
 		this.#placeShip();
@@ -787,13 +724,12 @@ export class SystemScene {
 		}
 		this.#bakeNext();
 
-		this.#lastRender = now;
 		this.#placeOutposts();
 		this.#placeSignals();
 		this.#render();
 		this.#placeLabels();
 		if (this.chartLabel) this.#followChartLabel(dt);
-		this.#measure(dt, idle);
+		if (this.stage.measure(dt, this.mode !== 'intro') && this.quality === 'high') this.setQuality('low');
 		perfTracker.track('canvas:system', start);
 	};
 
@@ -827,22 +763,11 @@ export class SystemScene {
 		this.#pointers.clear();
 		this.#bodies[this.#colony].mesh.visible = true;
 		this.#showOrbitLines(this.orbits);
-		this.#camera.fov = OVERVIEW_FOV;
+		this.stage.camera.fov = OVERVIEW_FOV;
 		this.#fovGoal = SKY_FOV;
 		this.mode = 'intro';
 		this.#fit();
 		this.#applyGlare();
-	}
-
-	/** Attached once the scene is built, so a build that throws leaves nothing registered for `dispose` to miss. */
-	#listen() {
-		this.#resize.observe(this.#canvas);
-		this.#canvas.addEventListener('pointerdown', this.#onPointerDown);
-		this.#canvas.addEventListener('wheel', this.#onWheel, { capture: true, passive: false });
-		window.addEventListener('pointermove', this.#onPointerMove);
-		window.addEventListener('pointerup', this.#onPointerUp);
-		window.addEventListener('pointercancel', this.#onPointerUp);
-		document.addEventListener('visibilitychange', this.#onVisibility);
 	}
 
 	/** The camera stands on the colony world and the player turns it by hand, looking for the Sun or at it. */
@@ -855,7 +780,7 @@ export class SystemScene {
 		const previous = this.#pointers.get(event.pointerId);
 		if (!previous) return;
 		if (this.#pointers.size === 1) {
-			const perPixel = MathUtils.degToRad(this.#camera.fov / this.#size.height);
+			const perPixel = MathUtils.degToRad(this.stage.camera.fov / this.#size.height);
 			this.#yaw += (event.clientX - previous.x) * perPixel;
 			this.#pitch = MathUtils.clamp(this.#pitch + (event.clientY - previous.y) * perPixel, -MAX_PITCH, MAX_PITCH);
 		} else {
@@ -869,32 +794,10 @@ export class SystemScene {
 		previous.y = event.clientY;
 	}
 
-	/**
-	 * Counts rendered frames for the FPS readout, and drops to low quality once if the first seconds after the intro run slow. Idle frames
-	 * (capped at 30 Hz on purpose) never feed the probe. It reads the frame interval, not the CPU time of a frame: WebGPU queues the GPU
-	 * work without waiting for it, so a GPU-bound phone would look fast.
-	 */
-	#measure(dt: number, idle: boolean) {
-		this.#fpsFrames++;
-		this.#fpsTime += dt;
-		if (this.#fpsTime >= 1) {
-			this.fps = Math.round(this.#fpsFrames / this.#fpsTime);
-			this.#fpsFrames = 0;
-			this.#fpsTime = 0;
-		}
-		const probe = this.#qualityProbe;
-		if (idle || this.mode === 'intro' || probe.frames < 0) return;
-		probe.frames++;
-		probe.time += dt;
-		if (probe.frames < 90) return;
-		if (probe.time / probe.frames > 1 / 40 && this.quality === 'high') this.setQuality('low');
-		probe.frames = -1;
-	}
-
 	#onPointerDown = (event: PointerEvent) => {
 		/** A touch pinch goes through OrbitControls, a pending wheel goal would fight it. */
 		this.#rig.stopZoom();
-		this.#lastInput = event.timeStamp;
+		this.stage.input(event.timeStamp);
 		this.#setChartLabel(null);
 		this.#press = { x: event.clientX, y: event.clientY };
 		if (this.#looking) this.#pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -902,7 +805,7 @@ export class SystemScene {
 	};
 
 	#onPointerMove = (event: PointerEvent) => {
-		if (event.buttons) this.#lastInput = event.timeStamp;
+		if (event.buttons) this.stage.input(event.timeStamp);
 		if (this.#looking) return this.#lookAround(event);
 		if (event.pointerType === 'mouse' && !event.buttons) {
 			const pointing = this.mode === 'overview' && !this.#flight && event.target === this.#canvas;
@@ -934,16 +837,13 @@ export class SystemScene {
 		perfTracker.track('input:system-tap', start);
 	};
 
-	#onVisibility = () => {
-		if (document.hidden || this.#paused) stopLoop(this.#renderer);
-		else this.#start();
-	};
+	#onVisibility = () => this.stage.run(!document.hidden && !this.#paused);
 
 	/** Registered on the capture phase so it stops OrbitControls' own wheel handler, which jumps a whole step per notch. */
 	#onWheel = (event: WheelEvent) => {
 		event.preventDefault();
 		event.stopImmediatePropagation();
-		this.#lastInput = event.timeStamp;
+		this.stage.input(event.timeStamp);
 		const factor = Math.exp(event.deltaY * 0.0008);
 		if (this.#looking) return this.#zoom(factor);
 		if (this.mode !== 'overview' || this.#flight) return;
@@ -1025,13 +925,13 @@ export class SystemScene {
 		const rect = this.#canvas.getBoundingClientRect();
 		const x = clientX - rect.left - rect.width / 2;
 		const y = clientY - rect.top - rect.height / 2;
-		const halfView = Math.tan(MathUtils.degToRad(this.#camera.fov) / 2);
+		const halfView = Math.tan(MathUtils.degToRad(this.stage.camera.fov) / 2);
 		let best: { index: number | null; size: number } | undefined;
 		for (const index of [null, ...this.#bodies.flatMap((body, i) => (body.group.visible || this.#signalSprites[i].visible ? [i] : []))]) {
 			const position = this.#positionOf(index);
-			const projected = this.#projected.copy(position).project(this.#camera);
+			const projected = this.#projected.copy(position).project(this.stage.camera);
 			if (projected.z > 1) continue;
-			const size = Math.max(PICK_RADIUS, (this.#radiusOf(index) / (position.distanceTo(this.#camera.position) * halfView)) * (rect.height / 2));
+			const size = Math.max(PICK_RADIUS, (this.#radiusOf(index) / (position.distanceTo(this.stage.camera.position) * halfView)) * (rect.height / 2));
 			const hit = Math.hypot(x - (projected.x * rect.width) / 2, y + (projected.y * rect.height) / 2) <= size;
 			if (hit && (!best || size < best.size)) best = { index, size };
 		}
@@ -1054,7 +954,7 @@ export class SystemScene {
 		this.#station.group.visible = colony;
 		const center = this.#bodies[this.#colony].group.position;
 		const radius = this.#looks[this.#colony].radius;
-		const distance = center.distanceTo(this.#camera.position);
+		const distance = center.distanceTo(this.stage.camera.position);
 		const near = colony && distance < BASE_RANGE * radius;
 		this.#base.group.visible = near;
 		this.#dot.visible = colony && !near;
@@ -1067,7 +967,7 @@ export class SystemScene {
 		/** Lifted off the surface so the world's own depth doesn't hide it. */
 		const { position } = this.#dot;
 		this.#base.group.getWorldPosition(position).sub(center).setLength(radius * 1.02).add(center);
-		this.#dot.scale.setScalar((2 * Math.tan(MathUtils.degToRad(this.#camera.fov) / 2) * position.distanceTo(this.#camera.position) * BASE_DOT) / this.#size.height);
+		this.#dot.scale.setScalar((2 * Math.tan(MathUtils.degToRad(this.stage.camera.fov) / 2) * position.distanceTo(this.stage.camera.position) * BASE_DOT) / this.#size.height);
 	}
 
 	/**
@@ -1078,12 +978,12 @@ export class SystemScene {
 	#placeLabels() {
 		const { height: canvasHeight, width: canvasWidth } = this.#size;
 		const { height, spacing, width } = LABEL_BOX;
-		const halfView = Math.tan(MathUtils.degToRad(this.#camera.fov) / 2);
+		const halfView = Math.tan(MathUtils.degToRad(this.stage.camera.fov) / 2);
 		const placed = this.#labelBoxes;
 		let count = 0;
 		for (const [index, label] of this.labels) {
 			const position = this.#bodies[index].group.position;
-			const projected = this.#projected.copy(position).project(this.#camera);
+			const projected = this.#projected.copy(position).project(this.stage.camera);
 			const shown = this.#signals.includes(index) && projected.z <= 1 && Math.abs(projected.x) < 0.95 && Math.abs(projected.y) < 0.95;
 			/** Hidden labels also leave the tab order and the accessibility tree. */
 			label.style.visibility = shown ? 'visible' : 'hidden';
@@ -1095,10 +995,10 @@ export class SystemScene {
 			const parent = this.#generated[index].parent;
 			if (parent !== null && this.#bodies[parent].group.visible) {
 				const parentPosition = this.#bodies[parent].group.position;
-				const spot = this.#parentSpot.copy(parentPosition).project(this.#camera);
+				const spot = this.#parentSpot.copy(parentPosition).project(this.stage.camera);
 				const parentX = ((spot.x + 1) / 2) * canvasWidth;
 				const parentY = ((1 - spot.y) / 2) * canvasHeight;
-				const radius = (this.#looks[parent].radius / (parentPosition.distanceTo(this.#camera.position) * halfView)) * (canvasHeight / 2);
+				const radius = (this.#looks[parent].radius / (parentPosition.distanceTo(this.stage.camera.position) * halfView)) * (canvasHeight / 2);
 				const above = y < parentY;
 				if (above) top = y - LABEL_GAP - height;
 				const nearestX = MathUtils.clamp(parentX, x - width / 2, x + width / 2);
@@ -1171,8 +1071,8 @@ export class SystemScene {
 
 	/** Intro: from a wide shot of the star to the ship, or to the body it is at. */
 	#playIntro(shipFocus: boolean) {
-		this.#camera.position.copy(this.#overviewPosition());
-		this.#camera.lookAt(ORIGIN);
+		this.stage.camera.position.copy(this.#overviewPosition());
+		this.stage.camera.lookAt(ORIGIN);
 		this.mode = 'intro';
 		if (shipFocus) return this.#flyToShip(INTRO_SECONDS);
 		const index = this.#shipBody;
@@ -1196,24 +1096,22 @@ export class SystemScene {
 	#render() {
 		/** The sky and the markers follow after the camera moved: a frame behind, they slide against the bodies on every zoom step. */
 		const looking = this.#looking;
-		this.#sky.follow(this.#camera, this.#size.height, looking);
-		this.#markers.update(this.#camera, this.#size.height, looking);
-		this.#camera.updateMatrixWorld();
-		const resized = this.#sun.fit(this.#camera, this.#size.height, this.#pipeline.outputNode === this.#withBloom);
-		this.#bloom.updateBeforeType = ++this.#renders % BLOOM_EVERY && !resized ? NodeUpdateType.NONE : NodeUpdateType.FRAME;
-		this.#pipeline.render();
+		this.#sky.follow(this.stage.camera, this.#size.height, looking);
+		this.#markers.update(this.stage.camera, this.#size.height, looking);
+		this.stage.camera.updateMatrixWorld();
+		this.stage.render(this.#sun, this.#size.height, BLOOM_EVERY);
 	}
 
 	/** A signal sits on each body worth a visit, and on a surveyed body until its texture is baked. It keeps its size on the screen. */
 	#placeSignals() {
-		const viewHeight = 2 * Math.tan(MathUtils.degToRad(this.#camera.fov) / 2);
+		const viewHeight = 2 * Math.tan(MathUtils.degToRad(this.stage.camera.fov) / 2);
 		const looking = this.#looking;
 		for (const [index, sprite] of this.#signalSprites.entries()) {
 			const body = this.#bodies[index];
 			sprite.visible = !looking && !body.group.visible && (index === this.#colony || this.#signals.includes(index) || this.#surveyed.includes(index));
 			if (!sprite.visible) continue;
 			sprite.position.copy(body.group.position);
-			sprite.scale.setScalar((viewHeight * sprite.position.distanceTo(this.#camera.position) * SIGNAL_SIZE) / this.#size.height);
+			sprite.scale.setScalar((viewHeight * sprite.position.distanceTo(this.stage.camera.position) * SIGNAL_SIZE) / this.#size.height);
 		}
 	}
 
@@ -1221,9 +1119,9 @@ export class SystemScene {
 	#shipAt(clientX: number, clientY: number) {
 		const rect = this.#canvas.getBoundingClientRect();
 		const { position } = this.#ship.group;
-		const projected = this.#projected.copy(position).project(this.#camera);
+		const projected = this.#projected.copy(position).project(this.stage.camera);
 		if (projected.z > 1) return false;
-		const drawn = (this.#ship.radius / (position.distanceTo(this.#camera.position) * Math.tan(MathUtils.degToRad(this.#camera.fov) / 2))) * (rect.height / 2);
+		const drawn = (this.#ship.radius / (position.distanceTo(this.stage.camera.position) * Math.tan(MathUtils.degToRad(this.stage.camera.fov) / 2))) * (rect.height / 2);
 		const x = clientX - rect.left - rect.width / 2;
 		const y = clientY - rect.top - rect.height / 2;
 		return Math.hypot(x - (projected.x * rect.width) / 2, y + (projected.y * rect.height) / 2) <= Math.max(SHIP_PICK_RADIUS, drawn);
@@ -1231,17 +1129,12 @@ export class SystemScene {
 
 	/** Where the sky draws a chart star: the sky group follows the camera, so a star is `STAR_DISTANCE` from it along its direction. */
 	#skyPoint(direction: Vector3, out: Vector3) {
-		return out.copy(direction).multiplyScalar(STAR_DISTANCE).add(this.#camera.position);
+		return out.copy(direction).multiplyScalar(STAR_DISTANCE).add(this.stage.camera.position);
 	}
 
 	/** Lines faded out are hidden too, so they cost no draw call. */
 	#showOrbitLines(lines: boolean) {
 		for (const body of this.#bodies) body.showOrbit(lines);
-	}
-
-	#start() {
-		this.#lastTime = 0;
-		void this.#renderer.setAnimationLoop(this.#frame);
 	}
 
 	#updateFlight(dt: number) {
@@ -1252,8 +1145,8 @@ export class SystemScene {
 			this.#simTime = this.#warp.from + (this.#warp.to - this.#warp.from) * t;
 			if (t >= 1) this.#warp = null;
 		}
-		this.#camera.position.lerpVectors(flight.fromPosition, flight.toPosition(), t);
-		this.#camera.lookAt(this.#flightLook.lerpVectors(flight.fromLook, flight.toLook(), t));
+		this.stage.camera.position.lerpVectors(flight.fromPosition, flight.toPosition(), t);
+		this.stage.camera.lookAt(this.#flightLook.lerpVectors(flight.fromLook, flight.toLook(), t));
 		if (flight.elapsed < flight.duration) return;
 		this.#flight = null;
 		this.flying = false;
@@ -1265,29 +1158,29 @@ export class SystemScene {
 	 * turns and the signal is placed on the Sun's direction, held inside the reticle it fills the ring and the view settles on the Sun.
 	 */
 	#updateSky(dt: number) {
-		if (Math.abs(this.#fovGoal - this.#camera.fov) > 1e-3) {
-			this.#camera.fov += (this.#fovGoal - this.#camera.fov) * (1 - Math.exp(-dt * ZOOM_EASE));
-			this.#camera.updateProjectionMatrix();
+		if (Math.abs(this.#fovGoal - this.stage.camera.fov) > 1e-3) {
+			this.stage.camera.fov += (this.#fovGoal - this.stage.camera.fov) * (1 - Math.exp(-dt * ZOOM_EASE));
+			this.stage.camera.updateProjectionMatrix();
 		}
 		const searching = this.mode === 'sky';
 		if (searching) this.#yaw -= SKY_DRIFT * dt;
 		const { position } = this.#bodies[this.#colony].group;
-		this.#camera.position.copy(position);
-		this.#camera.lookAt(direction(this.#yaw, this.#pitch, this.#aim).add(position));
+		this.stage.camera.position.copy(position);
+		this.stage.camera.lookAt(direction(this.#yaw, this.#pitch, this.#aim).add(position));
 		if (!searching) return;
 
 		const signal = this.#signal;
 		const { direction: sun, faint } = this.#sol;
 		this.#skyPoint(sun, signal.position);
-		signal.scale.setScalar((2 * Math.tan(MathUtils.degToRad(this.#camera.fov) / 2) * STAR_DISTANCE * SIGNAL_SIZE) / this.#size.height);
-		const projected = this.#projected.copy(signal.position).project(this.#camera);
-		const tooFaint = this.#eyepiece.update(dt, projected, this.#size.width, this.#size.height, this.#camera.fov, faint);
+		signal.scale.setScalar((2 * Math.tan(MathUtils.degToRad(this.stage.camera.fov) / 2) * STAR_DISTANCE * SIGNAL_SIZE) / this.#size.height);
+		const projected = this.#projected.copy(signal.position).project(this.stage.camera);
+		const tooFaint = this.#eyepiece.update(dt, projected, this.#size.width, this.#size.height, this.stage.camera.fov, faint);
 		if (tooFaint !== this.faint) this.faint = tooFaint;
 		if (this.#eyepiece.progress < 1) return;
 		this.#eyepiece.hide();
 		signal.visible = false;
 		/** Aimed at the Sun as drawn, so the view settles centered on its dot. */
-		const toSun = this.#aim.copy(signal.position).sub(this.#camera.position).normalize();
+		const toSun = this.#aim.copy(signal.position).sub(this.stage.camera.position).normalize();
 		this.#pitch = MathUtils.clamp(Math.asin(toSun.y), -MAX_PITCH, MAX_PITCH);
 		this.#yaw = Math.atan2(toSun.x, toSun.z);
 		this.#fovGoal = SUN_FOV;

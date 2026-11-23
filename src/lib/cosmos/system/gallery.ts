@@ -3,8 +3,9 @@ import { Mesh, NeutralToneMapping, type Object3D, PerspectiveCamera, type Render
 import { STARS_BY_ID } from '#data/stars.js';
 import { generateSystem, type WorldArchetype } from '#data/systems.js';
 import { globe } from '../bodies.js';
-import type { CosmosQuality, CosmosScene } from '../CosmosScene.svelte.js';
+import type { CosmosScene } from '../CosmosScene.svelte.js';
 import { loadSurface } from '../maps.js';
+import type { CosmosQuality } from '../sceneStage.svelte.js';
 import { Sun } from '../sun.js';
 import { finishOf, starLook } from './looks.js';
 import { PALETTES, type WorldParams, worldParams } from './palettes.js';
