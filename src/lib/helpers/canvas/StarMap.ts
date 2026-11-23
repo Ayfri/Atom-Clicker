@@ -1,40 +1,14 @@
-import { equatorial } from '#data/stars.js';
 import { CanvasLoop, easeOut } from '#helpers/canvas/CanvasLoop.js';
+import { type Label, LABEL_GAP, LABEL_HEIGHT, type LabelBounds, type LabelRect, placeLabels, textBox } from '#helpers/canvas/mapLabels.js';
+import { CYAN, DASH, MapPlane, PLANE_BOXES, SOLID } from '#helpers/canvas/MapPlane.js';
+import { clamp, keepInView, mapFrame, type MapFrame, type MapView, OFF_SCREEN, ORIGIN, pickStar, project, type Projected } from '#helpers/canvas/mapProjection.js';
 import { TAU } from '#helpers/canvas/nucleus.js';
 import { paintStar } from '#helpers/canvas/starSprite.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { ZoomPull } from '#helpers/zoomPull.js';
 import { prefersReducedMotion } from 'svelte/motion';
 
-/**
- * The far sky around the map, like the Cosmos sky: directions spread evenly over the sphere, each with a size and a brightness, fixed so
- * every opening matches. They lie at infinity, so the camera's turn moves them and its zoom never does. A screen sees about a fifteenth
- * of the sphere, hence the count.
- */
-const BACKDROP = Array.from({ length: 2400 }, (_, i) => {
-	const up = 2 * ((0.5 + i * 0.5698403) % 1) - 1;
-	const around = TAU * ((0.5 + i * 0.7548777) % 1);
-	const flat = Math.sqrt(1 - up * up);
-	return { alpha: 0.15 + 0.5 * ((i * 0.381966) % 1) ** 2, size: 0.5 + ((i * 0.414214) % 1) * 0.9, x: flat * Math.cos(around), y: up, z: flat * Math.sin(around) };
-});
-const BACKDROP_TINT = '#dfe6ff';
-/** Light-years from the camera to the focus at zoom 1: close enough that near stars look bigger and the view reads in depth. */
-const CAMERA_DISTANCE = 40;
-const CIRCLE_STEPS = 72;
-/** The galactic core seen from the Sun, laid on the ecliptic plane: real star charts point it out, and it orients the map. */
-const CORE = (() => {
-	const [x, , z] = equatorial(266.40499, -28.93617);
-	const length = Math.hypot(x, z);
-	return [x / length, z / length] as const;
-})();
-const CORE_LABEL = 'Galactic core';
-/** The label keeps this far from the canvas edges, in pixels. */
-const CORE_MARGIN = 4;
-/** Mirrors the `--color-cosmos-reticle` token: a 2D canvas does not read CSS variables on every draw. */
-const CYAN = '#8ff5ff';
-const CYAN_DASH = 'rgba(143, 245, 255, 0.6)';
 const CYAN_FAINT = 'rgba(143, 245, 255, 0.55)';
-const DASH = [4, 4];
 const DEPTH_SIZE = { max: 1.8, min: 0.55 } as const;
 const FOOT = 'rgba(140, 162, 255, 0.35)';
 const FOOT_RADIUS = 3.5;
@@ -42,48 +16,19 @@ const GREY_DOT = 'rgba(200, 214, 255, 0.35)';
 const HARSH_LABEL = 'rgba(255, 255, 255, 0.5)';
 const HARSH_RING = 'rgba(255, 255, 255, 0.4)';
 const LABEL = 'rgba(255, 255, 255, 0.92)';
-/** Clear space around a label and a named star's dot that no other label may enter, in pixels. */
-const LABEL_DOT_RADIUS = 5;
-const LABEL_GAP = { above: 10, below: 10, side: 8 } as const;
-const LABEL_HEIGHT = 13;
-const LABEL_PAD = 2;
 const LABEL_SHADOW = 'rgba(0, 0, 0, 0.9)';
-const LABEL_SPOTS = 4;
-/** Points closer to the camera than this, in light-years, or behind it are not drawn. */
-const NEAR_CLIP = 0.5;
-/** Where a point behind the camera lands: far off every edge, so no label, tap or line ever reaches it. */
-const OFF_SCREEN = -1e5;
 /**
  * A map opened from the Cosmos starts on the Sun where the scene showed it, this many times closer, and eases out to the player's view:
  * the solar system reads as shrinking into the Sun of the map.
  */
 const OPENING = { seconds: 1.1, zoom: 3 } as const;
-const ORIGIN = [0, 0, 0] as const;
-/** Scratch rectangles of `clashes`, so a draw places labels without allocating. */
-const OTHER_RECT: LabelRect = { bottom: 0, left: 0, right: 0, top: 0 };
-const OWN_RECT: LabelRect = { bottom: 0, left: 0, right: 0, top: 0 };
-/** The pan keeps the selected star at least this far from the sheet and from the edges of the canvas. */
-const PAN_MARGIN = 48;
 const PAN_SECONDS = 0.3;
-/** The blue of the Cosmos orbit lines (`#6f8cff`), so the plane reads as the same space the scene draws. */
-const PLANE = 'rgba(111, 140, 255, 0.24)';
-const PLANE_DISC = 12.6;
-const PLANE_LABEL = 'rgba(140, 162, 255, 0.75)';
 /** Radius of the reticle ring and where its ticks end, in pixels. */
 const RETICLE = { ring: 14, tick: 8 } as const;
-const RINGS = [
-	{ label: '4 ly', radius: 4 },
-	{ label: '8 ly', radius: 8 },
-	{ label: '12 ly', radius: 12 },
-] as const;
-/** Scratch point and position of the plane grid, so a draw projects it without allocating. */
+/** Scratch point of the opening's Sun, so a draw projects it without allocating. */
 const SCRATCH: Projected = { depth: 0, footX: 0, footY: 0, id: '', scale: 0, x: 0, y: 0 };
-const SCRATCH_AT: [number, number, number] = [0, 0, 0];
 /** The selected star wears the reticle ring, wider than the label gap: its label starts this much further out, on every side. */
 const SELECTED_GAP = RETICLE.ring - LABEL_GAP.side + 3;
-const SOLID: number[] = [];
-const SPOKE = 'rgba(111, 140, 255, 0.1)';
-const SPOKES = 12;
 const STAR_SPRITE_SIZE = { home: 38, lit: 46 } as const;
 const STEM = '#8ca2ff';
 /** Alpha of each third of a height line, from the star down to the plane. */
@@ -96,58 +41,12 @@ const TAP_SLOP = { mouse: 4, touch: 8 } as const;
  * so the view never flips upside down.
  */
 const TILT = { default: 0.55, pole: Math.PI / 2 - 0.01, tall: 0.9 } as const;
-/** The 12 ly ring and its label fit at zoom 1: 12 ly plus a margin for the label on each side. */
-const VIEW_RADIUS = 13.5;
 const ZOOM = { max: 4, min: 0.6 } as const;
 /**
  * Zoom in asked past `ZOOM.max`, as the natural log of the factor, that calls `onZoomIn` and goes back down into the system: about three
  * wheel notches. A pull stopped for `resetMs` starts over.
  */
 const ZOOM_IN_PULL = { amount: 0.45, resetMs: 600 } as const;
-
-/** A label to place: `x`, `y` and the size are inputs, the rest is filled by `placeLabels`, in place, so a draw loop places without allocating. */
-export interface Label {
-	/** The anchor side of the text: `left` puts the label right of the star, `right` left of it, `center` below or above. */
-	align: 'center' | 'left' | 'right';
-	/** Set for a label that is drawn even where it overlaps: the selected star and the ship's. */
-	always: boolean;
-	/** Pixels added to the side and vertical gaps of every spot, 0 for a normal label. */
-	gap: number;
-	height: number;
-	hidden: boolean;
-	/** Where to draw the text, with the text baseline at `middle`. */
-	textX: number;
-	textY: number;
-	width: number;
-	/** The projected star. */
-	x: number;
-	y: number;
-}
-
-export interface LabelRect {
-	bottom: number;
-	left: number;
-	right: number;
-	top: number;
-}
-
-export interface LabelBounds {
-	height: number;
-	width: number;
-}
-
-/** A perspective camera orbiting `focus` at `distance` light-years, `focal` pixels per unit of view tangent, `focus` drawn at (`cx`, `cy`). */
-export interface MapFrame {
-	cosTilt: number;
-	cosYaw: number;
-	cx: number;
-	cy: number;
-	distance: number;
-	focal: number;
-	focus: readonly [number, number, number];
-	sinTilt: number;
-	sinYaw: number;
-}
 
 export interface MapStar {
 	color: string;
@@ -163,24 +62,6 @@ export interface MapState {
 	selected: string | null;
 	ship: string;
 	stars: readonly MapStar[];
-}
-
-export interface MapView {
-	tilt: number;
-	yaw: number;
-	zoom: number;
-}
-
-/** `depth` grows toward the camera, `scale` is pixels per light-year at the point, 0 for a point behind the camera, which lands far off screen. */
-export interface Projected {
-	depth: number;
-	/** The point straight under or over it on the map's plane, level through the focus. */
-	footX: number;
-	footY: number;
-	id: string;
-	scale: number;
-	x: number;
-	y: number;
 }
 
 interface Pointer {
@@ -208,212 +89,8 @@ const byDepth = (a: Slot, b: Slot) => a.point.depth - b.point.depth;
 
 const byRank = (a: StarLabel, b: StarLabel) => a.rank - b.rank;
 
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-/**
- * Projects into `SCRATCH` the point of the map's plane, the level plane through the ship's star, at `radius` light-years from `center` along
- * the unit direction (`x`, `z`).
- */
-function onPlane(x: number, z: number, radius: number, frame: MapFrame, center: readonly [number, number, number] = frame.focus) {
-	SCRATCH_AT[0] = center[0] + x * radius;
-	SCRATCH_AT[1] = frame.focus[1];
-	SCRATCH_AT[2] = center[2] + z * radius;
-	project(SCRATCH_AT, frame, '', SCRATCH);
-}
-
-/** Traces the circle of `radius` light-years around `center` on the map's plane, broken where it passes behind the camera. */
-function traceCircle(ctx: CanvasRenderingContext2D, radius: number, frame: MapFrame, center: readonly [number, number, number] = frame.focus) {
-	let drawing = false;
-	for (let i = 0; i <= CIRCLE_STEPS; i++) {
-		const angle = (i / CIRCLE_STEPS) * TAU;
-		onPlane(Math.cos(angle), Math.sin(angle), radius, frame, center);
-		if (SCRATCH.scale === 0) drawing = false;
-		else if (drawing) ctx.lineTo(SCRATCH.x, SCRATCH.y);
-		else {
-			ctx.moveTo(SCRATCH.x, SCRATCH.y);
-			drawing = true;
-		}
-	}
-}
-
 /** Touch and pen get the big finger-sized radius and slop, the mouse the precise ones. */
 const pointerKind = (event: PointerEvent) => (event.pointerType === 'touch' || event.pointerType === 'pen' ? 'touch' : 'mouse');
-
-/** Spot 0 is right of the star, 1 left, 2 below, 3 above. */
-function anchorLabel(label: Label, spot: number) {
-	label.textY = label.y;
-	if (spot === 0) {
-		label.align = 'left';
-		label.textX = label.x + LABEL_GAP.side + label.gap;
-	} else if (spot === 1) {
-		label.align = 'right';
-		label.textX = label.x - LABEL_GAP.side - label.gap;
-	} else {
-		label.align = 'center';
-		label.textX = label.x;
-		label.textY = spot === 2 ? label.y + LABEL_GAP.below + label.gap + label.height / 2 : label.y - LABEL_GAP.above - label.gap - label.height / 2;
-	}
-}
-
-/** Whether the label at `index`, anchored, covers another label's dot or a label placed before it (those at lower indexes). */
-function clashes(labels: readonly Label[], index: number, bounds: LabelBounds | null, obstacles: readonly LabelRect[]) {
-	const rect = labelRect(labels[index], OWN_RECT);
-	if (outside(rect, bounds)) return true;
-	for (const placed of obstacles) {
-		if (rect.left < placed.right + LABEL_PAD && placed.left < rect.right + LABEL_PAD && rect.top < placed.bottom + LABEL_PAD && placed.top < rect.bottom + LABEL_PAD) return true;
-	}
-	for (let other = 0; other < labels.length; other++) {
-		if (other === index) continue;
-		const { hidden, x, y } = labels[other];
-		const dx = x - clamp(x, rect.left, rect.right);
-		const dy = y - clamp(y, rect.top, rect.bottom);
-		if (dx * dx + dy * dy < LABEL_DOT_RADIUS * LABEL_DOT_RADIUS) return true;
-		if (other > index || hidden) continue;
-		const placed = labelRect(labels[other], OTHER_RECT);
-		if (rect.left < placed.right + LABEL_PAD && placed.left < rect.right + LABEL_PAD && rect.top < placed.bottom + LABEL_PAD && placed.top < rect.bottom + LABEL_PAD) return true;
-	}
-	return false;
-}
-
-/** Fills `out` with the box of a ring-font text drawn at (`x`, `y`) on the alphabetic baseline. A zero width leaves an empty box far off. */
-function textBox(out: LabelRect, x: number, y: number, width: number, align: CanvasTextAlign) {
-	out.left = width === 0 ? -1e9 : align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
-	out.right = out.left + width;
-	out.top = y - 9;
-	out.bottom = y + 2;
-}
-
-const outside = (rect: LabelRect, bounds: LabelBounds | null) => bounds !== null && (rect.left < 0 || rect.top < 0 || rect.right > bounds.width || rect.bottom > bounds.height);
-
-/** The shift that brings `value` back into `min`..`max`, 0 inside. */
-const shiftInto = (value: number, min: number, max: number) => (value < min ? min - value : value > max ? max - value : 0);
-
-/**
- * The camera of `view` around `focus`: `focal` gives zoom 1 the pixels per light-year that fit `VIEW_RADIUS` at the focus, and the zoom
- * moves the camera closer instead of scaling the picture, so the perspective deepens as the player zooms in. `out` is filled and returned
- * instead of a new object, so a draw loop builds its frame without allocating.
- */
-export function mapFrame(
-	view: MapView,
-	width: number,
-	height: number,
-	pan: { x: number; y: number },
-	focus: readonly [number, number, number] = ORIGIN,
-	out: MapFrame = { cosTilt: 0, cosYaw: 0, cx: 0, cy: 0, distance: 0, focal: 0, focus: ORIGIN, sinTilt: 0, sinYaw: 0 },
-): MapFrame {
-	out.cosTilt = Math.cos(view.tilt);
-	out.cosYaw = Math.cos(view.yaw);
-	out.cx = width / 2 + pan.x;
-	out.cy = height / 2 + pan.y;
-	out.distance = CAMERA_DISTANCE / view.zoom;
-	out.focal = (Math.min(width, height) / (2 * VIEW_RADIUS)) * CAMERA_DISTANCE;
-	out.focus = focus;
-	out.sinTilt = Math.sin(view.tilt);
-	out.sinYaw = Math.sin(view.yaw);
-	return out;
-}
-
-/**
- * A point [x, y, z] in light-years, y up (ecliptic north), seen from the camera of `frame`, relative to its focus:
- * xr = x*cos(yaw) - z*sin(yaw)                  across the screen
- * zr = x*sin(yaw) + z*cos(yaw)                  toward the viewer before the tilt
- * down = zr*sin(tilt) - y*cos(tilt)             down the screen
- * depth = zr*cos(tilt) + y*sin(tilt)            toward the camera, draw in ascending depth, far stars first
- * scale = focal / (distance - depth)            pixels per light-year there
- * screen = (cx + xr*scale, cy + down*scale), and the foot is the same for the point at the focus's height, on the map's plane.
- * `out` is filled and returned instead of a new object, so a draw loop projects without allocating.
- */
-export function project(
-	position: readonly [number, number, number],
-	frame: MapFrame,
-	id = '',
-	out: Projected = { depth: 0, footX: 0, footY: 0, id, scale: 0, x: 0, y: 0 },
-): Projected {
-	const { cosTilt, cosYaw, cx, cy, distance, focal, focus, sinTilt, sinYaw } = frame;
-	const x = position[0] - focus[0];
-	const y = position[1] - focus[1];
-	const z = position[2] - focus[2];
-	const xr = x * cosYaw - z * sinYaw;
-	const zr = x * sinYaw + z * cosYaw;
-	out.depth = zr * cosTilt + y * sinTilt;
-	const ahead = distance - out.depth;
-	out.scale = ahead > NEAR_CLIP ? focal / ahead : 0;
-	out.x = out.scale === 0 ? OFF_SCREEN : cx + xr * out.scale;
-	out.y = out.scale === 0 ? OFF_SCREEN : cy + (zr * sinTilt - y * cosTilt) * out.scale;
-	/** The plane is level through the focus, so the foot is the same point at the focus's height. */
-	const footAhead = distance - zr * cosTilt;
-	const footScale = footAhead > NEAR_CLIP ? focal / footAhead : 0;
-	out.footX = footScale === 0 ? OFF_SCREEN : cx + xr * footScale;
-	out.footY = footScale === 0 ? OFF_SCREEN : cy + zr * sinTilt * footScale;
-	return out;
-}
-
-/**
- * The smallest pan that keeps the star `PAN_MARGIN` away from the canvas edges and above the sheet, `{ x: 0, y: 0 }` when it already is.
- * A star-centred pan would drag the ship's star off a phone screen, so the map only moves as far as the selection needs.
- */
-export function keepInView(
-	position: readonly [number, number, number],
-	focus: readonly [number, number, number],
-	view: MapView,
-	width: number,
-	height: number,
-	inset: number,
-): { x: number; y: number } {
-	const at = project(position, mapFrame(view, width, height, { x: 0, y: 0 }, focus));
-	if (at.scale === 0) return { x: 0, y: 0 };
-	return { x: shiftInto(at.x, PAN_MARGIN, width - PAN_MARGIN), y: shiftInto(at.y, PAN_MARGIN, height - inset - PAN_MARGIN) };
-}
-
-/** The rectangle the label covers, written into `out`. */
-export function labelRect(label: Label, out: LabelRect): LabelRect {
-	out.left = label.align === 'left' ? label.textX : label.align === 'right' ? label.textX - label.width : label.textX - label.width / 2;
-	out.right = out.left + label.width;
-	out.top = label.textY - label.height / 2;
-	out.bottom = out.top + label.height;
-	return out;
-}
-
-/**
- * Places each label right of its star, else left, below, then above, taking the first spot that stays inside `bounds` and crosses no
- * obstacle, no label placed before it and no other label's dot. The array is in priority order. A label with no free spot is hidden, unless
- * it is `always`: that one takes its first spot inside `bounds`, or the right-hand spot.
- */
-export function placeLabels(labels: readonly Label[], bounds: LabelBounds | null = null, obstacles: readonly LabelRect[] = []) {
-	for (let index = 0; index < labels.length; index++) {
-		const label = labels[index];
-		label.hidden = false;
-		let spot = 0;
-		for (; spot < LABEL_SPOTS; spot++) {
-			anchorLabel(label, spot);
-			if (!clashes(labels, index, bounds, obstacles)) break;
-		}
-		if (spot < LABEL_SPOTS) continue;
-		if (!label.always) {
-			label.hidden = true;
-			continue;
-		}
-		for (spot = 0; spot < LABEL_SPOTS; spot++) {
-			anchorLabel(label, spot);
-			if (!outside(labelRect(label, OWN_RECT), bounds)) break;
-		}
-		if (spot === LABEL_SPOTS) anchorLabel(label, 0);
-	}
-}
-
-/** The nearest point within `radius`, a tie going to the one nearer the viewer. */
-export function pickStar(points: readonly Projected[], x: number, y: number, radius: number): string | null {
-	let best: Projected | null = null;
-	let bestDistance = radius;
-	for (const point of points) {
-		const distance = Math.hypot(point.x - x, point.y - y);
-		if (distance < bestDistance || (distance === bestDistance && (best === null || point.depth > best.depth))) {
-			best = point;
-			bestDistance = distance;
-		}
-	}
-	return best?.id ?? null;
-}
 
 /**
  * The star map: the nearby stars in perspective around the ship's star, on a level plane through it that their measured heights stand on.
@@ -423,8 +100,6 @@ export class StarMap extends CanvasLoop {
 	private readonly abort = new AbortController();
 	/** The canvas size, the box the star labels stay inside. */
 	private readonly bounds: LabelBounds = { height: 0, width: 0 };
-	/** The plane's glow, a unit circle squashed into the plane's ellipse by the transform: built once, never in a draw. */
-	private disc: CanvasGradient | null = null;
 	private dragging = false;
 	/** Seconds into the pan tween, `PAN_SECONDS` when settled. */
 	private elapsed = PAN_SECONDS;
@@ -439,7 +114,7 @@ export class StarMap extends CanvasLoop {
 	private labels: StarLabel[] = [];
 	private readonly mapped: MapFrame = { cosTilt: 0, cosYaw: 0, cx: 0, cy: 0, distance: 0, focal: 0, focus: ORIGIN, sinTilt: 0, sinYaw: 0 };
 	/** The boxes of the ring, galactic core, reach and route labels, filled by each draw: the star labels keep off them. */
-	private readonly obstacles: LabelRect[] = Array.from({ length: RINGS.length + 3 }, () => ({ bottom: 0, left: 0, right: 0, top: 0 }));
+	private readonly obstacles: LabelRect[] = Array.from({ length: PLANE_BOXES + 1 }, () => ({ bottom: 0, left: 0, right: 0, top: 0 }));
 	/** Seconds into the opening, `OPENING.seconds` when settled, and where the Sun starts from the canvas center. It adds to the view, so a gesture during it never fights it. */
 	private readonly opening = { elapsed: OPENING.seconds as number, x: 0, y: 0 };
 	private readonly pan = { x: 0, y: 0 };
@@ -447,6 +122,7 @@ export class StarMap extends CanvasLoop {
 	private readonly panTo = { x: 0, y: 0 };
 	/** A second finger touched during this gesture: it never ends as a tap and the finger left does not rotate. */
 	private pinched = false;
+	private readonly plane = new MapPlane();
 	private readonly pointers = new Map<number, Pointer>();
 	/** Zoom in asked past the closest view, see `ZOOM_IN_PULL`. */
 	private readonly pull = new ZoomPull(ZOOM_IN_PULL.amount, ZOOM_IN_PULL.resetMs);
@@ -454,12 +130,12 @@ export class StarMap extends CanvasLoop {
 	private ringFont = '';
 	/** The distance from the ship to the selected star, empty without a route. */
 	private routeLabel = '';
+	/** The width of the route label in the ring font, measured with the font. */
+	private routeTextWidth = 0;
 	private slots: Slot[] = [];
 	private state: MapState = { reach: 0, selected: null, ship: '', stars: [] };
 	private readonly view: MapView = { tilt: TILT.default, yaw: 0, zoom: 1 };
 	private width = 0;
-	/** The widths of the fixed labels in the ring font, measured with the font. */
-	private readonly widths = { core: 0, reach: 0, rings: RINGS.map(() => 0), route: 0 };
 
 	/** `onZoomIn` runs when the player keeps zooming in past the closest view, see `ZOOM_IN_PULL`. */
 	constructor(
@@ -544,107 +220,15 @@ export class StarMap extends CanvasLoop {
 		}
 		if (this.opening.elapsed < OPENING.seconds) this.opening.elapsed = Math.min(OPENING.seconds, this.opening.elapsed + dt);
 		const frame = this.currentFrame();
-		const { cosYaw, sinTilt, sinYaw } = frame;
+		const { sinTilt } = frame;
 		this.projectAll(frame);
 		slots.sort(byDepth);
 
 		ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
 		ctx.clearRect(0, 0, this.width, this.height);
-		this.drawBackdrop(frame);
-
-		/** The plane, its rings, spokes and core tick center on the ship's star, which the frame draws at (`cx`, `cy`). */
-		const { cx, cy } = frame;
-		/**
-		 * The plane's glow: the unit-circle gradient mapped onto the disc by the affine transform through its centre and two of its radii, close
-		 * to the true perspective as long as the camera stays outside the disc's own size.
-		 */
-		onPlane(1, 0, PLANE_DISC, frame);
-		const acrossX = SCRATCH.x - cx;
-		const acrossY = SCRATCH.y - cy;
-		const acrossShown = SCRATCH.scale > 0;
-		onPlane(0, 1, PLANE_DISC, frame);
-		if (this.disc && acrossShown && SCRATCH.scale > 0 && frame.distance > PLANE_DISC) {
-			ctx.save();
-			ctx.transform(acrossX, acrossY, SCRATCH.x - cx, SCRATCH.y - cy, cx, cy);
-			ctx.fillStyle = this.disc;
-			ctx.beginPath();
-			ctx.arc(0, 0, 1, 0, TAU);
-			ctx.fill();
-			ctx.restore();
-		}
-
-		ctx.strokeStyle = SPOKE;
-		ctx.lineWidth = 1;
-		ctx.beginPath();
-		for (let i = 0; i < SPOKES; i++) {
-			const angle = (i / SPOKES) * TAU;
-			onPlane(Math.cos(angle), Math.sin(angle), 1, frame);
-			if (SCRATCH.scale === 0) continue;
-			const fromX = SCRATCH.x;
-			const fromY = SCRATCH.y;
-			onPlane(Math.cos(angle), Math.sin(angle), PLANE_DISC, frame);
-			if (SCRATCH.scale === 0) continue;
-			ctx.moveTo(fromX, fromY);
-			ctx.lineTo(SCRATCH.x, SCRATCH.y);
-		}
-		ctx.stroke();
-
-		ctx.strokeStyle = PLANE;
-		ctx.beginPath();
-		for (const { radius } of RINGS) traceCircle(ctx, radius, frame);
-		ctx.stroke();
-		const { obstacles, widths } = this;
-		ctx.fillStyle = PLANE_LABEL;
-		ctx.font = this.ringFont;
-		ctx.textAlign = 'center';
-		for (let i = 0; i < RINGS.length; i++) {
-			const { label, radius } = RINGS[i];
-			/** At the Sun, the ring the reach sits on already carries the reach label. */
-			if (radius === state.reach && state.ship === 'sol') {
-				textBox(obstacles[i], 0, 0, 0, 'left');
-				continue;
-			}
-			/** On the ring's side nearest the viewer, whatever the turn. */
-			onPlane(sinYaw, cosYaw, radius, frame);
-			const y = SCRATCH.y + 12;
-			ctx.fillText(label, SCRATCH.x, y);
-			textBox(obstacles[i], SCRATCH.x, y, widths.rings[i], 'center');
-		}
-
-		onPlane(CORE[0], CORE[1], PLANE_DISC, frame);
-		const coreX = SCRATCH.x;
-		const coreY = SCRATCH.y;
-		onPlane(CORE[0], CORE[1], PLANE_DISC + 1, frame);
-		ctx.strokeStyle = PLANE_LABEL;
-		ctx.beginPath();
-		ctx.moveTo(coreX, coreY);
-		ctx.lineTo(SCRATCH.x, SCRATCH.y);
-		ctx.stroke();
-		const coreAlign = SCRATCH.x < cx - 4 ? 'right' : SCRATCH.x > cx + 4 ? 'left' : 'center';
-		/** The tick can end past the canvas on a portrait phone, so the text slides back until its whole box shows. */
-		const coreLead = coreAlign === 'left' ? 0 : coreAlign === 'right' ? widths.core : widths.core / 2;
-		const coreTextX = clamp(SCRATCH.x + (SCRATCH.x - coreX) * 0.6, CORE_MARGIN + coreLead, this.width - CORE_MARGIN - widths.core + coreLead);
-		const coreTextY = clamp(SCRATCH.y + (SCRATCH.y - coreY) * 0.6 + 3, CORE_MARGIN + 9, this.height - CORE_MARGIN - 2);
-		ctx.textAlign = coreAlign;
-		ctx.fillText(CORE_LABEL, coreTextX, coreTextY);
-		textBox(obstacles[RINGS.length], coreTextX, coreTextY, widths.core, coreAlign);
-
-		ctx.setLineDash(DASH);
-		ctx.strokeStyle = CYAN_DASH;
-		ctx.lineWidth = 1.25;
-		ctx.beginPath();
-		/** The drive's reach counts from the Sun wherever the ship is, so its ring alone stays around the Sun. */
-		traceCircle(ctx, state.reach, frame, ORIGIN);
-		ctx.stroke();
-		ctx.setLineDash(SOLID);
-		ctx.fillStyle = CYAN;
-		ctx.textAlign = 'left';
-		/** Halfway between the viewer's side and the right-hand side of the reach, turned back from the view into the plane. */
-		onPlane(Math.SQRT1_2 * (cosYaw + sinYaw), Math.SQRT1_2 * (cosYaw - sinYaw), state.reach, frame, ORIGIN);
-		const reachX = SCRATCH.x + 6;
-		const reachY = SCRATCH.y + 12;
-		ctx.fillText(this.reachLabel, reachX, reachY);
-		textBox(obstacles[RINGS.length + 1], reachX, reachY, widths.reach, 'left');
+		this.plane.backdrop(ctx, frame, this.width, this.height);
+		const { obstacles, routeTextWidth } = this;
+		this.plane.draw(ctx, frame, state.reach, state.ship, obstacles, this.width, this.height);
 
 		/**
 		 * Only measured stars show their height, a line under every grey dot buried the map. The line fades from the star down to a small
@@ -757,13 +341,13 @@ export class StarMap extends CanvasLoop {
 		let routeY = 0;
 		let routeWidth = 0;
 		/** A route too short to hold its text between the two stars keeps it in the sheet only: on the line it would cover the reticle. */
-		if (selected && ship && this.routeLabel && Math.hypot(selected.point.x - ship.x, selected.point.y - ship.y) > widths.route + 2 * RETICLE.ring + 16) {
+		if (selected && ship && this.routeLabel && Math.hypot(selected.point.x - ship.x, selected.point.y - ship.y) > routeTextWidth + 2 * RETICLE.ring + 16) {
 			routeX = (ship.x + selected.point.x) / 2;
 			routeY = (ship.y + selected.point.y) / 2 - 9;
-			routeWidth = widths.route;
+			routeWidth = routeTextWidth;
 		}
 		/** The text is drawn on the middle baseline and `textBox` measures from the alphabetic one, 3 px lower. */
-		textBox(obstacles[RINGS.length + 2], routeX, routeY + 3, routeWidth, 'center');
+		textBox(obstacles[PLANE_BOXES], routeX, routeY + 3, routeWidth, 'center');
 		this.placeStarLabels();
 		ctx.font = this.labelFont;
 		ctx.textBaseline = 'middle';
@@ -798,29 +382,10 @@ export class StarMap extends CanvasLoop {
 			this.framed = true;
 			if (height > width * 1.3) this.view.tilt = TILT.tall;
 		}
-		if (!this.disc) {
-			this.disc = this.ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-			this.disc.addColorStop(0, 'rgba(111, 140, 255, 0.16)');
-			this.disc.addColorStop(0.7, 'rgba(111, 140, 255, 0.05)');
-			this.disc.addColorStop(1, 'rgba(111, 140, 255, 0)');
-		}
+		this.plane.prepare(this.ctx);
 		this.measureLabels();
 		this.snapPan(this.goal());
 		this.redraw();
-	}
-
-	/** The far sky through the camera's turn alone: it lies at infinity, so neither the zoom nor the pan moves it. */
-	private drawBackdrop({ cosTilt, cosYaw, focal, sinTilt, sinYaw }: MapFrame) {
-		const { ctx, height, width } = this;
-		ctx.fillStyle = BACKDROP_TINT;
-		for (const { alpha, size, x, y, z } of BACKDROP) {
-			const zr = x * sinYaw + z * cosYaw;
-			const away = -(zr * cosTilt + y * sinTilt);
-			if (away <= 0.05) continue;
-			ctx.globalAlpha = alpha;
-			ctx.fillRect(width / 2 + ((x * cosYaw - z * sinYaw) * focal) / away, height / 2 + ((zr * sinTilt - y * cosTilt) * focal) / away, size, size);
-		}
-		ctx.globalAlpha = 1;
 	}
 
 	/** The frame around the ship's star, then, during the opening, closer and with the Sun eased in from where the scene showed it. */
@@ -846,14 +411,11 @@ export class StarMap extends CanvasLoop {
 	/** Label widths only change with the stars or the font, so a draw never measures text. Before the first size there is no font to measure with. */
 	private measureLabels() {
 		if (!this.labelFont) return;
-		const { ctx, widths } = this;
+		const { ctx } = this;
 		ctx.font = this.labelFont;
 		for (const label of this.labels) label.width = ctx.measureText(label.text).width;
-		ctx.font = this.ringFont;
-		widths.core = ctx.measureText(CORE_LABEL).width;
-		widths.reach = ctx.measureText(this.reachLabel).width;
-		widths.route = ctx.measureText(this.routeLabel).width;
-		for (let i = 0; i < RINGS.length; i++) widths.rings[i] = ctx.measureText(RINGS[i].label).width;
+		this.plane.measure(ctx, this.ringFont, this.reachLabel);
+		this.routeTextWidth = ctx.measureText(this.routeLabel).width;
 	}
 
 	private readonly onCancel = (event: PointerEvent) => this.release(event.pointerId);

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { STARS_BY_ID } from '#data/stars.js';
-import { keepInView, type Label, labelRect, mapFrame, type MapStar, type MapView, pickStar, placeLabels, project, type Projected, StarMap, TAP_RADIUS } from '#helpers/canvas/StarMap.js';
+import { type Label, labelRect, placeLabels } from '#helpers/canvas/mapLabels.js';
+import { keepInView, mapFrame, type MapView, pickStar, project, type Projected } from '#helpers/canvas/mapProjection.js';
+import { type MapStar, StarMap, TAP_RADIUS } from '#helpers/canvas/StarMap.js';
 
 const NO_PAN = { x: 0, y: 0 };
 
