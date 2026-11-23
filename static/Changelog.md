@@ -1,3 +1,8 @@
+# Unreleased
+
+- **Interstellar**: Build a starship part by part, chart the nearby stars and fly to them, then found colonies, survey their worlds for Colonists and Starlight, and look back at the Sun from their skies.
+- **Reactor**: Fit new control rods once Lead is identified, each material pushing the reactor past its old ceiling and changing how the rods look.
+
 # What's new 10-11-2026
 
 - **Prism**: Colored photons get tougher more slowly up to a Spectrum cap of 50, Blue Coolant is far cheaper, and new upgrades make colored photons last longer and break faster, and the auto-clicker faster.
