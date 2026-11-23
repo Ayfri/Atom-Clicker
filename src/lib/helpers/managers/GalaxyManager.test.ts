@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 import { ACHIEVEMENTS } from '#data/achievements.js';
 import { bodyStudyCost, COSMOS_OBJECTS_BY_ID, STUDY_MS, studyCost } from '#data/cosmos.js';
 import { CurrenciesTypes } from '#data/currencies.js';
@@ -25,7 +25,6 @@ import {
 	tripMs,
 } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
-import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -35,31 +34,10 @@ import { IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/Radiati
 import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 import { loadSavedState, SAVE_KEY, serializeSaveState, validateAndRepairGameState } from '#helpers/save/saves.js';
 import type { GalaxyColony, GalaxyState } from '#lib/types/game.js';
+import { floodReactor, payEveryPart } from '../../../../tests/galaxyFixtures.js';
+import { useMemoryStorage } from '../../../../tests/memoryStorage.js';
 
-const storage = new Map<string, string>();
-
-beforeAll(() => {
-	spyOn(console, 'log').mockImplementation(() => {});
-	spyOn(console, 'error').mockImplementation(() => {});
-	globalThis.localStorage = {
-		clear: () => storage.clear(),
-		getItem: key => storage.get(key) ?? null,
-		key: index => [...storage.keys()][index] ?? null,
-		get length() {
-			return storage.size;
-		},
-		removeItem: key => void storage.delete(key),
-		setItem: (key, value) => void storage.set(key, value),
-	};
-});
-
-/** Bun shares globals between test files, so the spies and the storage shim must not outlive this one. */
-afterAll(() => {
-	mock.restore();
-	Reflect.deleteProperty(globalThis, 'localStorage');
-});
-
-afterEach(() => storage.clear());
+const storage = useMemoryStorage();
 
 const EMPTY: GalaxyState = {
 	body: null,
@@ -95,10 +73,7 @@ const chartAll = () => {
 	STAR_CHART_TARGETS.forEach(id => galaxyManager.chart(id));
 };
 const readyShip = () => {
-	for (const id of PAID_PART_IDS) {
-		grant(id);
-		galaxyManager.pourPart(id, 1);
-	}
+	payEveryPart();
 	STAR_CHART_TARGETS.forEach(id => galaxyManager.chart(id));
 };
 
@@ -487,15 +462,6 @@ function stationed(star = 'tau_ceti', at = T) {
 const FLARE = SHIELDS.flare_1;
 const HOLD = SHIELD_HOLD_MS / 1000;
 
-/** A flooded core on a fully upgraded reactor, which sits at its cap: 315,000 CPM with the last control rods, over the 300,000 CPM the shield test asks for. */
-const flood = (rods = TOP_RODS) => {
-	radiationManager.upgradeLevels = { coolant_pumps: 20, fusion_ignition: 10 };
-	chromaticManager.upgradeLevels = { blue_coolant: 50 };
-	radiationManager.rods = rods;
-	radiationManager.setControlRodLevel(1);
-	radiationManager.mass = 1e6;
-	expect(radiationManager.currentCpm).toBe(radiationManager.maxCpm);
-};
 /** One game second per tick, the clock stays put because the hold only counts tick time. */
 const hold = (seconds: number) => {
 	for (let i = 0; i < seconds; i++) galaxyManager.tick(T, 1000);
@@ -625,23 +591,15 @@ describe('colonies', () => {
 		});
 	});
 
-	test('colonyBuilt and pieceProgress count a piece from the clock time it is ready', () => {
+	test('colonyBuilt counts a piece from the clock time it is ready', () => {
 		landAndFound('tau_ceti', T);
 		starlight();
 		galaxyManager.buildPiece(T);
 		expect([galaxyManager.colonyBuilt('tau_ceti', T + PIECE - 1), galaxyManager.colonyBuilt('tau_ceti', T + PIECE)]).toEqual([0, 1]);
-		expect(galaxyManager.pieceProgress('tau_ceti', T)).toBe(0);
-		expect(galaxyManager.pieceProgress('tau_ceti', T + PIECE / 2)).toBe(0.5);
-		expect(galaxyManager.pieceProgress('tau_ceti', T + PIECE - 1)).toBeLessThan(1);
-		expect(galaxyManager.pieceProgress('tau_ceti', T + PIECE - 1)).toBeGreaterThan(0.99);
-		expect(galaxyManager.pieceProgress('tau_ceti', T + PIECE)).toBe(0);
 		galaxyManager.buildPiece(T + PIECE);
-		expect(galaxyManager.pieceProgress('tau_ceti', T + PIECE + PIECE / 2)).toBe(0.5);
 		expect(galaxyManager.colonyBuilt('tau_ceti', T + 2 * PIECE - 1)).toBe(1);
 		expect(galaxyManager.colonyBuilt('tau_ceti', T + 2 * PIECE)).toBe(2);
-		expect(galaxyManager.pieceProgress('tau_ceti', T - DAY)).toBe(0);
 		expect(galaxyManager.colonyBuilt('epsilon_indi', T + DAY)).toBe(0);
-		expect(galaxyManager.pieceProgress('epsilon_indi', T + DAY)).toBe(0);
 	});
 
 	test('pieceFractions gives 1 for a ready piece, the running share for the one building and 0 for the unpaid ones', () => {
@@ -1284,7 +1242,7 @@ describe('shields', () => {
 
 	describe('reactor test', () => {
 		test('passes after the CPM is held a whole minute in a row', () => {
-			flood();
+			floodReactor();
 			hold(HOLD - 1);
 			expect(galaxyManager.tested).toEqual([]);
 			hold(1);
@@ -1292,14 +1250,14 @@ describe('shields', () => {
 		});
 
 		test('a maxed core with any rods but the last never passes', () => {
-			flood(TOP_RODS - 1);
+			floodReactor(TOP_RODS - 1);
 			expect(radiationManager.currentCpm).toBeLessThan(FLARE.cpm);
 			hold(2 * HOLD);
 			expect(galaxyManager.tested).toEqual([]);
 		});
 
 		test('a tick below the CPM restarts the hold', () => {
-			flood();
+			floodReactor();
 			hold(HOLD - 1);
 			radiationManager.mass = 0;
 			hold(1);
@@ -1311,7 +1269,7 @@ describe('shields', () => {
 		});
 
 		test('a tick that only moves the clock adds no held time', () => {
-			flood();
+			floodReactor();
 			hold(HOLD - 1);
 			galaxyManager.tick(T + 3_600_000);
 			expect(galaxyManager.tested).toEqual([]);
@@ -1321,13 +1279,13 @@ describe('shields', () => {
 
 		test('waits for the element to be identified', () => {
 			withoutLead();
-			flood();
+			floodReactor();
 			hold(2 * HOLD);
 			expect(galaxyManager.tested).toEqual([]);
 		});
 
 		test('a reload restarts the hold', () => {
-			flood();
+			floodReactor();
 			hold(HOLD - 1);
 			galaxyManager.loadState(structuredClone(galaxyManager.getState()));
 			hold(HOLD - 1);
@@ -1337,7 +1295,7 @@ describe('shields', () => {
 		});
 
 		test('60 real game ticks of a flooded core test the shield', () => {
-			flood();
+			floodReactor();
 			for (let i = 0; i < HOLD - 1; i++) gameManager.tick(1000, true, true);
 			expect(galaxyManager.tested).toEqual([]);
 			gameManager.tick(1000, true, true);
@@ -1574,7 +1532,7 @@ describe('hints', () => {
 		galaxyManager.tested = [];
 		periodicManager.identified = ALL_ELEMENTS;
 		expect(shield.show!()).toBe(false);
-		flood();
+		floodReactor();
 		hold(HOLD);
 		expect(shield.show!()).toBe(true);
 		expect(shield.done!()).toBe(false);

@@ -27,7 +27,6 @@ import {
 } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
 import { UPGRADES } from '#data/upgrades.js';
-import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { EffectTable } from '#helpers/effects.js';
@@ -42,6 +41,7 @@ import { MIN_NEW_FLIGHT_MS } from '#lib/server/audit/galaxyAudit.server.js';
 import { CLOCK_TOLERANCE_MS, DATE_TOLERANCE_MS } from '#lib/server/audit/guards.server.js';
 import { auditScore, inspectScore, keptSpending, type PreviousScore, runSpending, type ScoreAudit, type ScoreInspection } from '#lib/server/audit/scoreAudit.server.js';
 import type { GalaxyColony, GameState } from '#lib/types/game.js';
+import { floodReactor, payEveryPart } from '../../../../tests/galaxyFixtures.js';
 import { playHonestRun } from '../../../../tests/simulatedRun.js';
 
 /** The bot plays on a clock starting at 0, its states are moved to a real date so the date checks see a plausible save. */
@@ -761,10 +761,8 @@ describe('galaxy', () => {
 				grant(CurrenciesTypes.DECAY_EVENTS, decayCost(element));
 				for (const [color, currency] of Object.entries(LIGHTS) as [LightColor, CurrencyName][]) grant(currency, lightCost(element)[color] * TUNING.factorIn);
 			}
-			for (const id of PAID_PART_IDS) {
-				grant(PAID_PARTS[id].price.currency, PAID_PARTS[id].price.amount);
-				expect(galaxyManager.pourPart(id, 1)).toBe(1);
-			}
+			payEveryPart();
+			expect(PAID_PART_IDS.every(id => galaxyManager.progress[id] === 1)).toBe(true);
 			for (const id of STAR_CHART_TARGETS) expect(galaxyManager.chart(id)).toBe(true);
 			for (const { price } of ROD_TIERS) {
 				grant(price.currency, price.amount);
@@ -819,10 +817,7 @@ describe('galaxy', () => {
 			pay(0);
 			surveyAll();
 
-			radiationManager.upgradeLevels = { coolant_pumps: 20, fusion_ignition: 10 };
-			chromaticManager.upgradeLevels = { blue_coolant: 50 };
-			radiationManager.setControlRodLevel(1);
-			radiationManager.mass = 1e6;
+			floodReactor();
 			for (let second = 0; second < SHIELD_HOLD_MS / 1000; second++) {
 				now += 1000;
 				galaxyManager.tick(now, 1000);

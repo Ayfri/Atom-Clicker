@@ -39,6 +39,9 @@ const isOpen = ({ bodies }: GeneratedSystem, surveyed: readonly number[], index:
 const restarted = <T extends { arrivesAt: number; departedAt: number }>(leg: T, now: number): T =>
 	now < leg.departedAt ? { ...leg, arrivesAt: now + leg.arrivesAt - leg.departedAt, departedAt: now } : leg;
 
+/** Share from 0 to 1 of a piece built at clock time `now`, clamped so a clock set back or forward never leaves that range. */
+const pieceShare = (piece: GalaxyColonyPiece, now: number) => Math.min(Math.max((now - piece.at) / piece.ms, 0), 1);
+
 /** Shield ids a save can hold, once each. */
 const knownShields = (ids: unknown): ShieldId[] => {
 	const known: unknown[] = Array.isArray(ids) ? ids : [];
@@ -249,18 +252,12 @@ class GalaxyManager {
 		return this.colonyAt(star)?.pieces.filter(({ at, ms }) => at + ms <= now).length ?? 0;
 	}
 
-	/** Share from 0 to 1 of the piece building at `now`, 0 when none is. */
-	pieceProgress(star: string, now: number): number {
-		const piece = this.colonyAt(star)?.pieces[this.colonyBuilt(star, now)];
-		return piece === undefined ? 0 : Math.min(Math.max((now - piece.at) / piece.ms, 0), 1);
-	}
-
 	/** Build share from 0 to 1 of every piece of the colony at `star`, in `COLONY_PIECES` order: 1 once ready, the running share while it builds, 0 while unpaid. */
 	pieceFractions(star: string, now: number): number[] {
 		const pieces = this.colonyAt(star)?.pieces ?? [];
 		return COLONY_PIECES.map((_, index) => {
 			const piece = pieces[index];
-			return piece === undefined ? 0 : Math.min(Math.max((now - piece.at) / piece.ms, 0), 1);
+			return piece === undefined ? 0 : pieceShare(piece, now);
 		});
 	}
 

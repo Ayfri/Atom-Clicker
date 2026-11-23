@@ -27,6 +27,7 @@ import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { galaxyIssues, readGalaxy } from '#lib/server/audit/galaxyAudit.server.js';
 import type { GalaxyFlight, GameState } from '#lib/types/game.js';
+import { payEveryPart } from '../../../tests/galaxyFixtures.js';
 import { SimulationEngine } from './engine.js';
 import { CHART_OBSERVE_MS, GalaxyBot } from './galaxy.js';
 import { buildBenchmarkConfig, profileForm } from './presets.js';
@@ -66,10 +67,7 @@ const play = (bot: GalaxyBot, until: () => boolean, maxSteps: number, onStep?: (
 
 /** A ship that can leave: every part paid, every chart measured. */
 const readyShip = () => {
-	for (const id of PAID_PART_IDS) {
-		grant(id);
-		galaxyManager.pourPart(id, 1);
-	}
+	payEveryPart();
 	STAR_CHART_TARGETS.forEach(id => galaxyManager.chart(id));
 };
 
