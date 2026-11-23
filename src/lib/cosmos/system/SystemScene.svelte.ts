@@ -1,4 +1,3 @@
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { pass, texture, uniform, vec3 } from 'three/tsl';
 import {
@@ -37,6 +36,7 @@ import { type ChartSpot, ChartStar, chartStarField, nearestChartStar } from '../
 import type { CosmosQuality } from '../CosmosScene.svelte.js';
 import { Eyepiece, type EyepieceHud, MIN_ELONGATION, SKY_DRIFT } from '../eyepiece.js';
 import { loadSurface } from '../maps.js';
+import { OrbitRig, ZOOM_EASE } from '../orbitRig.js';
 import { DAY_MS, J2000, orbitFade } from '../orbits.js';
 import { stopLoop } from '../renderLoop.js';
 import { centerOf, detail, exposure, glare, realism, REALISTIC_PACE, releaseCenter } from '../shading.js';
@@ -128,14 +128,6 @@ const LABEL_BOX = { height: 44, spacing: 4, width: 124 };
  * a quarter of that distance gets twice the light and one at four times it half, outer worlds stay readable.
  */
 const EXPOSURE_ADAPTATION = 0.5;
-/** Rate of the exponential ease toward a wheel zoom goal, ~90% of the way in 0.25 s. */
-const ZOOM_EASE = 9;
-/**
- * Zoom out asked past the widest view, as the natural log of the distance factor, that calls `onZoomOut`: about five wheel notches, or a
- * pinch closing by a third. One notch too many never leaves the system, and a pull stopped for `ZOOM_OUT_RESET_MS` starts over.
- */
-const ZOOM_OUT_PULL = 0.4;
-const ZOOM_OUT_RESET_MS = 600;
 /** OrbitControls' damping keeps the view moving for about this long after the last input. */
 const INPUT_SETTLE = 1500;
 const ORBIT_FADE = 0.2;
@@ -221,10 +213,11 @@ export class SystemScene {
 	readonly #chartStars: readonly ChartStar[];
 	/** Index of the colony world, where the ship waits before the first trip. */
 	readonly #colony: number;
-	readonly #controls: OrbitControls;
 	/** Length of a dash and of a gap of the trip line, a sixtieth of it. */
 	readonly #dash = uniform(1);
 	readonly #eyepiece: Eyepiece;
+	/** Point the camera aims at during a flight, `#updateFlight` only. */
+	readonly #flightLook = new Vector3();
 	readonly #generated: readonly GeneratedBody[];
 	/** Scene distance at which the star lights a world like the Sun lights the Earth: `sqrt(L)` times the Earth's orbit. */
 	readonly #habitable: number;
@@ -235,18 +228,15 @@ export class SystemScene {
 	readonly #markers: PlanetMarkers;
 	readonly #onSun: () => void;
 	readonly #onZoomOut: () => void;
-	/** The follow step, the zoom offset and the look point of a flight, `#updateOverview` and `#updateFlight` only. */
-	readonly #overview = { delta: new Vector3(), look: new Vector3(), offset: new Vector3() };
 	/** Scratch of `#placeLabels`. */
 	readonly #parentSpot = new Vector3();
 	readonly #pipeline: RenderPipeline;
 	/** The fingers and the mouse button held down while looking around, which turn the view or zoom it. */
 	readonly #pointers = new Map<number, { x: number; y: number }>();
 	readonly #projected = new Vector3();
-	/** Zoom out asked past the widest view so far and the time of its last step, see `ZOOM_OUT_PULL`. */
-	readonly #pull = { amount: 0, at: 0 };
 	readonly #renderer: WebGPURenderer;
 	readonly #resize: ResizeObserver;
+	readonly #rig: OrbitRig;
 	readonly #scene = new Scene();
 	readonly #ship = new Starship();
 	/** Scratch of `#placeShip`. */
@@ -260,7 +250,6 @@ export class SystemScene {
 	readonly #station = new Station();
 	readonly #sun: Sun;
 	readonly #targets = new Map<number, RenderTarget>();
-	readonly #touches = new Map<number, { x: number; y: number }>();
 	readonly #tripLine: Line<BufferGeometry, LineDashedNodeMaterial>;
 	/** Scratch of `#viewFrom`, whose result only lives until the flight has read it. */
 	readonly #viewFrame = { along: new Vector3(), fromStar: new Vector3(), view: new Vector3() };
@@ -274,8 +263,6 @@ export class SystemScene {
 	#chartHold = { radius: 0, rect: { height: 0, left: 0, top: 0, width: 0 }, seconds: 0, x: 0, y: 0 };
 	/** Whether the first bake of every archetype has compiled its shader, the queue waits for it. */
 	#compiled = false;
-	/** Wheel zoom eases toward this goal every frame instead of jumping a whole step per notch. */
-	#distanceGoal: number | null = null;
 	#flight: Flight | null = null;
 	/** Field of view the colony's sky eases toward, zoomed by the wheel and a pinch. */
 	#fovGoal = SKY_FOV;
@@ -283,7 +270,6 @@ export class SystemScene {
 	#fpsTime = 0;
 	/** Build share of every colony piece, null while there is no colony: the station and the base only exist with one. */
 	#fractions: readonly number[] | null;
-	#lastFocus = new Vector3();
 	#lastInput = 0;
 	#lastRender = 0;
 	#lastTime = 0;
@@ -402,10 +388,7 @@ export class SystemScene {
 		this.#withBloom = sceneColor.add(this.#bloom);
 		this.#pipeline = new RenderPipeline(renderer, this.#withBloom);
 
-		this.#controls = new OrbitControls(this.#camera, canvas);
-		this.#controls.enableDamping = true;
-		this.#controls.enablePan = false;
-		this.#controls.enabled = false;
+		this.#rig = new OrbitRig(this.#camera, canvas);
 
 		this.orbits = orbits;
 		orbitFade.value = orbits ? 1 : 0;
@@ -470,7 +453,7 @@ export class SystemScene {
 		window.removeEventListener('pointerup', this.#onPointerUp);
 		window.removeEventListener('pointercancel', this.#onPointerUp);
 		document.removeEventListener('visibilitychange', this.#onVisibility);
-		this.#controls.dispose();
+		this.#rig.dispose();
 		this.#scene.traverse(object => {
 			if (!(object instanceof Mesh || object instanceof Sprite || object instanceof Line)) return;
 			object.geometry.dispose();
@@ -616,7 +599,7 @@ export class SystemScene {
 		if (paused === this.#paused) return;
 		this.#paused = paused;
 		/** A view coming back from the star map is still at its widest: one more notch must not open the map again. */
-		this.#pull.amount = 0;
+		this.#rig.pull.reset();
 		if (paused) this.#setChartLabel(null);
 		this.#onVisibility();
 	}
@@ -656,7 +639,7 @@ export class SystemScene {
 		this.#placeShip();
 		if (!this.#shipView) return;
 		this.focused = body;
-		this.#controls.maxDistance = this.#shipWidest();
+		this.#rig.controls.maxDistance = this.#shipWidest();
 	}
 
 	/** Leaves the colony's sky, the camera flies out to the lit side of the colony world. */
@@ -666,7 +649,7 @@ export class SystemScene {
 
 	/** Eases the exposure toward the viewed point's distance from the star (the camera's during a flight), never under 3 star radii. `ease` 1 jumps there. */
 	#adaptExposure(ease: number) {
-		const viewed = this.#flight || this.mode !== 'overview' ? this.#camera.position : this.#controls.target;
+		const viewed = this.#flight || this.mode !== 'overview' ? this.#camera.position : this.#rig.controls.target;
 		const distance = Math.max(viewed.length(), this.#sun.radius * 3);
 		const goal = 2 * Math.log(this.#habitable) + EXPOSURE_ADAPTATION * 2 * Math.log(distance / this.#habitable);
 		exposure.value = Math.exp(MathUtils.lerp(Math.log(exposure.value), goal, ease));
@@ -760,8 +743,7 @@ export class SystemScene {
 		if (this.observing) this.#leaveSky();
 		this.#warp = null;
 		this.flying = true;
-		this.#controls.enabled = false;
-		this.#distanceGoal = null;
+		this.#rig.release();
 		const fromPosition = this.#camera.position.clone();
 		const fromLook = this.#camera.getWorldDirection(new Vector3()).multiplyScalar(10).add(fromPosition);
 		this.#flight = { duration, elapsed: 0, fromLook, fromPosition, onEnd, toLook: look, toPosition: to };
@@ -911,12 +893,12 @@ export class SystemScene {
 
 	#onPointerDown = (event: PointerEvent) => {
 		/** A touch pinch goes through OrbitControls, a pending wheel goal would fight it. */
-		this.#distanceGoal = null;
+		this.#rig.stopZoom();
 		this.#lastInput = event.timeStamp;
 		this.#setChartLabel(null);
 		this.#press = { x: event.clientX, y: event.clientY };
 		if (this.#looking) this.#pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-		else if (event.pointerType === 'touch') this.#touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+		else if (event.pointerType === 'touch') this.#rig.touch(event);
 	};
 
 	#onPointerMove = (event: PointerEvent) => {
@@ -929,25 +911,13 @@ export class SystemScene {
 			if (pointing && !hovered) this.#showChartLabel(event.clientX, event.clientY, CHART_PICK_RADIUS.mouse, Infinity);
 			else this.#setChartLabel(null);
 		}
-		const touch = this.#touches.get(event.pointerId);
-		if (!touch) return;
-		if (this.#touches.size === 2) {
-			let other = touch;
-			for (const [id, candidate] of this.#touches) if (id !== event.pointerId) other = candidate;
-			const before = Math.hypot(touch.x - other.x, touch.y - other.y);
-			const after = Math.hypot(event.clientX - other.x, event.clientY - other.y);
-			const widest = this.#camera.position.distanceTo(this.#controls.target) >= this.#controls.maxDistance * 0.98;
-			/** A finger trembling a pixel apart is no zoom in: only a clear spread, or leaving the widest view, starts the pull over. */
-			const step = Math.log(before / after);
-			if (before > 0 && after > 0 && (!widest || step < -0.02 || step > 0)) this.#pullOut(widest ? step : 0, event.timeStamp);
-		}
-		touch.x = event.clientX;
-		touch.y = event.clientY;
+		const pulled = this.#rig.pinch(event);
+		if (pulled !== null) this.#pullOut(pulled, event.timeStamp);
 	};
 
 	#onPointerUp = (event: PointerEvent) => {
 		this.#pointers.delete(event.pointerId);
-		this.#touches.delete(event.pointerId);
+		this.#rig.lift(event.pointerId);
 		const press = this.#press;
 		this.#press = null;
 		if (!press || this.#flight || this.mode !== 'overview' || Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 6) return;
@@ -977,9 +947,7 @@ export class SystemScene {
 		const factor = Math.exp(event.deltaY * 0.0008);
 		if (this.#looking) return this.#zoom(factor);
 		if (this.mode !== 'overview' || this.#flight) return;
-		const wanted = (this.#distanceGoal ?? this.#camera.position.distanceTo(this.#controls.target)) * factor;
-		this.#distanceGoal = MathUtils.clamp(wanted, this.#controls.minDistance, this.#controls.maxDistance);
-		this.#pullOut(Math.log(wanted / this.#distanceGoal), event.timeStamp);
+		this.#pullOut(this.#rig.wheel(factor), event.timeStamp);
 	};
 
 	/** Shows a surveyed body once its texture is baked: grown in out of the survey's flash, or at once on a load. */
@@ -1020,12 +988,7 @@ export class SystemScene {
 		const position = this.#positionOf(index);
 		this.#shipView = false;
 		this.focused = index;
-		this.#lastFocus.copy(position);
-		this.#controls.target.copy(position);
-		this.#controls.minDistance = this.#radiusOf(index) * (index === this.#colony ? COLONY_CLOSEST : BODY_CLOSEST);
-		this.#controls.maxDistance = this.#widest(index);
-		this.#controls.enabled = true;
-		this.#controls.update();
+		this.#rig.hold(position, this.#radiusOf(index) * (index === this.#colony ? COLONY_CLOSEST : BODY_CLOSEST), this.#widest(index));
 	}
 
 	/** Hands the camera to the orbit controls around the ship, `#updateOverview` then moves it along with the ship. */
@@ -1033,12 +996,7 @@ export class SystemScene {
 		const { group, radius } = this.#ship;
 		this.#shipView = true;
 		this.focused = this.#shipBody;
-		this.#lastFocus.copy(group.position);
-		this.#controls.target.copy(group.position);
-		this.#controls.minDistance = radius * SHIP_CLOSEST;
-		this.#controls.maxDistance = this.#shipWidest();
-		this.#controls.enabled = true;
-		this.#controls.update();
+		this.#rig.hold(group.position, radius * SHIP_CLOSEST, this.#shipWidest());
 	}
 
 	/** Above the base, leaning toward the star by `BASE_TILT` for a view of its sides, looking down on the world. */
@@ -1229,11 +1187,7 @@ export class SystemScene {
 	/** Adds a zoom out past the widest view to the pull toward `onZoomOut`, anything else (a zoom in, a zoom within range) starts it over. */
 	#pullOut(amount: number, time: number) {
 		if (this.#paused || this.mode !== 'overview' || this.#flight) return;
-		if (amount <= 0 || time - this.#pull.at > ZOOM_OUT_RESET_MS) this.#pull.amount = 0;
-		this.#pull.at = time;
-		this.#pull.amount += Math.max(0, amount);
-		if (this.#pull.amount < ZOOM_OUT_PULL) return;
-		this.#pull.amount = 0;
+		if (!this.#rig.pull.add(amount, time)) return;
 		/** Each pull leaves for the next wider view: a body's or the ship's for the whole system, the system's for the star map. */
 		if (this.focused === null && !this.#shipView) this.#onZoomOut();
 		else this.overview();
@@ -1299,7 +1253,7 @@ export class SystemScene {
 			if (t >= 1) this.#warp = null;
 		}
 		this.#camera.position.lerpVectors(flight.fromPosition, flight.toPosition(), t);
-		this.#camera.lookAt(this.#overview.look.lerpVectors(flight.fromLook, flight.toLook(), t));
+		this.#camera.lookAt(this.#flightLook.lerpVectors(flight.fromLook, flight.toLook(), t));
 		if (flight.elapsed < flight.duration) return;
 		this.#flight = null;
 		this.flying = false;
@@ -1343,19 +1297,7 @@ export class SystemScene {
 
 	#updateOverview(dt: number) {
 		const focus = this.#shipView ? this.#ship.group.position : this.#positionOf(this.focused);
-		const { delta, offset } = this.#overview;
-		delta.copy(focus).sub(this.#lastFocus);
-		this.#camera.position.add(delta);
-		this.#controls.target.add(delta);
-		this.#lastFocus.copy(focus);
-		if (this.#distanceGoal !== null) {
-			offset.copy(this.#camera.position).sub(this.#controls.target);
-			const distance = offset.length();
-			const next = distance + (this.#distanceGoal - distance) * (1 - Math.exp(-dt * ZOOM_EASE));
-			this.#camera.position.copy(this.#controls.target).add(offset.setLength(next));
-			if (Math.abs(this.#distanceGoal - next) < 1e-3) this.#distanceGoal = null;
-		}
-		this.#controls.update();
+		this.#rig.follow(focus, dt);
 	}
 
 	/** The widest view around a body, its planet and the orbits of that planet's moons, or around the star the whole system. Pulling out past it leaves for the next wider view. */

@@ -3,6 +3,7 @@ import { CanvasLoop, easeOut } from '#helpers/canvas/CanvasLoop.js';
 import { TAU } from '#helpers/canvas/nucleus.js';
 import { paintStar } from '#helpers/canvas/starSprite.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
+import { ZoomPull } from '#helpers/zoomPull.js';
 import { prefersReducedMotion } from 'svelte/motion';
 
 /**
@@ -447,8 +448,8 @@ export class StarMap extends CanvasLoop {
 	/** A second finger touched during this gesture: it never ends as a tap and the finger left does not rotate. */
 	private pinched = false;
 	private readonly pointers = new Map<number, Pointer>();
-	/** Zoom in asked past the closest view so far and the time of its last step, see `ZOOM_IN_PULL`. */
-	private readonly pull = { amount: 0, at: 0 };
+	/** Zoom in asked past the closest view, see `ZOOM_IN_PULL`. */
+	private readonly pull = new ZoomPull(ZOOM_IN_PULL.amount, ZOOM_IN_PULL.resetMs);
 	private reachLabel = '';
 	private ringFont = '';
 	/** The distance from the ship to the selected star, empty without a route. */
@@ -912,12 +913,7 @@ export class StarMap extends CanvasLoop {
 		this.view.zoom = clamp(wanted, ZOOM.min, ZOOM.max);
 		this.redraw();
 		const past = Math.log(wanted / this.view.zoom);
-		if (past <= 0 || time - this.pull.at > ZOOM_IN_PULL.resetMs) this.pull.amount = 0;
-		this.pull.at = time;
-		this.pull.amount += Math.max(0, past);
-		if (this.pull.amount < ZOOM_IN_PULL.amount) return;
-		this.pull.amount = 0;
-		this.onZoomIn();
+		if (this.pull.add(past, time)) this.onZoomIn();
 	}
 
 	/** The tween runs from the current pan: a drag never moves the target, only a selection or an inset change does. */
