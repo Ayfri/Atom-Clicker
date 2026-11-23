@@ -34,11 +34,12 @@
 	]);
 
 	/**
-	 * A starship flight, a trip and the pieces of a colony run on the wall clock, which a skip leaves alone: their timestamps move back
-	 * instead, and the next tick lands or pays them if they are due.
+	 * A starship flight, a trip, the pieces of a colony and a body study run on the wall clock, which a skip leaves alone: their timestamps
+	 * move back instead, and the next tick lands, pays or finishes them if they are due.
 	 */
 	function advanceGalaxy(ms: number) {
-		const { colonies, flight, trip } = galaxyManager;
+		const { colonies, flight, studying, trip } = galaxyManager;
+		if (studying) galaxyManager.studying = { ...studying, at: studying.at - ms };
 		if (flight) galaxyManager.flight = { ...flight, arrivesAt: flight.arrivesAt - ms, departedAt: flight.departedAt - ms };
 		if (trip) galaxyManager.trip = { ...trip, arrivesAt: trip.arrivesAt - ms, departedAt: trip.departedAt - ms };
 		galaxyManager.colonies = colonies.map(colony => ({ ...colony, at: colony.at - ms, pieces: colony.pieces.map(piece => ({ ...piece, at: piece.at - ms })) }));

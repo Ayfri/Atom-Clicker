@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { COSMOS_OBJECTS_BY_ID, STUDY_MS, studyCost } from '#data/cosmos.js';
 import { CurrenciesTypes } from '#data/currencies.js';
 import { HINTS } from '#data/hints.js';
 import { NEARBY_STARS, starDistance, STARS_BY_ID } from '#data/stars.js';
@@ -20,6 +21,7 @@ import {
 	tripMs,
 } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
+import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -54,7 +56,7 @@ afterAll(() => {
 
 afterEach(() => storage.clear());
 
-const EMPTY: GalaxyState = { body: null, charts: [], colonies: [], flight: null, introSeen: false, location: 'sol', parts: {}, surveyed: {}, trip: null };
+const EMPTY: GalaxyState = { body: null, charts: [], colonies: [], flight: null, introSeen: false, location: 'sol', parts: {}, studies: {}, surveyed: {}, trip: null };
 const ALL_ELEMENTS = [...new Set(PAID_PART_IDS.flatMap(id => PAID_PARTS[id].elements))];
 
 beforeEach(() => {
@@ -962,6 +964,230 @@ describe('save', () => {
 		build();
 		gameManager.reset();
 		expect(galaxyManager.getState()).toEqual(EMPTY);
+	});
+});
+
+describe('worlds', () => {
+	const BODY = 'tau_ceti:3';
+	const body = CETI.bodies[3];
+	const colony = (star: string): GalaxyColony => ({ at: T, pieces: [], settled: false, star });
+	const WORLDS: GalaxyState = {
+		...EMPTY,
+		charts: [...STAR_CHART_TARGETS],
+		colonies: [colony('tau_ceti'), colony('epsilon_indi')],
+		location: 'tau_ceti',
+		surveyed: { epsilon_indi: [4, 3], tau_ceti: [2, 3] },
+	};
+	const load = (extra: Partial<GalaxyState> = {}) => galaxyManager.loadState({ ...WORLDS, ...extra });
+	const loadCeti = (extra: Partial<GalaxyState> = {}) => load({ colonies: [colony('tau_ceti')], surveyed: { tau_ceti: [2] }, ...extra });
+	const clickValue = () => gameManager.effects.value('click', 1, gameManager);
+	const starlight = () => currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
+	const grantStarlight = (amount: number) => currenciesManager.add(CurrenciesTypes.STARLIGHT, amount);
+	const reload = () => {
+		storage.set(SAVE_KEY, serializeSaveState(gameManager.getCurrentState()));
+		gameManager.resetAll();
+		gameManager.loadSaveData(loadSavedState().state!);
+	};
+
+	test('worlds add up inside one multiplier per stat on top of the other boosts, and a study level adds one more share', () => {
+		const base = clickValue();
+		load();
+		/** Two click worlds add to 1.04, multiplied they would give 1.0404. */
+		expect(clickValue() / base).toBeCloseTo(1.04, 10);
+		expect(galaxyManager.effectSources).toHaveLength(1);
+		expect(galaxyManager.effectSources[0].id).toBe('galaxy_bodies');
+		expect(galaxyManager.effectSources[0].effects).toHaveLength(3);
+
+		grantStarlight(studyCost(body, 0));
+		expect(galaxyManager.study(BODY, T)).toBe(true);
+		galaxyManager.tick(T + STUDY_MS);
+		expect(clickValue() / base).toBeCloseTo(1.06, 10);
+	});
+
+	describe('Starlight', () => {
+		beforeEach(() => {
+			gameManager.totalIonizesAllTime = 1;
+		});
+
+		test('a surveyed world radiates on top of the sky, from its survey, and a study level counts it twice', () => {
+			const sky = cosmosManager.baseStarlight;
+			const rate = cosmosManager.starlightPerSecond;
+			loadCeti();
+			expect(cosmosManager.baseStarlight).toBe(sky + CETI.bodies[2].starlight);
+			expect(cosmosManager.starlightPerSecond).toBeCloseTo((rate * (sky + CETI.bodies[2].starlight)) / sky, 4);
+
+			loadCeti({ studies: { 'tau_ceti:2': 1 } });
+			expect(cosmosManager.baseStarlight).toBe(sky + 2 * CETI.bodies[2].starlight);
+		});
+
+		test('the Ionize flash grows with the worlds like the sky does', () => {
+			const sky = cosmosManager.baseStarlight;
+			const flash = cosmosManager.flashFor(2, 1, 2);
+			loadCeti();
+			expect(cosmosManager.flashFor(2, 1, 2) / flash / (cosmosManager.baseStarlight / sky)).toBeCloseTo(1, 10);
+			expect(cosmosManager.baseStarlight).toBeGreaterThan(sky);
+		});
+	});
+
+	describe('study', () => {
+		const cost = studyCost(body, 0);
+
+		test('pays exactly its cost and holds the slot until STUDY_MS has passed', () => {
+			load();
+			grantStarlight(cost);
+			expect(galaxyManager.study(BODY, T)).toBe(true);
+			expect(starlight()).toBe(0);
+			expect(galaxyManager.studying).toEqual({ at: T, id: BODY });
+			galaxyManager.tick(T + STUDY_MS - 1);
+			expect(galaxyManager.level(BODY)).toBe(0);
+			expect(galaxyManager.studying).not.toBeNull();
+			galaxyManager.tick(T + STUDY_MS);
+			expect(galaxyManager.level(BODY)).toBe(1);
+			expect(galaxyManager.studying).toBeNull();
+		});
+
+		test('a second study waits for the first one, and the next level costs more', () => {
+			load();
+			grantStarlight(cost + studyCost(body, 1));
+			const before = starlight();
+			expect(galaxyManager.study(BODY, T)).toBe(true);
+			expect(before - starlight()).toBeCloseTo(cost, 3);
+			const left = starlight();
+			expect(galaxyManager.study(BODY, T)).toBe(false);
+			expect(galaxyManager.study('tau_ceti:2', T)).toBe(false);
+			expect(starlight()).toBe(left);
+			galaxyManager.tick(T + STUDY_MS);
+			expect(galaxyManager.study(BODY, T + STUDY_MS)).toBe(true);
+			expect(left - starlight()).toBeCloseTo(studyCost(body, 1), 3);
+			expect(studyCost(body, 1)).toBeGreaterThan(cost);
+		});
+
+		test.each(['tau_ceti:0', 'tau_ceti:99', 'sol:0', 'nope'])('refuses %s, with the Starlight and the slot untouched', id => {
+			load();
+			grantStarlight(1e30);
+			expect(galaxyManager.study(id, T)).toBe(false);
+			expect(starlight()).toBe(1e30);
+			expect(galaxyManager.studying).toBeNull();
+		});
+
+		test('refuses a body that is one Starlight short', () => {
+			load();
+			grantStarlight(cost - 1);
+			expect(galaxyManager.study(BODY, T)).toBe(false);
+			expect(starlight()).toBe(cost - 1);
+			expect(galaxyManager.studying).toBeNull();
+		});
+
+		test('runs next to a sky study, each with its own slot', () => {
+			gameManager.totalIonizesAllTime = 1;
+			load();
+			grantStarlight(studyCost(COSMOS_OBJECTS_BY_ID.earth, 0) + cost);
+			expect(cosmosManager.study('earth')).toBe(true);
+			expect(galaxyManager.study(BODY, T)).toBe(true);
+			cosmosManager.advance(STUDY_MS);
+			galaxyManager.tick(T + STUDY_MS);
+			expect(cosmosManager.level('earth')).toBe(1);
+			expect(galaxyManager.level(BODY)).toBe(1);
+		});
+
+		test('a tick long after the start finishes it once', () => {
+			load();
+			grantStarlight(cost);
+			galaxyManager.study(BODY, T);
+			galaxyManager.tick(T + 2 * DAY);
+			expect(galaxyManager.level(BODY)).toBe(1);
+			expect(galaxyManager.studying).toBeNull();
+			galaxyManager.tick(T + 4 * DAY);
+			expect(galaxyManager.level(BODY)).toBe(1);
+		});
+
+		test('a clock set back restarts the study at the new time with the same duration', () => {
+			load();
+			grantStarlight(cost);
+			galaxyManager.study(BODY, T);
+			const back = T - 3_600_000;
+			galaxyManager.tick(back);
+			expect(galaxyManager.studying).toEqual({ at: back, id: BODY });
+			galaxyManager.tick(back + STUDY_MS - 1);
+			expect(galaxyManager.level(BODY)).toBe(0);
+			galaxyManager.tick(back + STUDY_MS);
+			expect(galaxyManager.level(BODY)).toBe(1);
+			expect(galaxyManager.studying).toBeNull();
+		});
+	});
+
+	describe('save', () => {
+		const cost = studyCost(body, 0);
+
+		test('a study under way is saved as done and has no field of its own, a reload pays it once', () => {
+			load();
+			grantStarlight(cost);
+			galaxyManager.study(BODY, T);
+			const state = galaxyManager.getState();
+			expect(state.studies[BODY]).toBe(1);
+			expect('studying' in state).toBe(false);
+			expect(galaxyManager.level(BODY)).toBe(0);
+
+			const held = starlight();
+			reload();
+			expect(galaxyManager.level(BODY)).toBe(1);
+			expect(galaxyManager.studying).toBeNull();
+			expect(starlight()).toBe(held);
+			galaxyManager.tick(T + DAY);
+			expect(galaxyManager.level(BODY)).toBe(1);
+		});
+
+		test('a finished study round trips through both saves', () => {
+			load({ studies: { [BODY]: 2, 'tau_ceti:2': 1 } });
+			const state = structuredClone(galaxyManager.getState());
+			expect(state.studies).toEqual({ [BODY]: 2, 'tau_ceti:2': 1 });
+			gameManager.resetAll();
+			galaxyManager.loadState(state);
+			expect(galaxyManager.getState()).toEqual(state);
+			reload();
+			expect(galaxyManager.getState()).toEqual(state);
+		});
+
+		test('studies survive every prestige layer, a full reset empties them', () => {
+			load({ studies: { [BODY]: 1 } });
+			const state = structuredClone(galaxyManager.getState());
+			gameManager.resetLayer(4);
+			expect(galaxyManager.getState()).toEqual(state);
+			gameManager.reset();
+			expect(galaxyManager.getState()).toEqual(EMPTY);
+		});
+	});
+
+	describe('loadState studies', () => {
+		const loaded = (studies: unknown) => {
+			load({ studies } as never);
+			return galaxyManager.getState().studies;
+		};
+
+		test('keeps whole levels above 0 on surveyed bodies, the colony worlds included', () => {
+			expect(loaded({ [BODY]: 2, 'epsilon_indi:3': 1, 'tau_ceti:2': 4 })).toEqual({ [BODY]: 2, 'epsilon_indi:3': 1, 'tau_ceti:2': 4 });
+		});
+
+		test.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '2', null])('drops the level %p', level => {
+			expect(loaded({ [BODY]: level })).toEqual({});
+		});
+
+		test('drops bodies that are not surveyed, unknown or at a star without a colony', () => {
+			expect(loaded({ 'tau_ceti:0': 1, 'tau_ceti:99': 1, nope: 1, 'sirius:0': 1, 'sol:0': 1, [BODY]: 1 })).toEqual({ [BODY]: 1 });
+			loadCeti({ studies: { 'epsilon_indi:3': 1 } });
+			expect(galaxyManager.getState().studies).toEqual({});
+		});
+
+		test('a missing field gives no studies, and a load drops a study under way', () => {
+			const { studies: _, ...old } = WORLDS;
+			galaxyManager.loadState(old as GalaxyState);
+			expect(galaxyManager.getState().studies).toEqual({});
+			load();
+			grantStarlight(studyCost(body, 0));
+			galaxyManager.study(BODY, T);
+			load();
+			expect(galaxyManager.studying).toBeNull();
+		});
 	});
 });
 

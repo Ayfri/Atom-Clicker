@@ -622,6 +622,37 @@ describe('Starlight and Cosmos purchases', () => {
 		return check!.limit!;
 	};
 
+	test('the Starlight of surveyed worlds and their studies widens the Starlight bound, so honest body income is never refused', () => {
+		const surveyed = (studies: Record<string, number>) => (state: GameState) => {
+			state.totalIonizesAllTime = 1;
+			state.galaxy = {
+				...statsConfig.galaxy.defaultValue,
+				charts: [...STAR_CHART_TARGETS],
+				colonies: [{ at: lateRun().now - 3_600_000, pieces: [], settled: false, star: 'tau_ceti' }],
+				location: 'tau_ceti',
+				studies,
+				surveyed: { tau_ceti: [2, 3] },
+			};
+		};
+		const none = starlightLimit(state => (state.totalIonizesAllTime = 1));
+		const bodies = starlightLimit(surveyed({}));
+		const studied = starlightLimit(surveyed({ 'tau_ceti:3': 1 }));
+		expect(bodies).toBeGreaterThan(none);
+		expect(studied).toBeGreaterThan(bodies);
+
+		/** An amount between the two limits is only honest with the worlds, the audit reads them from the state. */
+		const earned = (none + bodies) / 2;
+		const issuesWith = (edit: (state: GameState) => void) => {
+			const entry = structuredClone(lateRun());
+			entry.state.runStartedAt = 0;
+			edit(entry.state);
+			earn(entry.state, CurrenciesTypes.STARLIGHT, earned);
+			return audit(entry).issues;
+		};
+		expect(issuesWith(state => (state.totalIonizesAllTime = 1))).toContain('starlightEarned');
+		expect(issuesWith(surveyed({}))).not.toContain('starlightEarned');
+	});
+
 	test('the time since the save start widens the Starlight bound, a start in the future gets the date margin only', () => {
 		/** The date margin is 24 h: a start one hour ahead leaves 23 h of income, a start a full margin ahead leaves none. */
 		const withStart = (ahead: number) =>

@@ -806,7 +806,7 @@ export const apertureCost = (level: number): number => {
 
 export const ionizeStarlightMultiplier = (ionizes: number): number => 1 + IONIZE_STARLIGHT_STEP * ionizes;
 
-export const studyCost = (object: CosmosObject, level: number): number => object.starlight * STUDY_COST_SECONDS * STUDY_COST_GROWTH ** level;
+export const studyCost = (object: Pick<CosmosObject, 'starlight'>, level: number): number => object.starlight * STUDY_COST_SECONDS * STUDY_COST_GROWTH ** level;
 
 /** Discovery counts as the first step, so a freshly discovered object already boosts its stat. */
 export const cosmosEffects = (object: CosmosObject, level: number): Effect[] => [mul(object.boost.stat, 1 + object.boost.amount * (level + 1))];

@@ -231,6 +231,7 @@ export class GameManager {
 			...chromaticUpgrades,
 			...cosmosManager.effectSources,
 			...periodicManager.effectSources,
+			...galaxyManager.effectSources,
 			...this.quarkBoostSources,
 			/** Read live, a pinned effect table (the server's audit) never rebuilds when `measureRunBounds` overdrives every generator. */
 			{

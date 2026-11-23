@@ -322,10 +322,10 @@ const atMaxLevel = (registry: Record<string, { maxLevel: number }>): Record<stri
 	Object.fromEntries(Object.entries(registry).map(([id, { maxLevel }]) => [id, maxLevel]));
 
 /**
- * Most Starlight the loaded Cosmos could have earned in `saveSeconds`. Discoveries, studies and Ionizes never go down, so today's rate at full boost
- * bounds every past second, sky tap and guest star (offline time pays a tenth of it, so it fits in the seconds). Radiation upgrades reset on every
- * Ionize, so each flash uses the reactor cap with every radiation and Prism upgrade maxed. Reads the loaded game singleton (the state must already be
- * loaded) and leaves it forced to the best case, `measure` wipes it.
+ * Most Starlight the loaded Cosmos could have earned in `saveSeconds`. Discoveries, surveyed worlds, studies and Ionizes never go down, so today's
+ * rate at full boost bounds every past second, sky tap and guest star (offline time pays a tenth of it, so it fits in the seconds). Radiation upgrades
+ * reset on every Ionize, so each flash uses the reactor cap with every radiation and Prism upgrade maxed. Reads the loaded game singleton (the state
+ * must already be loaded) and leaves it forced to the best case, `measure` wipes it.
  */
 function maxStarlightEarned(saveSeconds: number): number {
 	gameManager.currencyBoosts = { [CurrenciesTypes.STARLIGHT]: MAX_BOOST_POINTS };

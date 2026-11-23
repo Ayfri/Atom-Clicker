@@ -52,7 +52,7 @@ export const statsConfig = {
 		layer: LAYERS.NEVER,
 	},
 	galaxy: {
-		defaultValue: { body: null, charts: [], colonies: [], flight: null, introSeen: false, location: 'sol', parts: {}, surveyed: {}, trip: null } satisfies GalaxyState,
+		defaultValue: { body: null, charts: [], colonies: [], flight: null, introSeen: false, location: 'sol', parts: {}, studies: {}, surveyed: {}, trip: null } satisfies GalaxyState,
 		layer: LAYERS.NEVER,
 	},
 	generators: { defaultValue: {}, layer: LAYERS.PROTONIZER },

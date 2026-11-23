@@ -1,3 +1,4 @@
+import { STUDY_MS, studyCost } from '#data/cosmos.js';
 import { CurrenciesTypes } from '#data/currencies.js';
 import { NEARBY_STARS, starDistance, STARS_BY_ID } from '#data/stars.js';
 import {
@@ -18,10 +19,12 @@ import {
 	SUPPORTED_BY_HULL,
 	tripMs,
 } from '#data/starship.js';
-import { type GeneratedSystem, generateSystem } from '#data/systems.js';
+import { type GeneratedBody, type GeneratedSystem, generateSystem } from '#data/systems.js';
+import { mul } from '#helpers/effects.js';
+import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
-import type { GalaxyColony, GalaxyColonyPiece, GalaxyFlight, GalaxyState, GalaxyTrip } from '#lib/types/game.js';
+import type { EffectSource, EffectStat, GalaxyColony, GalaxyColonyPiece, GalaxyFlight, GalaxyState, GalaxyTrip } from '#lib/types/game.js';
 
 /** A body the ship can head for or stand on: a planet, or a moon whose planet is surveyed. */
 const isOpen = ({ bodies }: GeneratedSystem, surveyed: readonly number[], index: number) =>
@@ -53,6 +56,13 @@ class GalaxyManager {
 	location = $state('sol');
 	/** Amount of each paid part's price already poured, in the currency of that price. */
 	parts = $state.raw<Partial<Record<PaidPartId, number>>>({});
+	/** Study level of each surveyed body, by body id (`star:index`). */
+	studies = $state.raw<Record<string, number>>({});
+	/**
+	 * The one body study being run, started at clock time `at`. Never saved, because `getState` writes it as done like the Cosmos does. It is a
+	 * timestamp, so the first tick after any gap finishes it whatever the tick rate.
+	 */
+	studying = $state.raw<{ at: number; id: string } | null>(null);
 	/** Body indices surveyed at each colony star, in survey order, the colony world included. */
 	surveyed = $state.raw<Record<string, number[]>>({});
 	/** The trip under way, null while the ship stays. */
@@ -87,6 +97,37 @@ class GalaxyManager {
 
 	/** The generated system of the star the ship is at, null at Sol. */
 	currentSystem = $derived(this.location === 'sol' ? null : generateSystem(STARS_BY_ID[this.location]));
+
+	/** Every surveyed body of every colony, the colony worlds included. */
+	surveyedBodies = $derived(Object.entries(this.surveyed).flatMap(([star, indices]): GeneratedBody[] => indices.map(index => generateSystem(STARS_BY_ID[star]).bodies[index])));
+
+	/** Starlight per second of the surveyed bodies, before the Ionize multiplier and the boost. A body counts from its survey, like a sky object. */
+	bodyStarlight = $derived(this.surveyedBodies.reduce((rate, body) => rate + body.starlight * (1 + this.level(body.id)), 0));
+
+	/**
+	 * Worlds add up inside one `mul` per stat, because a hundred systems multiplied together would compound past any balance. A body counts
+	 * from its survey, a study level adds one more share of its boost.
+	 */
+	effectSources = $derived.by((): EffectSource[] => {
+		const totals = new Map<EffectStat, number>();
+		for (const { boost, id } of this.surveyedBodies) totals.set(boost.stat, (totals.get(boost.stat) ?? 0) + boost.amount * (1 + this.level(id)));
+		return [{ effects: [...totals].map(([stat, sum]) => mul(stat, 1 + sum)), id: 'galaxy_bodies', name: 'Surveyed worlds' }];
+	});
+
+	level(bodyId: string): number {
+		return this.studies[bodyId] ?? 0;
+	}
+
+	/** Pays the Starlight of the next level of a surveyed body and starts the study at clock time `now`. Returns whether it started. */
+	study(bodyId: string, now: number): boolean {
+		const body = this.surveyedBodies.find(({ id }) => id === bodyId);
+		if (!body || this.studying !== null) return false;
+		const cost = studyCost(body, this.level(bodyId));
+		if (currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) < cost) return false;
+		currenciesManager.remove(CurrenciesTypes.STARLIGHT, cost);
+		this.studying = { at: now, id: bodyId };
+		return true;
+	}
 
 	/** Measures a chart target, in any order, once per star and only through the finished telescope. Returns whether it was added. */
 	chart(starId: string): boolean {
@@ -210,6 +251,15 @@ class GalaxyManager {
 				this.trip = null;
 			}
 		}
+		if (this.studying !== null) {
+			const { id } = this.studying;
+			/** Restarts at `now` when the clock was corrected backwards, like a flight, so a study never waits on a time that already passed. */
+			const at = Math.min(this.studying.at, now);
+			if (now >= at + STUDY_MS) {
+				this.studies = { ...this.studies, [id]: this.level(id) + 1 };
+				this.studying = null;
+			} else if (at !== this.studying.at) this.studying = { at, id };
+		}
 		/** Pieces restart at `now` when the clock was corrected backwards, like a flight, so a colony never waits on a time that already passed. */
 		if (this.colonies.some(({ pieces }) => pieces.some(({ at }) => at > now))) {
 			this.colonies = this.colonies.map(colony => ({ ...colony, pieces: colony.pieces.map(piece => (piece.at > now ? { ...piece, at: now } : piece)) }));
@@ -221,7 +271,9 @@ class GalaxyManager {
 		this.colonies = this.colonies.map(colony => (finished(colony) ? { ...colony, settled: true } : colony));
 	}
 
+	/** A study still running is saved as done, a reload only skips its last seconds. */
 	getState(): GalaxyState {
+		const studies = this.studying ? { ...this.studies, [this.studying.id]: this.level(this.studying.id) + 1 } : this.studies;
 		return {
 			body: this.body,
 			charts: this.charts,
@@ -230,6 +282,7 @@ class GalaxyManager {
 			introSeen: this.introSeen,
 			location: this.location,
 			parts: this.parts,
+			studies,
 			surveyed: this.surveyed,
 			trip: this.trip,
 		};
@@ -244,6 +297,7 @@ class GalaxyManager {
 	 * - Location: Sol or a reachable star.
 	 * - Flight: kept when it leaves from the location, ends after it starts and heads for Sol or a reachable star.
 	 * - Surveyed: one list per colony, whole and unique indices in range, a moon only with its planet in the list, the colony world first.
+	 * - Studies: kept for surveyed bodies only, with a whole level above 0. A study under way is dropped, `getState` saved it as done.
 	 * - Body: kept only at a colony without a flight, when it is a planet or a moon of a surveyed planet. The colony world is null.
 	 * - Trip: kept only where a body is kept, leaving from the ship's body for another body that is surveyed or open.
 	 * A kept flight or trip keeps its times as saved: a shortened one is not repaired here. A piece starting in the future is re-anchored by `tick`.
@@ -284,6 +338,9 @@ class GalaxyManager {
 				return [star, list.filter(index => index === colony || bodies[index].parent === null || list.includes(bodies[index].parent))];
 			}),
 		);
+		const surveyedIds = new Set(this.surveyedBodies.map(({ id }) => id));
+		this.studies = Object.fromEntries(Object.entries(state.studies ?? {}).filter(([id, level]) => surveyedIds.has(id) && Number.isSafeInteger(level) && level > 0));
+		this.studying = null;
 		const here = this.flight === null && this.colonyAt(this.location) ? this.currentSystem : null;
 		const done = this.surveyed[this.location] ?? [];
 		this.body = here !== null && state.body !== null && state.body !== here.colony && isOpen(here, done, state.body) ? state.body : null;
@@ -321,3 +378,5 @@ class GalaxyManager {
 }
 
 export const galaxyManager = new GalaxyManager();
+
+cosmosManager.extraStarlight = () => galaxyManager.bodyStarlight;

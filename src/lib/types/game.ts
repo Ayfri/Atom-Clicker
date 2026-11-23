@@ -185,6 +185,8 @@ export interface GalaxyState {
 	location: string;
 	/** Amount of each paid part's price already poured, in the price's own currency. */
 	parts: Partial<Record<PaidPartId, number>>;
+	/** Body id (`star:index`) to its study level, a study under way is saved as done. There is no `studying` field. */
+	studies: Record<string, number>;
 	/** Star id to the body indices surveyed there in survey order, the colony world included. */
 	surveyed: Record<string, number[]>;
 	/** The trip under way, null while the ship stays. */

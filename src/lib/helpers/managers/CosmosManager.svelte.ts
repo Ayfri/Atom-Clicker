@@ -46,6 +46,8 @@ class CosmosManager {
 	wideningMs = $state(0);
 	/** Reads the Starlight currency boost live, GameManager sets it since this module never imports it. */
 	currencyBoost = $state.raw<() => number>(() => 1);
+	/** Reads the Starlight of the surveyed worlds live, GalaxyManager sets it since this module never imports it. */
+	extraStarlight = $state.raw<() => number>(() => 0);
 
 	/**
 	 * Taps since the last tick, so an auto-clicker never writes the currency or a new `clicks` record per tap. Only the total is reactive, one
@@ -85,7 +87,7 @@ class CosmosManager {
 	starlightBoost = $derived(this.currencyBoost());
 
 	/** Also counted while locked so the first Ionize can size its flash. */
-	baseStarlight = $derived(this.objects.reduce((rate, object) => rate + object.starlight * (1 + this.level(object.id)), 0));
+	baseStarlight = $derived(this.objects.reduce((rate, object) => rate + object.starlight * (1 + this.level(object.id)), 0) + this.extraStarlight());
 
 	/** Without the currency boost, which boost points can add and remove for free. */
 	unboostedStarlightPerSecond = $derived(this.unlocked ? this.baseStarlight * this.starlightMultiplier : 0);
