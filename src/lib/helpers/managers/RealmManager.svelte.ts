@@ -1,6 +1,7 @@
 import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 import { RealmTypes, type RealmType } from '#data/realms.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
@@ -110,9 +111,14 @@ class RealmManager {
 		return this.cosmosOpen && cosmosManager.unlocked ? 'cosmos' : this.selectedRealmId;
 	}
 
-	/** What the hints may point at: the Periodic Table covers whatever is on screen, the shipyard sheet takes over the Cosmos controls under it. */
-	get hintScope(): RealmType | 'cosmos' | 'map' | 'ship' | 'table' {
-		return this.tableOpen ? 'table' : (this.cosmosPanel ?? this.view);
+	/**
+	 * What the hints may point at: the Periodic Table covers whatever is on screen, the shipyard sheet takes over the Cosmos controls under it,
+	 * and the Cosmos of a star system the ship is parked at has its own scope.
+	 */
+	get hintScope(): RealmType | 'cosmos' | 'map' | 'ship' | 'system' | 'table' {
+		if (this.tableOpen) return 'table';
+		if (this.cosmosPanel) return this.cosmosPanel;
+		return this.view === 'cosmos' && galaxyManager.visiting !== null ? 'system' : this.view;
 	}
 
 	/**

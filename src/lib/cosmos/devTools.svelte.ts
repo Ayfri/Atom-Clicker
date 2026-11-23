@@ -93,6 +93,23 @@ export function landNow() {
 	galaxyManager.tick(gameManager.clock());
 }
 
+/** Ends the trip between two bodies now through `tick`, so the ship lands at the body as it does for a real arrival. */
+export function finishTrip() {
+	const trip = galaxyManager.trip;
+	if (!trip) return;
+	galaxyManager.trip = { ...trip, arrivesAt: gameManager.clock() };
+	galaxyManager.tick(gameManager.clock());
+}
+
+/** Ends the colony piece under way at the star the ship is parked at: its start moves back by its whole duration, then `tick` pays a colony that is finished. */
+export function finishPiece() {
+	const now = gameManager.clock();
+	galaxyManager.colonies = galaxyManager.colonies.map(colony =>
+		colony.star === galaxyManager.location ? { ...colony, pieces: colony.pieces.map((piece, index, all) => (index === all.length - 1 && piece.at + piece.ms > now ? { ...piece, at: now - piece.ms } : piece)) } : colony,
+	);
+	galaxyManager.tick(now);
+}
+
 /** Parks the ship by the Earth without a landing, so no toast or arrival run fires. */
 export function backToSol() {
 	galaxyManager.flight = null;
@@ -122,8 +139,10 @@ export function installStateTools() {
 		cosmosHome: backToSol,
 		cosmosLand: landNow,
 		cosmosLaunch: launchShip,
+		cosmosPiece: finishPiece,
 		cosmosReady: readyShip,
 		cosmosShipyard: unlockShipyard,
+		cosmosTrip: finishTrip,
 		cosmosWebGL,
 	});
 }
@@ -159,11 +178,13 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
  * - `cosmosLaunch(starId?)` launches to Tau Ceti by default, see `launchShip`
  * - `cosmosLand()` lands the flight now, see `landNow`
  * - `cosmosHome()` parks the ship by the Earth, see `backToSol`
+ * - `cosmosTrip()` ends the trip between two bodies now, see `finishTrip`
+ * - `cosmosPiece()` ends the colony piece under way now, see `finishPiece`
  * - `cosmosWorlds(options?)` bakes the generated worlds in a full-screen viewer of its own, one per archetype or those of `options.star`, and
  *   returns the timings and a `close()` that frees them (also Escape), see `showWorlds`. The Cosmos stops drawing meanwhile.
  * - `cosmosWebGL(on?)` draws the star systems with WebGL 2 from the next reload, which a screenshot captures, see `cosmosWebGL`
  * `chart` is the Cosmos view's own start of a chart observation, `zoomOut` replays the star map opened by zooming out of the system.
- * The ones that only touch game state (`cosmosHome`, `cosmosLand`, `cosmosLaunch`, `cosmosReady`, `cosmosShipyard`, `cosmosWebGL`) also exist
+ * The ones that only touch game state (`cosmosHome`, `cosmosLand`, `cosmosLaunch`, `cosmosPiece`, `cosmosReady`, `cosmosShipyard`, `cosmosTrip`, `cosmosWebGL`) also exist
  * over a star system, see `installStateTools`. Returns the uninstall to call when the scene is disposed.
  * @example cosmosStartupBench(21, { baked: [], live: ['sky', 'sun'] })
  * @example await cosmosWorlds({ star: 'epsilon_indi', quality: 'low' })

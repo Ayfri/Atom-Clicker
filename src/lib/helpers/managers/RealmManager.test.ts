@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { STAR_CHART_TARGETS } from '#data/starship.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
+import { statsConfig } from '#helpers/stats.js';
 
 beforeEach(() => {
 	gameManager.resetAll();
@@ -77,6 +80,23 @@ describe('hintScope', () => {
 		expect(realmManager.hintScope).toBe('table');
 		realmManager.tableOpen = false;
 		realmManager.cosmosPanel = null;
+		expect(realmManager.hintScope).toBe('cosmos');
+	});
+
+	test('is the star system while the ship is parked at a star, the map and the shipyard sheet over it, the Cosmos at Sol and during a flight', () => {
+		radiationManager.ionizes = 1;
+		realmManager.cosmosOpen = true;
+		const saved = structuredClone(statsConfig.galaxy.defaultValue);
+		galaxyManager.loadState({ ...saved, charts: [...STAR_CHART_TARGETS], location: 'tau_ceti' });
+		expect(realmManager.hintScope).toBe('system');
+		realmManager.cosmosPanel = 'map';
+		expect(realmManager.hintScope).toBe('map');
+		realmManager.cosmosPanel = 'ship';
+		expect(realmManager.hintScope).toBe('ship');
+		realmManager.cosmosPanel = null;
+		galaxyManager.flight = { arrivesAt: 2, departedAt: 1, from: 'tau_ceti', to: 'sol' };
+		expect(realmManager.hintScope).toBe('cosmos');
+		galaxyManager.loadState(saved);
 		expect(realmManager.hintScope).toBe('cosmos');
 	});
 });

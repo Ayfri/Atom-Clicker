@@ -24,7 +24,7 @@ import { neutrino } from '#stores/neutrino.svelte.js';
 import type { TooltipPosition } from '#stores/tooltip.svelte.js';
 import { photonUpgradesTab, ui } from '#stores/ui.svelte.js';
 
-type HintScope = RealmType | 'cosmos' | 'map' | 'ship' | 'table';
+type HintScope = RealmType | 'cosmos' | 'map' | 'ship' | 'system' | 'table';
 
 export interface Hint {
 	/** A button that runs `run` and replaces "Got it", the hint is done by `done` as usual. */
@@ -36,7 +36,7 @@ export interface Hint {
 	/** `realm:name`, the realm prefix also scopes the replay buttons. */
 	id: string;
 	placement?: TooltipPosition;
-	/** Only shown while this realm, the Cosmos above them, the star map or the shipyard sheet over the Cosmos or the Periodic Table fills the screen. */
+	/** Only shown while this realm, the Cosmos above them (`system` for the one of a star system the ship is parked at), the star map or the shipyard sheet over the Cosmos or the Periodic Table fills the screen. */
 	realm: HintScope;
 	/** Draws a circular halo instead of a rounded rectangle around the target. */
 	round?: boolean;

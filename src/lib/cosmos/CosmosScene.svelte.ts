@@ -34,7 +34,8 @@ import { Earth } from './earth.js';
 import { GuestStarFlare } from './guestStar.js';
 import { bakeSurfaces, liveSurface, loadSurface, loadSurfaces, SHARP } from './maps.js';
 import { DAY_MS, J2000, OrbitLine, orbitFade } from './orbits.js';
-import { detail, exposure, glare, realism } from './shading.js';
+import { stopLoop } from './renderLoop.js';
+import { detail, exposure, glare, realism, REALISTIC_PACE } from './shading.js';
 import { Nebula, Sky } from './sky.js';
 import { DEEP_SKY_DISTANCE, EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, GALAXY_CORE, ORIGIN, SKY_DISTANCE, STAR_DISTANCE, SUN_RADIUS, UP } from './space.js';
 import { PlanetMarkers, signalSprite } from './sprites.js';
@@ -102,8 +103,6 @@ const DEFAULT_TUNING: CosmosTuning = { bloom: 0.5, bloomEvery: 2, idleCap: true,
 const BLOOM_STRENGTH = 0.65;
 /** At the eyepiece the bloom stays a soft halo, the Sun would dazzle the player hunting a faint signal. */
 const OBSERVE_BLOOM_STRENGTH = 0.25;
-/** Clock factor in realistic lighting: a day takes 13 minutes, a year 4 hours. */
-const REALISTIC_PACE = 0.05;
 /** Objects past the naked eye era only resolve below this field of view. */
 const REFRACTOR_FOV = 25;
 /** Smallest angle between a target and the Sun, closer ones are waited out so the player never observes into the glare. */
@@ -353,6 +352,8 @@ export class CosmosScene {
 		this.#showOrbitLines(orbits);
 		this.realistic = realistic;
 		realism.value = this.#realismGoal = realistic ? 1 : 0;
+		/** The uniform is shared with the star systems' scene, which may have left it low. */
+		detail.value = quality === 'low' ? 0 : 1;
 		this.#markers = new PlanetMarkers([...this.#bodies.values()].filter(body => body.around === 'sun' && body.orbit instanceof OrbitLine));
 		this.#scene.add(this.#sky.group, this.#markers.sprite, this.#signal, this.#flare.sprite);
 
@@ -372,15 +373,7 @@ export class CosmosScene {
 		this.#placeBodies();
 		if (ship) this.setShip(ship);
 		this.#resize = new ResizeObserver(() => this.#fit());
-		this.#resize.observe(canvas);
 		this.#fit();
-
-		canvas.addEventListener('pointerdown', this.#onPointerDown);
-		canvas.addEventListener('wheel', this.#onWheel, { capture: true, passive: false });
-		window.addEventListener('pointermove', this.#onPointerMove);
-		window.addEventListener('pointerup', this.#onPointerUp);
-		window.addEventListener('pointercancel', this.#onPointerUp);
-		document.addEventListener('visibilitychange', this.#onVisibility);
 
 		const nebula = focus ? this.#sky.nebulae.get(focus) : undefined;
 		if (nebula?.discovered) {
@@ -398,35 +391,48 @@ export class CosmosScene {
 		if (quality) this.setQuality(quality);
 	}
 
-	/** Startup phases land in the performance timeline as `cosmos:*` measures, the startup benchmark reads them. */
+	/**
+	 * Startup phases land in the performance timeline as `cosmos:*` measures, the startup benchmark reads them. A build that throws frees
+	 * what it holds before rethrowing, so a retry starts from nothing.
+	 */
 	static async create(canvas: HTMLCanvasElement, options: CosmosOptions) {
 		const start = performance.now();
 		/** Reversed float depth keeps its precision out to ~50 000 units (Pluto's orbit), the default one flickered the Sun's glow sprites through its disc. */
 		const renderer = new WebGPURenderer({ antialias: true, canvas, reversedDepthBuffer: true, trackTimestamp: options.timestamps });
-		/** Neutral keeps the flat cartoon colors as picked, ACES shifted them toward brown and desaturated the highlights. */
-		renderer.toneMapping = NeutralToneMapping;
-		/** Opaque black space, cleared transparent the page's blue-black showed through wherever the Milky Way dome is off. */
-		renderer.setClearColor(0x000000, 1);
-		renderer.setPixelRatio(Math.min(devicePixelRatio, DEFAULT_TUNING.pixelRatio));
-		const [maps] = await Promise.all([
-			loadSurfaces(options.live ?? []).finally(() => performance.measure('cosmos:textures', { start })),
-			renderer.init().finally(() => performance.measure('cosmos:device', { start })),
-		]);
-		const building = performance.now();
-		const scene = new CosmosScene(canvas, renderer, options, maps);
-		const built = performance.now();
-		/**
-		 * The build and the first render are two tasks with a frame in between: in one task they blocked 1.3 s at 4x CPU throttle. The 1 ms
-		 * delay queues the render behind the timers that came due during the build, a zero delay runs before them.
-		 */
-		await new Promise<void>(resolve => setTimeout(resolve, 1));
-		const compiling = performance.now();
-		scene.#compileHidden();
-		performance.measure('cosmos:build', { end: built, start: building });
-		performance.measure('cosmos:compile', { start: compiling });
-		performance.measure('cosmos:ready', { start });
-		scene.#start();
-		return scene;
+		let scene: CosmosScene | undefined;
+		try {
+			/** Neutral keeps the flat cartoon colors as picked, ACES shifted them toward brown and desaturated the highlights. */
+			renderer.toneMapping = NeutralToneMapping;
+			/** Opaque black space, cleared transparent the page's blue-black showed through wherever the Milky Way dome is off. */
+			renderer.setClearColor(0x000000, 1);
+			renderer.setPixelRatio(Math.min(devicePixelRatio, DEFAULT_TUNING.pixelRatio));
+			const [maps] = await Promise.all([
+				loadSurfaces(options.live ?? []).finally(() => performance.measure('cosmos:textures', { start })),
+				renderer.init().finally(() => performance.measure('cosmos:device', { start })),
+			]);
+			const building = performance.now();
+			const built = new CosmosScene(canvas, renderer, options, maps);
+			scene = built;
+			built.#listen();
+			const constructed = performance.now();
+			/**
+			 * The build and the first render are two tasks with a frame in between: in one task they blocked 1.3 s at 4x CPU throttle. The 1 ms
+			 * delay queues the render behind the timers that came due during the build, a zero delay runs before them.
+			 */
+			await new Promise<void>(resolve => setTimeout(resolve, 1));
+			const compiling = performance.now();
+			built.#compileHidden();
+			performance.measure('cosmos:build', { end: constructed, start: building });
+			performance.measure('cosmos:compile', { start: compiling });
+			performance.measure('cosmos:ready', { start });
+			built.#start();
+			return built;
+		} catch (error) {
+			/** A renderer that never initialized has nothing to dispose and rejects. */
+			if (scene) scene.dispose();
+			else renderer.dispose().catch(() => {});
+			throw error;
+		}
 	}
 
 	/** Dev only: renders every surface map for `static/cosmos/`. */
@@ -440,13 +446,13 @@ export class CosmosScene {
 		const { runBench } = await import('./CosmosBench.js');
 		const restore = this.#snapshot();
 		this.setQuality('high');
-		this.#stop();
+		stopLoop(this.#renderer);
 		this.#held = true;
 		try {
 			return await runBench(
 				{
 					defaults: DEFAULT_TUNING,
-					loop: on => (on ? this.#start() : this.#stop()),
+					loop: on => (on ? this.#start() : stopLoop(this.#renderer)),
 					render: () => this.#render(),
 					renderer: this.#renderer,
 					restore,
@@ -544,7 +550,7 @@ export class CosmosScene {
 		this.#stage(scenario);
 		this.#render();
 		/** After the render, which restarts three's internal loop. */
-		this.#stop();
+		stopLoop(this.#renderer);
 	}
 
 	/** Flies the ship view back to the Earth-centred home view without opening the Earth's panel. */
@@ -993,6 +999,17 @@ export class CosmosScene {
 		this.#sharpen();
 	}
 
+	/** Attached once the scene is built, so a build that throws leaves nothing registered for `dispose` to miss. */
+	#listen() {
+		this.#resize.observe(this.#canvas);
+		this.#canvas.addEventListener('pointerdown', this.#onPointerDown);
+		this.#canvas.addEventListener('wheel', this.#onWheel, { capture: true, passive: false });
+		window.addEventListener('pointermove', this.#onPointerMove);
+		window.addEventListener('pointerup', this.#onPointerUp);
+		window.addEventListener('pointercancel', this.#onPointerUp);
+		document.addEventListener('visibilitychange', this.#onVisibility);
+	}
+
 	/**
 	 * Counts rendered frames for the FPS readout, and drops to low quality once if the first seconds after the intro run slow. Idle frames
 	 * (capped at 30 Hz on purpose) never feed the probe. It reads the frame interval, not the CPU time of a frame: WebGPU queues the GPU
@@ -1143,7 +1160,7 @@ export class CosmosScene {
 
 	#onVisibility = () => {
 		if (this.#held) return;
-		if (document.hidden || this.#paused || this.#covered) this.#stop();
+		if (document.hidden || this.#paused || this.#covered) stopLoop(this.#renderer);
 		else this.#start();
 	};
 
@@ -1422,15 +1439,6 @@ export class CosmosScene {
 		this.#applyGlare();
 		this.#onDiscover(id);
 		this.#flyTo(() => this.#viewpoint(id), () => body.group.position, 50, 3.2, () => this.#orbit(id));
-	}
-
-	/**
-	 * `setAnimationLoop(null)` only drops the callback: three's internal loop, started by any render, keeps requesting a frame every vsync
-	 * (checked on r187), which a scene paused behind a modal must not cost. Its `stop()` isn't typed, `#start` restarts it.
-	 */
-	#stop() {
-		void this.#renderer.setAnimationLoop(null);
-		(this.#renderer as unknown as { _animation: { stop(): void } })._animation.stop();
 	}
 
 	#updateFlight(dt: number) {

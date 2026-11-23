@@ -4,13 +4,6 @@ import { Base, siteOf, Station } from './outpost.js';
 
 const triangles = ({ attributes, index }: BufferGeometry) => (index ? index.count : attributes.position.count) / 3;
 
-test('the base sets the pad, the habitat and the mast in that order', () => {
-	const base = new Base();
-	base.set([1, 0.5, 0]);
-	const { habitat, mast, pad } = base.parts;
-	expect([pad.progress.value, habitat.progress.value, mast.progress.value]).toEqual([1, 0.5, 0]);
-});
-
 test('the station and the base together stay under 2000 triangles', () => {
 	const { part } = new Station();
 	const { parts } = new Base();

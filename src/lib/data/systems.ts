@@ -135,16 +135,19 @@ export const generateSystem = (star: NearbyStar): GeneratedSystem => {
 	return system;
 };
 
+/** Luminosity in solar units, from radius and temperature, or from the mass for the one star without a temperature. Only + - * / so every engine agrees. */
+export const luminosityOf = (star: NearbyStar) => {
+	const temperature = (star.temperature ?? 0) / SOLAR_TEMPERATURE;
+	return star.temperature === undefined
+		? star.mass * star.mass * star.mass * star.mass
+		: star.radius * star.radius * temperature * temperature * temperature * temperature;
+};
+
 const build = (star: NearbyStar): GeneratedSystem => {
 	const random = createRandom(fnv1a(star.id));
 	const offset = Math.floor(random() * BOOST_STATS.length);
 
-	const temperature = (star.temperature ?? 0) / SOLAR_TEMPERATURE;
-	const luminosity =
-		star.temperature === undefined
-			? star.mass * star.mass * star.mass * star.mass
-			: star.radius * star.radius * temperature * temperature * temperature * temperature;
-	const root = Math.sqrt(luminosity);
+	const root = Math.sqrt(luminosityOf(star));
 	const iceLine = 2.7 * root;
 
 	/** A planet past the ice line or heavy enough is a giant, so `ice` only exists on moons. */

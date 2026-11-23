@@ -23,6 +23,7 @@
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
+	import ShieldList from '#components/cosmos/galaxy/ShieldList.svelte';
 	import { Antenna, Atom, BatteryCharging, BedDouble, Check, Clock, Cpu, Crosshair, Disc, Flame, Hammer, HeartPulse, Lock, Map as MapIcon, Network, Radiation, Shield, ShieldHalf, Telescope, Thermometer, X, Zap } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
@@ -103,13 +104,18 @@
 	/** The part that just reached 100 %, its built row plays the completion pop once. */
 	let popped = $state<PartId | null>(null);
 
+	/** Over a star system the scene is not the Solar System's, which is where the stars are measured from. */
+	const abroad = $derived(galaxyManager.visiting !== null);
 	const lines = $derived(
 		PART_IDS.map((id): Line => {
 			const fraction = galaxyManager.progress[id];
 			const built = fraction === 1;
 			if (id === 'charts') {
 				const state = built ? 'built' : galaxyManager.progress[CHARTS_PART] < 1 ? 'locked' : 'open';
-				const status = state === 'locked' ? `needs the ${PAID_PARTS[CHARTS_PART].name}` : `${galaxyManager.charts.length} / ${CHARTS_NEEDED} nearby stars measured`;
+				const status =
+					state === 'locked' ? `needs the ${PAID_PARTS[CHARTS_PART].name}`
+					: abroad ? 'Measured from the Solar System'
+					: `${galaxyManager.charts.length} / ${CHARTS_NEEDED} nearby stars measured`;
 				return { elements: [], fraction, have: '', id, missing: [], name: CHARTS_NAME, short: false, state, status };
 			}
 			const { elements, name, price } = PAID_PARTS[id];
@@ -316,6 +322,9 @@
 		bind:this={list}
 		class="custom-scrollbar relative flex min-h-0 flex-col gap-1 overflow-x-hidden overflow-y-auto overscroll-contain pr-1"
 	>
+		{#if galaxyManager.shipReady}
+			<ShieldList />
+		{/if}
 		{#each lines as line (line.id)}
 			{@const Icon = ICONS[line.id]}
 			{#if line.state === 'built'}
@@ -357,11 +366,12 @@
 				</div>
 			{:else if line.id === 'charts'}
 				<button
-					class="relative isolate flex min-h-14 w-full shrink-0 cursor-pointer touch-pan-y items-center gap-3 overflow-hidden rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-left select-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-safe:active:scale-[0.98]"
+					class="relative isolate flex min-h-14 w-full shrink-0 cursor-pointer touch-pan-y items-center gap-3 overflow-hidden rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-left select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white enabled:hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60 motion-safe:enabled:active:scale-[0.98]"
 					data-first-open={firstOpen === 'charts' ? '' : undefined}
 					data-hint="ship-charts"
+					disabled={abroad}
 					onclick={onChart}
-					title="Measure the next nearby star"
+					title={abroad ? undefined : 'Measure the next nearby star'}
 					type="button"
 				>
 					{@render gauge(line.fraction, false, true)}

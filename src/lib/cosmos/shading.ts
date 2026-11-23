@@ -34,6 +34,8 @@ export const surfacePoint = positionLocal.normalize();
 
 /** 0 for the cartoon lighting, 1 for the realistic one, eased in between so a switch cross-fades. */
 export const realism = uniform(0);
+/** Clock factor in realistic lighting: a day takes 13 minutes, a year 4 hours. */
+export const REALISTIC_PACE = 0.05;
 /** Squared distance from the Sun the view is exposed for: sunlight falls off with its square (Neptune gets 1/900 of the Earth's), so exposure adapts. */
 export const exposure = uniform(EARTH_ORBIT ** 2);
 /**

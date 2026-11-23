@@ -127,9 +127,13 @@
 			if (visiting) {
 				const { SystemScene } = await import('#lib/cosmos/system/SystemScene.svelte.js');
 				const view = getJSON<Partial<CosmosView>>(VIEW_KEY, {});
-				const instance = await SystemScene.create(target, { ...visiting, onZoomOut: zoomToMap, orbits: view.orbits ?? true, quality: view.quality, webgl: tools?.webglSwitch() });
-				if (disposed) return instance.dispose();
+				/**
+				 * Built while the map's arrival run still plays, on purpose: the first shader compile (about four seconds cold) hides behind the
+				 * run, deferred it would show up as "Loading the cosmos…" once the run ends. The label names the build for an incident it causes.
+				 */
 				perfTracker.action('galaxy:system');
+				const instance = await SystemScene.create(target, { ...visiting, onZoomOut: zoomToMap, orbits: view.orbits ?? true, quality: view.quality, realistic: view.realistic, webgl: tools?.webglSwitch() });
+				if (disposed) return instance.dispose();
 				created = instance;
 				system = instance;
 				cosmosFx.canvas = target;
@@ -139,6 +143,7 @@
 			}
 			/** Three.js is a ~280 KB gzip chunk, only fetched once the Cosmos opens. */
 			const { CosmosScene } = await import('#lib/cosmos/CosmosScene.svelte.js');
+			perfTracker.action('cosmos:scene');
 			const instance = await CosmosScene.create(target, {
 				discovered,
 				focus,
@@ -331,9 +336,8 @@
 		if (scene?.mode === 'overview') setItem(FOCUS_KEY, scene.focused, 'sessionStorage');
 	});
 
-	/** A star system has no realistic lighting, it leaves the saved choice of the Solar System's as it was. */
 	$effect(() => {
-		if (view) setItem(VIEW_KEY, JSON.stringify({ orbits: view.orbits, quality, realistic: scene ? scene.realistic : (getJSON<Partial<CosmosView>>(VIEW_KEY, {}).realistic ?? false) } satisfies CosmosView));
+		if (view) setItem(VIEW_KEY, JSON.stringify({ orbits: view.orbits, quality, realistic: view.realistic } satisfies CosmosView));
 	});
 
 	$effect(() => {
@@ -679,9 +683,7 @@
 							transition:fly={{ duration: 150, y: -6 }}
 						>
 							{@render setting(Orbit, 'Orbits', view.orbits, on => view?.setOrbits(on))}
-							{#if scene}
-								{@render setting(Contrast, 'Realistic lighting', scene.realistic, on => scene?.setRealistic(on))}
-							{/if}
+							{@render setting(Contrast, 'Realistic lighting', view.realistic, on => view?.setRealistic(on))}
 							{@render setting(Gauge, 'High quality', view.quality === 'high', on => {
 								quality = on ? 'high' : 'low';
 								view?.setQuality(quality);
@@ -767,7 +769,7 @@
 				{/if}
 				<div class="flex gap-2">
 					<button
-						class="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15"
+						class="min-h-11 rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15"
 						onclick={() => {
 							failure = null;
 							attempt++;
@@ -777,7 +779,7 @@
 					</button>
 					{#if dev}
 						<button
-							class="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15"
+							class="min-h-11 rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15"
 							onclick={() => {
 								void navigator.clipboard.writeText(failure?.stack ?? failure?.message ?? '').then(() => (copied = true));
 								setTimeout(() => (copied = false), 1500);

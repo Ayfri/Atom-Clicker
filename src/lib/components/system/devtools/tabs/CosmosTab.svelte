@@ -19,6 +19,8 @@
 		bakeCosmos,
 		cosmosDev,
 		cosmosWebGL,
+		finishPiece,
+		finishTrip,
 		landNow,
 		launchShip,
 		readyShip,
@@ -90,6 +92,12 @@
 		const { flight, location } = galaxyManager;
 		if (flight) return ` · in flight to ${STARS_BY_ID[flight.to].name}, ${formatDuration(Math.max(0, flight.arrivesAt - gameManager.tickTime))} left`;
 		return location === 'sol' ? '' : ` · at ${STARS_BY_ID[location].name}`;
+	});
+
+	/** A piece of the colony at the ship's star is still building. */
+	const pieceBuilding = $derived.by(() => {
+		const piece = galaxyManager.colonies.find(({ star }) => star === galaxyManager.location)?.pieces.at(-1);
+		return piece !== undefined && piece.at + piece.ms > gameManager.tickTime;
 	});
 
 	const focusedClickable = $derived(CLICKABLE_OBJECTS.some(object => object.id === cosmosDev.scene?.focused));
@@ -270,6 +278,8 @@
 		<button class={btn} disabled={!cosmosDev.hyperspace} onclick={() => cosmosDev.hyperspace?.('depart')} title="Open the star map first">Replay hyperspace</button>
 		<button class={btn} disabled={!cosmosDev.hyperspace} onclick={() => cosmosDev.hyperspace?.('arrive')} title="Open the star map first">Replay arrival</button>
 		<button class={btn} disabled={!cosmosDev.zoomOut || galaxyManager.charts.length === 0} onclick={() => cosmosDev.zoomOut?.()} title="Needs a measured star">Replay zoom to map</button>
+		<button class={btn} disabled={!galaxyManager.trip} onclick={finishTrip} title="Ends the trip between two bodies now, the ship lands at the body">Finish trip</button>
+		<button class={btn} disabled={!pieceBuilding} onclick={finishPiece} title="Ends the colony piece under way at the star the ship is parked at">Finish colony piece</button>
 		<button class={btn} onclick={backToSol}>Back to Sol</button>
 		<button class={btn} onclick={() => galaxyManager.loadState(structuredClone(statsConfig.galaxy.defaultValue))}>Reset</button>
 	</div>

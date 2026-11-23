@@ -37,7 +37,9 @@
 	const signalKey = $derived(galaxyManager.signals(now).join(' '));
 	const signals = $derived(signalKey ? signalKey.split(' ').map(Number) : []);
 	const paid = $derived(entry?.pieces.length ?? 0);
-	const fractions = $derived(galaxyManager.pieceFractions(scene.star, now));
+	/** A string like `signalKey`: the clock only reruns the effect while a piece builds, a standing colony keeps the same value. */
+	const pieceKey = $derived(colony ? galaxyManager.pieceFractions(scene.star, now).join(' ') : '');
+	const pieces = $derived(colony ? pieceKey.split(' ').map(Number) : null);
 	const last = $derived(entry?.pieces.at(-1));
 	const building = $derived(last !== undefined && last.at + last.ms > now ? last : null);
 	const nextPiece = $derived(building === null && paid < COLONY_PIECES.length ? COLONY_PIECES[paid] : null);
@@ -47,12 +49,14 @@
 	/** The body the ship is at, the colony world while it waits there. */
 	const from = $derived(here ?? system.colony);
 	const selected = $derived(scene.selected === null ? undefined : system.bodies[scene.selected]);
+	/** The ship is already at the body of `here`: its survey row stands in for the signal, there is nowhere to send the ship. */
+	const labelled = $derived(signals.filter(index => index !== here));
 
 	let holding = $state(false);
 	let holdTimer: ReturnType<typeof setTimeout> | undefined;
 
 	$effect(() => scene.setBodies(signals, surveyed));
-	$effect(() => scene.setPieces(colony ? fractions : null));
+	$effect(() => scene.setPieces(pieces));
 	$effect(() => scene.setShip(from, trip));
 	/** A survey held while the ship leaves, or the body is surveyed some other way, ends with the button. */
 	$effect(() => {
@@ -142,9 +146,9 @@
 
 <!-- Signal labels sit on this layer only through the transform the scene writes, so they never cause a layout. -->
 <div class="pointer-events-none absolute inset-0 z-5 overflow-hidden">
-	{#each signals as index, position (index)}
+	{#each labelled as index, position (index)}
 		<button
-			class="pointer-events-none absolute top-0 left-0 flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-cosmos-hud/80 px-3 text-xs font-semibold whitespace-nowrap text-cosmos-reticle tabular-nums opacity-0 ring-1 ring-cosmos-reticle/40 will-change-transform"
+			class="pointer-events-none invisible absolute top-0 left-0 flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-cosmos-hud/80 px-3 text-xs font-semibold whitespace-nowrap text-cosmos-reticle tabular-nums ring-1 ring-cosmos-reticle/40 will-change-transform"
 			{@attach node => label(node, index)}
 			data-hint={position === 0 ? 'system-signal' : undefined}
 			onclick={() => pick(index)}
@@ -173,10 +177,7 @@
 		<p class="max-w-md shrink-0 text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{world.name} can hold a colony. Founding it is free.</p>
 	{:else}
 		{#if building}
-			<div
-				class={ROW}
-				role="status"
-			>
+			<div class={ROW}>
 				{#key building.at}
 					<FillLine
 						color={WORKSHOP}
@@ -189,7 +190,12 @@
 					aria-hidden="true"
 					size={18}
 				/>
-				<span class="min-w-0 flex-1 truncate text-sm font-semibold">{COLONY_PIECES[paid - 1].name} · building</span>
+				<span
+					class="min-w-0 flex-1 truncate text-sm font-semibold"
+					role="status"
+				>
+					{COLONY_PIECES[paid - 1].name} · building
+				</span>
 				<span class="shrink-0 font-mono text-sm tabular-nums text-cosmos-workshop">{formatDuration(building.at + building.ms - now)}</span>
 			</div>
 		{:else if nextPiece}
@@ -207,10 +213,7 @@
 			<p class="max-w-md shrink-0 text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">Signals appear once the Orbital station is ready.</p>
 		{/if}
 		{#if trip}
-			<div
-				class={ROW}
-				role="status"
-			>
+			<div class={ROW}>
 				{#key trip.departedAt}
 					<FillLine
 						color={WORKSHOP}
@@ -223,16 +226,27 @@
 					aria-hidden="true"
 					size={18}
 				/>
-				<span class="min-w-0 flex-1 truncate text-sm font-semibold">On the way to {system.bodies[trip.to].name}</span>
+				<span
+					class="min-w-0 flex-1 truncate text-sm font-semibold"
+					role="status"
+				>
+					On the way to {system.bodies[trip.to].name}
+				</span>
 				<span class="shrink-0 font-mono text-sm tabular-nums text-cosmos-workshop">{formatDuration(Math.max(0, trip.arrivesAt - now))} left</span>
 			</div>
 		{:else if here !== null && !surveyed.includes(here)}
 			<button
 				class="group relative flex h-14 w-full max-w-sm shrink-0 cursor-pointer touch-none items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 pr-4 pl-2 text-left ring-1 ring-accent-400/45 shadow-[0_0_20px_rgb(74_144_226/0.35)] select-none hover:ring-accent-400 motion-safe:active:scale-[0.98]"
 				onblur={holdEnd}
+				onclick={event => event.detail === 0 && holdStart(here)}
 				oncontextmenu={event => event.preventDefault()}
 				onkeydown={event => pressKey(event, here)}
-				onkeyup={event => (event.key === ' ' || event.key === 'Enter') && holdEnd()}
+				onkeyup={event => {
+					if (event.key !== ' ' && event.key !== 'Enter') return;
+					/** Cancels the click a released key would raise, so only an activation with no key or pointer press (a screen reader's, `detail` 0) reaches `onclick`. */
+					event.preventDefault();
+					holdEnd();
+				}}
 				onlostpointercapture={holdEnd}
 				onpointercancel={holdEnd}
 				onpointerdown={event => {
@@ -271,7 +285,7 @@
 					{@render send(selected.index)}
 				{/if}
 			</BodyCard>
-		{:else if selected && signals.includes(selected.index)}
+		{:else if selected && labelled.includes(selected.index)}
 			<article class={CARD}>
 				<header class="flex items-start gap-1">
 					<div class="min-w-0 flex-1">
