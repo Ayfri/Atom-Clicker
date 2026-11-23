@@ -10,6 +10,7 @@ interface KnownPlanet {
 	period: number;
 }
 
+/** The physical fields and `planets` of a published star feed `generateSystem` and never change, like `id`. */
 export interface NearbyStar {
 	/** Absolute V magnitude. */
 	absMagnitude: number;
