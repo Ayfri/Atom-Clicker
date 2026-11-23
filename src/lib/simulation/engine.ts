@@ -556,7 +556,7 @@ export class SimulationEngine {
 			radiationManager.setControlRodLevel(0.5);
 			actionsThisTick++;
 		}
-		const upgradeId = canAct() ? this.planner.affordableRadiationUpgrade() : null;
+		const upgradeId = canAct() ? (this.galaxy.reactorUpgrade() ?? this.planner.affordableRadiationUpgrade()) : null;
 		if (upgradeId && radiationManager.purchaseUpgrade(upgradeId)) {
 			this.record('radiation_upgrade', upgradeId);
 			actionsThisTick++;

@@ -17,6 +17,7 @@ import {
 	zs,
 } from '#data/elements.js';
 import { GENERATOR_TYPES } from '#data/generators.js';
+import { ROD_TIERS, RODS_ELEMENT } from '#data/rods.js';
 import {
 	BASE_RATES,
 	CHAINS,
@@ -90,6 +91,9 @@ class PeriodicManager {
 
 	/** The next forge is buyable once enough elements are identified. */
 	nextForgeUnlocked = $derived(this.forges < MAX_FORGES && this.identified.length >= FORGE_MILESTONES[this.forges - 1]);
+
+	/** The next control rod tier, null until Lead is identified and at the top tier. */
+	nextRods = $derived(this.identifiedSet.has(RODS_ELEMENT) ? (ROD_TIERS[radiationManager.rods] ?? null) : null);
 
 	/** About `FORGE_COST_SECONDS` of Starlight production right now without the currency boost, never free. */
 	forgeCost = $derived(Math.max(1, Math.ceil(cosmosManager.unboostedStarlightPerSecond * FORGE_COST_SECONDS)));
@@ -248,6 +252,16 @@ class PeriodicManager {
 		if (currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) < cost) return false;
 		currenciesManager.remove(CurrenciesTypes.STARLIGHT, cost);
 		this.forges++;
+		return true;
+	}
+
+	/** Fits the next control rod tier, paid in Light once its absorber elements are identified. Returns whether it was fitted. */
+	fitRods(): boolean {
+		const next = this.nextRods;
+		if (!next || !next.elements.every(z => this.identifiedSet.has(z))) return false;
+		if (currenciesManager.getAmount(next.price.currency) < next.price.amount) return false;
+		currenciesManager.remove(next.price.currency, next.price.amount);
+		radiationManager.rods++;
 		return true;
 	}
 

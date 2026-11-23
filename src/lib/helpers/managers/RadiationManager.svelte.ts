@@ -1,5 +1,6 @@
 import { CurrenciesTypes } from '#data/currencies.js';
 import { RADIATION_UPGRADES, getRadiationUpgradePrice } from '#data/radiationUpgrades.js';
+import { isRodTier, ROD_MATERIALS } from '#data/rods.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import type { RadiationState } from '#lib/types/game.js';
@@ -31,6 +32,8 @@ class RadiationManager {
 	offlineAvgCpm = 0;
 	/** Highest CPM since the last Ionize, it sizes the Starlight flash. */
 	peakCpm = $state(0);
+	/** Control rod tiers fitted, an index of `ROD_MATERIALS` that `PeriodicManager.fitRods` raises. It survives every prestige, `reset` leaves it alone. */
+	rods = $state(0);
 	unlocked = $state(false);
 	/** Last fuel insertion, not saved: the reactor visual watches it to play the intake burst. */
 	lastBombard = $state({ mass: 0, seq: 0 });
@@ -64,8 +67,11 @@ class RadiationManager {
 	maxCpm = $derived.by(() => {
 		const baseCpm = 1000;
 		const level = this.upgradeLevels['coolant_pumps'] || 0;
-		return (baseCpm * (1 + level * 0.5) + this.getUpgradeEffect('fusion_ignition') * 1000) * chromaticManager.reactorCapBonus;
+		return (baseCpm * (1 + level * 0.5) + this.getUpgradeEffect('fusion_ignition') * 1000) * chromaticManager.reactorCapBonus * ROD_MATERIALS[this.rods].cap;
 	});
+
+	/** The output cap without the control rods' multiplier, what the Cherenkov Light share is measured against. */
+	steelCap = $derived(this.maxCpm / ROD_MATERIALS[this.rods].cap);
 
 	/** The peak a save claims is held under the reactor's cap here: the upgrades that set it load after the peak, so `loadState` can't clamp it. */
 	flashCpm = $derived(Math.min(this.peakCpm, this.maxCpm));
@@ -222,6 +228,7 @@ class RadiationManager {
 		this.ionizeHold = 0;
 		this.mass = state.mass ?? 0;
 		this.peakCpm = Number.isFinite(state.peakCpm) ? Math.max(state.peakCpm!, 0) : 0;
+		this.rods = isRodTier(state.rods) ? state.rods : 0;
 		this.unlocked = state.unlocked ?? false;
 	}
 
@@ -230,6 +237,7 @@ class RadiationManager {
 			controlRodLevel: this.controlRodLevel,
 			mass: this.mass,
 			peakCpm: this.peakCpm,
+			rods: this.rods,
 			unlocked: this.unlocked,
 		};
 	}

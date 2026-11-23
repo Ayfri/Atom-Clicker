@@ -4,12 +4,15 @@
 	import PowerLever from '#components/radiation/PowerLever.svelte';
 	import RadiationUpgrades from '#components/radiation/RadiationUpgrades.svelte';
 	import ReactorCore from '#components/radiation/ReactorCore.svelte';
+	import RodMaterial from '#components/radiation/RodMaterial.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import CurrencyLabel from '#components/ui/CurrencyLabel.svelte';
 	import HelpIcon from '#components/ui/HelpIcon.svelte';
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 	import { RealmTypes } from '#data/realms.js';
+	import { RODS_ELEMENT } from '#data/rods.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { quarksManager } from '#helpers/managers/QuarksManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
@@ -165,6 +168,11 @@
 					</div>
 				{/if}
 				<FuelInjector />
+				{#if periodicManager.identifiedSet.has(RODS_ELEMENT)}
+					<div in:reveal>
+						<RodMaterial />
+					</div>
+				{/if}
 				{#if !showUpgrades && cpm > 0}
 					<p class="border-t border-white/10 pt-2 text-center text-xs text-white/40">
 						Reach 10 CPM to open Reactor Upgrades <span class="font-mono text-white/60">{formatNumber(cpm, 0)}/10</span>

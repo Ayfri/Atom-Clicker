@@ -1,6 +1,8 @@
 import { bodyStudyCost } from '#data/cosmos.js';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { bestTuning, ELEMENTS, lightCost } from '#data/elements.js';
+import { getRadiationUpgradePrice, RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
+import { reactorCeiling } from '#data/rods.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import { CHARTS_PART, COLONY_PIECES, flightMs, HOP_MS, PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIELDS, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
@@ -22,6 +24,9 @@ export const CHART_OBSERVE_MS = 60_000;
 
 /** Levels of the cheapest study the Starlight must cover before the ship leaves for a colony, so a round trip of 90 s is never made for one. */
 const STUDY_TRIP_LEVELS = 3;
+
+/** The radiation upgrades that raise the output cap of the core. */
+const CAP_UPGRADES = ['coolant_pumps', 'fusion_ignition'] as const;
 
 const LIGHTS = [
 	['red', CurrenciesTypes.RED_LIGHT],
@@ -62,6 +67,7 @@ export class GalaxyBot {
 		/** The tick that finishes the telescope is not time at its reticle. */
 		const telescope = galaxyManager.progress[CHARTS_PART] >= 1;
 		this.pour(starlightReserve, details);
+		this.fitRods(details);
 
 		const chart = galaxyManager.nextChart;
 		/** The eyepiece is one gesture at a time: the reticle waits while the Cosmos has a signal to observe. */
@@ -152,9 +158,39 @@ export class GalaxyBot {
 		return radiationManager.cpmFor(radiationManager.mass, 1) >= cpm ? Math.max(line, cpm) : line;
 	}
 
-	/** An Ionize empties the core, so it waits while a shield hold runs or can start: the hold would be lost. */
+	/**
+	 * An Ionize empties the core and resets the radiation upgrades, so it waits while a shield hold runs or can start, and while the core is
+	 * built for the test: the hold would be lost, and so would the levels bought for it.
+	 */
 	defersIonize(): boolean {
-		return galaxyManager.heldMs > 0 || this.reactorTarget() > radiationManager.ionizeCpm;
+		return galaxyManager.heldMs > 0 || this.reactorTarget() > radiationManager.ionizeCpm || this.pushedCpm() !== null;
+	}
+
+	/**
+	 * The next Coolant Pumps or Fusion Ignition level, the cheapest the electrons pay, while the core's cap is under the CPM of the shield
+	 * under test and the fitted rods can carry that CPM. Null otherwise, the regular radiation purchases follow the ionization line.
+	 */
+	reactorUpgrade(): string | null {
+		const cpm = this.pushedCpm();
+		if (cpm === null || radiationManager.maxCpm >= cpm) return null;
+		const electrons = currenciesManager.getAmount(CurrenciesTypes.ELECTRONS);
+		let best: { cost: number; id: string } | null = null;
+		for (const id of CAP_UPGRADES) {
+			const upgrade = RADIATION_UPGRADES[id];
+			const level = radiationManager.upgradeLevels[id] ?? 0;
+			if (level >= upgrade.maxLevel || gameManager.totalIonizesAllTime < (upgrade.ionizes ?? 0)) continue;
+			const cost = getRadiationUpgradePrice(upgrade, level).amount;
+			if (cost <= electrons && (!best || cost < best.cost)) best = { cost, id };
+		}
+		return best?.id ?? null;
+	}
+
+	/** The CPM of the shield under test, null when none is or when the fitted rods cap the core under it even with every upgrade bought. */
+	private pushedCpm(): number | null {
+		const id = galaxyManager.testing;
+		if (id === undefined) return null;
+		const { cpm } = SHIELDS[id];
+		return cpm <= reactorCeiling(radiationManager.rods) ? cpm : null;
 	}
 
 	/**
@@ -180,6 +216,20 @@ export class GalaxyBot {
 			const fraction = currency === CurrenciesTypes.STARLIGHT ? Number(surplus >= amount - (galaxyManager.parts[id] ?? 0)) : Math.min(1, surplus / amount);
 			if (fraction > 0 && galaxyManager.pourPart(id, fraction) > 0 && galaxyManager.progress[id] >= 1) details.push(`part ${id}`);
 		}
+	}
+
+	/**
+	 * Fits the next control rod tier once its absorbers are identified, with the Light held above what the next identification waits on and
+	 * after every unpaid part of the same color, which the parts' pour serves first.
+	 */
+	private fitRods(details: string[]) {
+		const next = periodicManager.nextRods;
+		if (!next || !next.elements.every(z => periodicManager.identifiedSet.has(z))) return;
+		const { amount, currency } = next.price;
+		const light = LIGHTS.find(([, name]) => name === currency);
+		if (!light || PAID_PART_IDS.some(id => payable(id) && PAID_PARTS[id].price.currency === currency)) return;
+		const reserve = this.waitingLightCost()?.[light[0]] ?? 0;
+		if (currenciesManager.getAmount(currency) - reserve >= amount && periodicManager.fitRods()) details.push(`rods ${next.id}`);
 	}
 
 	/** Identification takes the ready element with the lowest need first, so its Light is what the bot keeps. Null when no ready element has spectral lines. */

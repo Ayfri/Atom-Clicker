@@ -4,6 +4,7 @@ import { CurrenciesTypes } from '#data/currencies.js';
 import { bestTuning, decayCost, ELEMENTS, LAMP_PAYBACK_SECONDS, lightCost, SET_BONUS, TUNING, zs } from '#data/elements.js';
 import { GENERATOR_TYPES } from '#data/generators.js';
 import { NEUTRINO_SKIP_MS } from '#data/neutrinos.js';
+import { ROD_TIERS, TOP_RODS } from '#data/rods.js';
 import { BASE_RATES, CHAINS, DECAY_EVENTS_PER_SECOND, FORGE_COST_SECONDS, FORGE_MILESTONES, MAX_FORGES, SITE_IDS, siteStudyCost, type SiteId } from '#data/sites.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
@@ -678,5 +679,53 @@ describe('table', () => {
 				periodicManager.neutrinos = 7;
 			}
 		});
+	});
+});
+
+describe('control rods', () => {
+	const absorbers = [...new Set(ROD_TIERS.flatMap(({ elements }) => elements))];
+	const lead = zs('Pb');
+	const [boron, silverIndiumCadmium] = ROD_TIERS;
+	const fund = (tiers: number) => {
+		for (const { price } of ROD_TIERS.slice(0, tiers)) currenciesManager.add(price.currency, price.amount);
+	};
+
+	test('stays shut without Lead, and without the absorbers of the next tier', () => {
+		fund(TOP_RODS);
+		periodicManager.identified = absorbers;
+		expect(periodicManager.nextRods).toBeNull();
+		expect(periodicManager.fitRods()).toBe(false);
+
+		periodicManager.identified = [...lead, ...boron.elements, ...silverIndiumCadmium.elements.slice(1)];
+		expect(periodicManager.fitRods()).toBe(true);
+		expect(periodicManager.fitRods()).toBe(false);
+		expect(radiationManager.rods).toBe(1);
+	});
+
+	test('pays exactly the price and fits one tier per call', () => {
+		periodicManager.identified = [...lead, ...absorbers];
+		fund(TOP_RODS);
+		const lights = [CurrenciesTypes.BLUE_LIGHT, CurrenciesTypes.GREEN_LIGHT, CurrenciesTypes.RED_LIGHT];
+		const before = lights.map(name => currenciesManager.getAmount(name));
+		expect(periodicManager.fitRods()).toBe(true);
+		expect(radiationManager.rods).toBe(1);
+		expect(periodicManager.nextRods).toBe(silverIndiumCadmium);
+		const { amount, currency } = boron.price;
+		expect(lights.map(name => currenciesManager.getAmount(name))).toEqual(before.map((held, i) => (lights[i] === currency ? held - amount : held)));
+	});
+
+	test('refuses what the Light held cannot pay, and past the last tier', () => {
+		periodicManager.identified = [...lead, ...absorbers];
+		const { amount, currency } = boron.price;
+		currenciesManager.add(currency, amount - 1);
+		expect(periodicManager.fitRods()).toBe(false);
+		expect(currenciesManager.getAmount(currency)).toBe(amount - 1);
+		expect(radiationManager.rods).toBe(0);
+
+		radiationManager.rods = TOP_RODS;
+		fund(TOP_RODS);
+		expect(periodicManager.nextRods).toBeNull();
+		expect(periodicManager.fitRods()).toBe(false);
+		expect(radiationManager.rods).toBe(TOP_RODS);
 	});
 });

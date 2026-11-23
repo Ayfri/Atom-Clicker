@@ -252,6 +252,8 @@ export interface RadiationState {
 	mass: number;
 	/** Highest CPM since the last Ionize, it sizes the Starlight flash. */
 	peakCpm?: number;
+	/** Control rod tier fitted, an index of `ROD_MATERIALS`. Missing from saves before the rods. */
+	rods?: number;
 	unlocked: boolean;
 }
 

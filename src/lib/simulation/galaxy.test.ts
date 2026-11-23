@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { bodyStudyCost } from '#data/cosmos.js';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { decayCost, ELEMENTS, lightCost } from '#data/elements.js';
+import { ROD_TIERS, TOP_RODS } from '#data/rods.js';
 import { CHAINS, SITE_IDS } from '#data/sites.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import {
@@ -18,6 +19,7 @@ import {
 	STAR_CHART_TARGETS,
 } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
+import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -34,7 +36,7 @@ const ALL_ELEMENTS = [...new Set(PAID_PART_IDS.flatMap(id => PAID_PARTS[id].elem
 /** Long enough for the engine to spend Starlight on the Cosmos whenever the sky is in reach. */
 const COSMOS_ACTION_MS = 60_000;
 const STEP_MS = 1000;
-const { COLONISTS, DECAY_EVENTS, STARLIGHT } = CurrenciesTypes;
+const { COLONISTS, DECAY_EVENTS, ELECTRONS, STARLIGHT } = CurrenciesTypes;
 
 beforeEach(() => {
 	gameManager.resetAll();
@@ -190,17 +192,35 @@ describe('the reserves', () => {
 	});
 });
 
+describe('the control rods', () => {
+	test('the bot fits a tier per act once its absorbers are identified and the parts of that color are paid, then ends at the shield cap', () => {
+		const bot = new GalaxyBot();
+		periodicManager.identified = [...new Set([...ALL_ELEMENTS, ...ROD_TIERS.flatMap(({ elements }) => elements)])];
+		for (const { price } of ROD_TIERS) currenciesManager.add(price.currency, price.amount);
+
+		/** The unpaid parts take their Light first, nothing is left for a tier while one of its color is payable. */
+		bot.act(STEP_MS, () => true, 0);
+		expect(radiationManager.rods).toBe(0);
+
+		for (const id of PAID_PART_IDS) grant(id);
+		for (let act = 0; act < 40 && radiationManager.rods < TOP_RODS; act++) bot.act(STEP_MS, () => true, 0);
+		expect(radiationManager.rods).toBe(TOP_RODS);
+	});
+});
+
 describe('the shield test', () => {
 	const core = (mass: number) => {
 		radiationManager.unlocked = true;
 		radiationManager.upgradeLevels = { coolant_pumps: 300 };
+		radiationManager.rods = TOP_RODS;
 		radiationManager.mass = mass;
 		radiationManager.setControlRodLevel((SHIELDS.flare_1.cpm * 1.05) / (mass * 10 * radiationManager.enrichmentBonus));
 	};
 
 	test('a core that can reach the line holds it for the test, which passes after a minute and is then bought', () => {
 		const bot = new GalaxyBot();
-		core(100_000);
+		/** A big core, so the burn of the minute stays far under the 5% the lever holds above the line. */
+		core(1_000_000);
 		gameManager.tick(STEP_MS, true);
 		expect(galaxyManager.testing).toBe('flare_1');
 		expect(bot.reactorTarget()).toBeGreaterThanOrEqual(SHIELDS.flare_1.cpm);
@@ -223,13 +243,23 @@ describe('the shield test', () => {
 		expect(galaxyManager.flight?.to).toBe('epsilon_eridani');
 	});
 
-	test('a core whose fuel cannot reach the line keeps the ionization line', () => {
+	test('a core whose fuel cannot reach the line keeps the ionization line for its rods, but the Ionize still waits for the test', () => {
 		const bot = new GalaxyBot();
 		core(100);
 		gameManager.tick(STEP_MS, true);
 		expect(galaxyManager.testing).toBe('flare_1');
 		expect(bot.reactorTarget()).toBe(radiationManager.ionizeCpm);
+		expect(bot.defersIonize()).toBe(true);
+	});
+
+	test('rods whose ceiling is under the line leave the Ionize and the upgrades to the ionization line', () => {
+		const bot = new GalaxyBot();
+		core(100);
+		radiationManager.rods = TOP_RODS - 1;
+		gameManager.tick(STEP_MS, true);
+		expect(galaxyManager.testing).toBe('flare_1');
 		expect(bot.defersIonize()).toBe(false);
+		expect(bot.reactorUpgrade()).toBeNull();
 	});
 });
 
@@ -251,7 +281,8 @@ describe('the engine', () => {
 		gameManager.totalIonizesAllTime = 1;
 		radiationManager.unlocked = true;
 		radiationManager.upgradeLevels = { coolant_pumps: 300 };
-		radiationManager.mass = 100_000;
+		radiationManager.rods = TOP_RODS;
+		radiationManager.mass = 1_000_000;
 		radiationManager.ionizeHold = IONIZE_HOLD_SECONDS;
 
 		let ionizedAt = -1;
@@ -266,6 +297,36 @@ describe('the engine', () => {
 		}
 		expect(galaxyManager.tested).toEqual(['flare_1']);
 		expect(ionizedAt).toBeGreaterThanOrEqual(SHIELD_HOLD_MS);
+	});
+
+	test('with the last rods fitted the bot buys the pumps and Fusion Ignition levels the shield needs and passes the test before it Ionizes', () => {
+		const engine = engineOf();
+		const step = stepOf(engine);
+		const stepMs = engine['config'].tickRate;
+		engine['config'].prestigeStrategy.autoElectronize = false;
+		engine['config'].prestigeStrategy.autoProtonise = false;
+		chromaticManager.upgradeLevels = { blue_coolant: 50 };
+		gameManager.totalIonizesAllTime = 5;
+		currenciesManager.add(ELECTRONS, 1e8);
+		radiationManager.unlocked = true;
+		radiationManager.rods = TOP_RODS;
+		radiationManager.mass = 1_000_000;
+		radiationManager.ionizeHold = IONIZE_HOLD_SECONDS;
+		expect(radiationManager.maxCpm).toBeLessThan(SHIELDS.flare_1.cpm);
+
+		let ionizedAt = -1;
+		let capReachedWith: Record<string, number> | null = null;
+		let testedAt = -1;
+		for (let elapsed = stepMs; elapsed <= 10 * SHIELD_HOLD_MS && ionizedAt < 0; elapsed += stepMs) {
+			step();
+			if (capReachedWith === null && radiationManager.maxCpm >= SHIELDS.flare_1.cpm) capReachedWith = radiationManager.upgradeLevels;
+			if (testedAt < 0 && galaxyManager.tested.length > 0) testedAt = elapsed;
+			if (countOf(engine, 'ionize') > 0) ionizedAt = elapsed;
+		}
+		/** The cap levels come first: the cheaper upgrades of the ionization line would otherwise be bought in between. */
+		expect(capReachedWith).toEqual({ coolant_pumps: 20, fusion_ignition: 9 });
+		expect(galaxyManager.tested).toEqual(['flare_1']);
+		expect(ionizedAt).toBeGreaterThanOrEqual(testedAt);
 	});
 
 	test('while the ship is parked at a colony the sky is out of reach: nothing is observed, discovered, studied or bought for the Cosmos, until the ship is back', () => {

@@ -1,5 +1,6 @@
 import { bodyStudyCost, STUDY_MS } from '#data/cosmos.js';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
+import { isRodTier, reactorCeiling } from '#data/rods.js';
 import { starDistance, STARS_BY_ID } from '#data/stars.js';
 import {
 	CHARTS_PART,
@@ -211,6 +212,8 @@ export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalax
 	check(earnedAllTime <= exact * (1 + 1e-9) + 1, 'colonists');
 	check(amount + shields.reduce((sum, id) => sum + SHIELDS[id].colonists, 0) <= earnedAllTime * (1 + 1e-9) + 1, 'colonists');
 
-	check(shields.every(id => tested.includes(id)) && tested.every(id => identified.has(SHIELDS[id].element)), 'shields');
+	/** A rod tier that isn't valid counts as steel here, the 'rods' check names it. */
+	const ceiling = reactorCeiling(isRodTier(state.radiation.rods) ? state.radiation.rods : 0);
+	check(shields.every(id => tested.includes(id)) && tested.every(id => identified.has(SHIELDS[id].element) && ceiling >= SHIELDS[id].cpm), 'shields');
 	return issues;
 }

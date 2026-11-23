@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { CurrenciesTypes } from '#data/currencies.js';
+import { ROD_MATERIALS } from '#data/rods.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { IONIZE_CPM, IONIZE_CPM_STEP, IONIZE_HOLD_SECONDS, MASS_PER_ELECTRON, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
@@ -57,6 +58,34 @@ describe('reactor', () => {
 		expect(radiationManager.tickOffline(3600)).toBe(1);
 		radiationManager.tick(1000);
 		expect(radiationManager.mass).toBe(0);
+	});
+});
+
+describe('control rods', () => {
+	test('the tier is kept through a reset and an Ionize', () => {
+		radiationManager.rods = 2;
+		radiationManager.reset();
+		expect(radiationManager.rods).toBe(2);
+
+		radiationManager.upgradeLevels = { coolant_pumps: 20 };
+		radiationManager.setControlRodLevel(1);
+		for (let i = 0; i < IONIZE_HOLD_SECONDS; i++) {
+			radiationManager.mass = 1e6;
+			radiationManager.tick(1000);
+		}
+		expect(gameManager.ionize()).toBe(true);
+		expect(radiationManager.rods).toBe(2);
+		expect(radiationManager.getState().rods).toBe(2);
+	});
+
+	test('a loaded tier that is not a whole tier of the ladder falls back to steel', () => {
+		const state = { controlRodLevel: 0.5, mass: 0, unlocked: true };
+		for (const rods of [-1, 2.5, ROD_MATERIALS.length, 99, NaN, 'x', null, undefined]) {
+			radiationManager.loadState({ ...state, rods: rods as number });
+			expect(radiationManager.rods, `${rods}`).toBe(0);
+		}
+		radiationManager.loadState({ ...state, rods: ROD_MATERIALS.length - 1 });
+		expect(radiationManager.rods).toBe(ROD_MATERIALS.length - 1);
 	});
 });
 

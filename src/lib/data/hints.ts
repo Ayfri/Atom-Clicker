@@ -311,6 +311,16 @@ export const HINTS: Hint[] = [
 		title: 'Cherenkov Light',
 	},
 	{
+		done: () => radiationManager.rods > 0,
+		id: 'radiation:rods',
+		placement: 'top',
+		realm: RealmTypes.RADIATION,
+		show: () => !!periodicManager.nextRods?.elements.every(z => periodicManager.identifiedSet.has(z)),
+		targets: ['[data-hint="rods"]'],
+		text: 'Lead is in: fit new control rods to push the reactor past its ceiling for the Flare shield test.',
+		title: 'Control Rods',
+	},
+	{
 		done: () => cosmosManager.discovered.length > 0,
 		id: 'cosmos:observe',
 		placement: 'top',

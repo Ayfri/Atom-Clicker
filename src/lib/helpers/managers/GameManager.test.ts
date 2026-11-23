@@ -4,6 +4,7 @@ import { CurrenciesTypes } from '#data/currencies.js';
 import { GENERATOR_LEVEL_UP_COST, GENERATOR_TYPES, GENERATORS, GeneratorTypes } from '#data/generators.js';
 import { getPhotonUpgradeCost, PHOTON_UPGRADES } from '#data/photonUpgrades.js';
 import { RealmTypes } from '#data/realms.js';
+import { TOP_RODS } from '#data/rods.js';
 import { UPGRADES } from '#data/upgrades.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -647,6 +648,17 @@ describe('Cherenkov Blue Light', () => {
 		setCpm(cap);
 		expect(gameManager.cherenkovLight).toBeCloseTo(quarter * 4, 12);
 		expect(gameManager.cherenkovLightAt(cap * 3)).toBe(gameManager.cherenkovLight);
+	});
+
+	test('fitting control rods raises the cap but never lowers the rate at the same output', () => {
+		const steelCap = radiationManager.maxCpm;
+		setCpm(steelCap / 2);
+		const steel = gameManager.cherenkovLight;
+		radiationManager.rods = TOP_RODS;
+		expect(radiationManager.maxCpm).toBeGreaterThan(steelCap);
+		expect(radiationManager.currentCpm).toBeCloseTo(steelCap / 2, 6);
+		expect(gameManager.cherenkovLight).toBe(steel);
+		expect(gameManager.cherenkovLightAt(steelCap)).toBe(gameManager.cherenkovLightAt(radiationManager.maxCpm));
 	});
 
 	test('a core at its cap makes at least the minimum rate, and Blue Light gains lift it past it', () => {

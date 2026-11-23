@@ -8,6 +8,7 @@ import { GENERATOR_TYPES, GENERATORS } from '#data/generators.js';
 import { GUEST_STAR_INTERVAL_MS } from '#data/guestStars.js';
 import { QUARK_SHOP } from '#data/quarkShop.js';
 import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
+import { reactorCeiling, ROD_MATERIALS, ROD_TIERS, RODS_ELEMENT, rodsSpending, TOP_RODS } from '#data/rods.js';
 import { FORGE_MILESTONES, siteStudyCost } from '#data/sites.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import {
@@ -641,6 +642,30 @@ describe('Starlight and Cosmos purchases', () => {
 		expect(backdated(maxIonizes)).toBeGreaterThan(backdated(1));
 	});
 
+	test('the last control rods lift the Ionize count the Starlight bound allows past the steel wall', () => {
+		const steelWall = Math.floor((reactorCeiling(0) - IONIZE_CPM) / IONIZE_CPM_STEP) + 1;
+		const topWall = Math.floor((reactorCeiling(TOP_RODS) - IONIZE_CPM) / IONIZE_CPM_STEP) + 1;
+		expect(topWall).toBeGreaterThan(steelWall * 2);
+		const backdated = (rods: number, ionizes: number) =>
+			starlightLimit(state => {
+				state.startDate = Date.UTC(2020, 0, 1);
+				state.totalIonizesAllTime = ionizes;
+				state.radiation.rods = rods;
+				/** The rods check wants Lead, their absorbers and the Light that paid them, the Spectroscope is what opens the Table. */
+				state.cosmos.instruments = COSMOS_INSTRUMENTS.slice(0, COSMOS_INSTRUMENTS.findIndex(({ id }) => id === SPECTROSCOPE_ID) + 1).map(({ id }) => id);
+				state.periodic.identified = [RODS_ELEMENT, ...ROD_MATERIALS.flatMap(({ elements }) => elements)].sort((a, b) => a - b);
+				for (const currency of [CurrenciesTypes.BLUE_LIGHT, CurrenciesTypes.DECAY_EVENTS, CurrenciesTypes.GREEN_LIGHT, CurrenciesTypes.RED_LIGHT]) earn(state, currency, 1e300);
+			});
+		expect(backdated(0, steelWall * 2)).toBe(backdated(0, steelWall));
+		expect(backdated(TOP_RODS, steelWall * 2)).toBeGreaterThan(backdated(0, steelWall * 2));
+		expect(backdated(TOP_RODS, topWall * 2)).toBe(backdated(TOP_RODS, topWall));
+	});
+
+	test('a state from a tab opened before the rods, with no rods field, counts as steel and raises no rods, light or shields issue', () => {
+		const issues = edited(state => delete state.radiation.rods);
+		for (const id of ['light', 'rods', 'shields']) expect(issues).not.toContain(id);
+	});
+
 	test('an instrument is only bought after every earlier one, so owning the last alone is priced as the whole chain', () => {
 		const last = COSMOS_INSTRUMENTS.at(-1)!;
 		const alone = (starlight: number) =>
@@ -713,8 +738,8 @@ describe('galaxy', () => {
 	const INDI = generateSystem(STARS_BY_ID.epsilon_indi);
 
 	/**
-	 * A shipyard played through the real managers on explicit clock times: the elements of every part identified and paid for, the ship
-	 * built, Tau Ceti founded, built and fully surveyed with one study, Epsilon Indi founded with its station and surveyed for the
+	 * A shipyard played through the real managers on explicit clock times: the elements of every part and of every control rod tier
+	 * identified and paid for, the rods fitted, the ship built, Tau Ceti founded, built and fully surveyed with one study, Epsilon Indi founded with its station and surveyed for the
 	 * Colonists of the shield, the reactor test held a minute, the shield bought, then a hop home to Tau Ceti and Epsilon Eridani (an
 	 * active star) founded with its station. A `rewind` sets the clock back that long once Tau Ceti's station is bought.
 	 */
@@ -726,7 +751,7 @@ describe('galaxy', () => {
 			const grant = (currency: CurrencyName, amount: number) => currenciesManager.add(currency, amount);
 			/** The Cosmos, whose Starlight pays most of the ship, opens with the first Ionize. */
 			gameManager.totalIonizesAllTime = 1;
-			const elements = [...new Set(PAID_PART_IDS.flatMap(id => PAID_PARTS[id].elements))].sort((a, b) => a - b);
+			const elements = [...new Set([...PAID_PART_IDS.flatMap(id => PAID_PARTS[id].elements), ...ROD_MATERIALS.flatMap(({ elements }) => elements)])].sort((a, b) => a - b);
 			periodicManager.identified = elements;
 			cosmosManager.instruments = COSMOS_INSTRUMENTS.slice(0, COSMOS_INSTRUMENTS.findIndex(({ id }) => id === SPECTROSCOPE_ID) + 1)
 				.filter(({ cost }) => cost > 0)
@@ -741,6 +766,11 @@ describe('galaxy', () => {
 				expect(galaxyManager.pourPart(id, 1)).toBe(1);
 			}
 			for (const id of STAR_CHART_TARGETS) expect(galaxyManager.chart(id)).toBe(true);
+			for (const { price } of ROD_TIERS) {
+				grant(price.currency, price.amount);
+				expect(periodicManager.fitRods()).toBe(true);
+			}
+			expect(radiationManager.rods).toBe(TOP_RODS);
 
 			const go = (star: string) => {
 				expect(galaxyManager.launch(star, now)).toBe(true);
@@ -968,12 +998,27 @@ describe('galaxy', () => {
 
 			['a shield without its reactor test', 'shields', state => (state.galaxy.tested = [])],
 			['a shield tested without its element', 'shields', state => (state.periodic.identified = state.periodic.identified.filter(z => z !== SHIELDS.flare_1.element))],
+			['a shield tested with the rods one tier short of its CPM', 'shields', state => (state.radiation.rods = TOP_RODS - 1)],
+
+			['rods past the last tier', 'rods', state => (state.radiation.rods = TOP_RODS + 1)],
+			['rods that are a fraction of a tier', 'rods', state => (state.radiation.rods = 2.5)],
+			['rods without Lead', 'rods', state => (state.periodic.identified = state.periodic.identified.filter(z => z !== RODS_ELEMENT))],
+			['rods without the absorber of their tier', 'rods', state => (state.periodic.identified = state.periodic.identified.filter(z => !ROD_MATERIALS[TOP_RODS].elements.includes(z)))],
 		];
 
 		test.each(forgeries)('%s is refused as %s', (_, id, edit) => {
 			expect(issuesOf(edit)).toContain(id);
 		});
-	});
+
+		test('the rods are paid in Light that was earned, so Light earned short of them is refused only with them fitted', () => {
+			const red = rodsSpending(TOP_RODS)[CurrenciesTypes.RED_LIGHT]!;
+			const short = (rods: number) => (state: GameState) => {
+				currency(state, CurrenciesTypes.RED_LIGHT).earnedAllTime -= red;
+				state.radiation.rods = rods;
+			};
+			expect(issuesOf(short(TOP_RODS))).toContain('light');
+			expect(issuesOf(short(0))).not.toContain('light');
+		});	});
 
 	/** Each rule refuses one step past its limit and passes at it. */
 	describe('limits', () => {

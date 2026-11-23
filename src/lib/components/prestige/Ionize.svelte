@@ -6,6 +6,7 @@
 	import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { IONIZE_CPM_STEP, IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import type { PrestigeListItem } from '#lib/types/game.js';
 	import { formatNumber } from '#lib/utils.js';
@@ -62,6 +63,7 @@
 		const previous = MILESTONES[reached]?.count ?? 0;
 		return Math.max(reached + (ionizes - previous) / (next.count - previous), 0) / (MILESTONES.length - 1);
 	});
+	const nextRods = $derived(periodicManager.nextRods?.elements.every(z => periodicManager.identifiedSet.has(z)) ? periodicManager.nextRods : null);
 	/** Upgrades that can still lift the output cap, shown when the cap sits under the line and no fuel can reach it. */
 	const capSources = $derived(
 		[
@@ -69,6 +71,7 @@
 				({ id, ionizes: needed = 0, maxLevel }) => ionizes >= needed && radiationManager.getUpgradeEffect(id) < maxLevel,
 			),
 			...(ionizes > 0 && chromaticManager.level('blue_coolant') < CHROMATIC_UPGRADES.blue_coolant.maxLevel ? [CHROMATIC_UPGRADES.blue_coolant] : []),
+			...(nextRods ? [{ name: `${nextRods.name} control rods` }] : []),
 		].map(({ name }) => name),
 	);
 	const capTooLow = $derived(radiationManager.maxCpm < radiationManager.ionizeCpm);

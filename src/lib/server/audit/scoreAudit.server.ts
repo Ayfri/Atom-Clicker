@@ -22,6 +22,7 @@ import { NEUTRINO_MIN_INTERVAL_MS } from '#data/neutrinos.js';
 import { ALL_PHOTON_UPGRADES } from '#data/photonUpgrades.js';
 import { QUARK_SHOP } from '#data/quarkShop.js';
 import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
+import { isRodTier, ROD_TIERS, RODS_ELEMENT, rodsSpending } from '#data/rods.js';
 import { FORGE_MILESTONES, SITE_IDS, siteStudyCost } from '#data/sites.js';
 import { KEEP_GENERATOR_UPGRADES, UPGRADES } from '#data/upgrades.js';
 import { findImplausible } from '#helpers/audit/plausibility.js';
@@ -78,14 +79,15 @@ const STRUCTURE_LABELS: Record<string, string> = {
 	galaxy: 'Shipyard, colonies, surveys, studies or shields duplicated, unknown or not shaped like a saved shipyard',
 	guestStars: 'Guest stars caught vs time since the save start',
 	keptGenerators: 'Kept generators out of range',
-	light: 'Light the identified elements and the ship parts cost vs Light earned',
+	light: 'Light the identified elements, the ship parts and the control rods cost vs Light earned',
 	neutrinos: 'Neutrinos caught vs time since the save start',
 	periodic: 'Periodic Table elements, forges, neutrinos or source studies out of range, or elements identified without the spectroscope',
 	photonUpgrades: 'Photon upgrade levels out of range',
 	radiation: 'Control rod level out of range',
 	radiationUpgrades: 'Radiation upgrade levels out of range',
+	rods: 'Control rods fitted past the last tier or without Lead and the absorbers of their tiers identified',
 	runStart: 'Run start date out of range',
-	shields: 'Shields bought without their reactor test or tested without their element identified',
+	shields: 'Shields bought without their reactor test, tested without their element identified or with rods whose maxed ceiling is under its CPM',
 	ship: 'Ship parts or star charts paid without the elements or the telescope, or past their price',
 	skills: 'Duplicate skills',
 	skyClicks: 'Cosmos clicks vs time since the save start',
@@ -158,8 +160,8 @@ const LIGHTS: Record<LightColor, CurrencyName> = { blue: CurrenciesTypes.BLUE_LI
 /**
  * `measure` loads the Cosmos, Periodic Table and surveyed world boosts into the atoms bound, so what they own must fit what the player
  * earned: Starlight pays studies, source studies, instruments, Aperture levels, colony pieces, body studies and Starlight ship parts,
- * Light and Decay events pay the elements and the other ship parts, and `maxStarlightEarned` bounds the Starlight. `galaxy` is the
- * shipyard when its shape is sound, null otherwise.
+ * Light and Decay events pay the elements, the other ship parts and the control rod tiers (Light), and `maxStarlightEarned` bounds the
+ * Starlight. `galaxy` is the shipyard when its shape is sound, null otherwise.
  * Every price is a lower bound of what was spent so an honest state passes: the forge price (it follows Starlight income at purchase) and the
  * instrument being built are left out, and Light uses the cheapest Prism tuning. `since` is the seconds since the save start.
  */
@@ -233,9 +235,11 @@ function discoveryIssues(state: GameState, since: number, galaxy: AuditedGalaxy 
 
 	const read = identified.flatMap(z => ELEMENTS[z - 1] ?? []);
 	check(read.reduce((sum, element) => sum + decayCost(element), shipyard[CurrenciesTypes.DECAY_EVENTS] ?? 0) <= earned(CurrenciesTypes.DECAY_EVENTS), 'decay');
+	const rods = rodsSpending(state.radiation.rods ?? 0);
 	check(
 		(Object.entries(LIGHTS) as [LightColor, CurrencyName][]).every(
-			([color, currency]) => read.reduce((sum, element) => sum + lightCost(element)[color] * TUNING.factorIn, shipyard[currency] ?? 0) <= earned(currency),
+			([color, currency]) =>
+				read.reduce((sum, element) => sum + lightCost(element)[color] * TUNING.factorIn, (shipyard[currency] ?? 0) + (rods[currency] ?? 0)) <= earned(currency),
 		),
 		'light',
 	);
@@ -284,6 +288,10 @@ function structureIssues(state: GameState, now: number, saveSeconds: number): st
 	check(COUNTERS.every(key => isCount(state[key])), 'counters');
 	check([state.totalXP, state.highestAPS, state.highestAPSRun, state.inGameTime, state.radiation.mass].every(isAmount), 'stats');
 	check(state.radiation.controlRodLevel >= 0 && state.radiation.controlRodLevel <= 1, 'radiation');
+	/** Rods missing from the state of a page opened before they shipped count as steel. A tier needs Lead and the absorbers of every tier up to it. */
+	const rods = state.radiation.rods ?? 0;
+	const identified = new Set<unknown>(Array.isArray(state.periodic.identified) ? state.periodic.identified : []);
+	check(isRodTier(rods) && (rods === 0 || [RODS_ELEMENT, ...ROD_TIERS.slice(0, rods).flatMap(({ elements }) => elements)].every(z => identified.has(z))), 'rods');
 	check(Object.values(state.currencyBoosts).every(points => isCount(points) && points <= MAX_BOOST_POINTS), 'boosts');
 	const latest = now + DATE_TOLERANCE_MS;
 	check(state.startDate <= latest && state.lastSave <= latest, 'dates');
@@ -333,6 +341,7 @@ function maxStarlightEarned(saveSeconds: number): number {
 	gameManager.currencyBoosts = { [CurrenciesTypes.STARLIGHT]: MAX_BOOST_POINTS };
 	gameManager.radiationUpgrades = atMaxLevel(RADIATION_UPGRADES);
 	gameManager.chromaticUpgrades = atMaxLevel(CHROMATIC_UPGRADES);
+	/** `maxCpm` carries the save's own rod tier, which never goes down, the 'rods' and 'light' checks hold its elements and its price, and `maxIonizes` follows it (about 153 at the last tier). */
 	const { maxCpm } = radiationManager;
 	/** An Ionize past the maxed reactor cap, or faster than one per IONIZE_HOLD_SECONDS, can't happen under today's rules, so the count only clamps the bound. */
 	const maxIonizes = Math.max(0, Math.floor((maxCpm - IONIZE_CPM) / IONIZE_CPM_STEP) + 1);

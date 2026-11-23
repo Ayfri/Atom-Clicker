@@ -36,7 +36,7 @@ export const CHROMATIC: Record<ChromaticColor, ChromaticDefinition> = {
 
 /** A broken Blue photon splits into two halves, each with this share of its HP and paying one base drop. */
 export const BLUE_HALF = { drop: 1, hp: 0.4, lifetime: 5000, size: 0.65 };
-/** Blue photons dropped per second by a reactor running at its output cap (Cherenkov radiation), in proportion to the output below it. Not the `cherenkov_glow` upgrade. */
+/** Blue photons dropped per second by a reactor running at its output cap without control rods (Cherenkov radiation), in proportion to the output below it. Not the `cherenkov_glow` upgrade. */
 export const CHERENKOV_DROP = 0.00003;
 /**
  * Blue Light per second a reactor at its cap makes at least. Without Prism upgrades the drop above pays about one photon every 9 hours, so players

@@ -3,6 +3,7 @@ import { ACHIEVEMENTS } from '#data/achievements.js';
 import { bodyStudyCost, COSMOS_OBJECTS_BY_ID, STUDY_MS, studyCost } from '#data/cosmos.js';
 import { CurrenciesTypes } from '#data/currencies.js';
 import { HINTS } from '#data/hints.js';
+import { TOP_RODS } from '#data/rods.js';
 import { NEARBY_STARS, starDistance, STARS_BY_ID } from '#data/stars.js';
 import {
 	CHARTS_NEEDED,
@@ -486,13 +487,14 @@ function stationed(star = 'tau_ceti', at = T) {
 const FLARE = SHIELDS.flare_1;
 const HOLD = SHIELD_HOLD_MS / 1000;
 
-/** A flooded core on a fully upgraded reactor, which sits at its 126,000 CPM cap, the CPM the shield test asks for. */
-const flood = () => {
+/** A flooded core on a fully upgraded reactor, which sits at its cap: 315,000 CPM with the last control rods, over the 300,000 CPM the shield test asks for. */
+const flood = (rods = TOP_RODS) => {
 	radiationManager.upgradeLevels = { coolant_pumps: 20, fusion_ignition: 10 };
 	chromaticManager.upgradeLevels = { blue_coolant: 50 };
+	radiationManager.rods = rods;
 	radiationManager.setControlRodLevel(1);
 	radiationManager.mass = 1e6;
-	expect(radiationManager.currentCpm).toBeGreaterThanOrEqual(FLARE.cpm);
+	expect(radiationManager.currentCpm).toBe(radiationManager.maxCpm);
 };
 /** One game second per tick, the clock stays put because the hold only counts tick time. */
 const hold = (seconds: number) => {
@@ -1287,6 +1289,13 @@ describe('shields', () => {
 			expect(galaxyManager.tested).toEqual([]);
 			hold(1);
 			expect(galaxyManager.tested).toEqual(['flare_1']);
+		});
+
+		test('a maxed core with any rods but the last never passes', () => {
+			flood(TOP_RODS - 1);
+			expect(radiationManager.currentCpm).toBeLessThan(FLARE.cpm);
+			hold(2 * HOLD);
+			expect(galaxyManager.tested).toEqual([]);
 		});
 
 		test('a tick below the CPM restarts the hold', () => {

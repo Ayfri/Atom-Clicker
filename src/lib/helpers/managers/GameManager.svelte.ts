@@ -395,10 +395,13 @@ export class GameManager {
 		red: (periodicManager.lampLight.red + cosmosManager.skyLight.red) * this.lightGain.red,
 	});
 
-	/** Blue Light per second a reactor at `cpm` makes, scaled by its share of the output cap, 0 for a stopped core and before the first Ionize. Offline pays it at the average power. */
+	/**
+	 * Blue Light per second a reactor at `cpm` makes, scaled by its share of the output cap, 0 for a stopped core and before the first Ionize. Offline pays it at the average power.
+	 * The share is taken on the cap without control rods: rods add headroom and never cost Light, or the Hafnium rods, paid in Blue Light, would slow the next tier.
+	 */
 	cherenkovLightAt(cpm: number): number {
 		if (this.totalIonizesAllTime === 0 || cpm <= 0) return 0;
-		return Math.min(1, cpm / radiationManager.maxCpm) * Math.max(CHERENKOV_MIN, chromaticManager.lightFor('blue', CHERENKOV_DROP, this));
+		return Math.min(1, cpm / radiationManager.steelCap) * Math.max(CHERENKOV_MIN, chromaticManager.lightFor('blue', CHERENKOV_DROP, this));
 	}
 
 	cherenkovLight = $derived(this.cherenkovLightAt(radiationManager.currentCpm));

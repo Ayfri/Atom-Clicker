@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { ELEMENTS, FAMILIES } from '#data/elements.js';
+	import { reactorCeiling, ROD_MATERIALS } from '#data/rods.js';
 	import { STAR_KINDS, type StarKind } from '#data/stars.js';
 	import { DRIVE, SHIELD_HOLD_MS, SHIELD_IDS, SHIELDS, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -134,6 +135,9 @@
 					></span>
 				</span>
 				<p class="text-[11px] text-white/50 tabular-nums">{Math.floor(galaxyManager.heldMs / 1000)}s held</p>
+				{#if reactorCeiling(radiationManager.rods) < shield.cpm}
+					<p class="text-[11px] text-white/70">Fit {ROD_MATERIALS.find((_, tier) => reactorCeiling(tier) >= shield.cpm)?.name} rods in the reactor to reach {formatNumber(shield.cpm)} CPM</p>
+				{/if}
 			</div>
 		{/if}
 	{/each}

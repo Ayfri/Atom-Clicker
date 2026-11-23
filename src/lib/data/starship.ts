@@ -58,12 +58,15 @@ interface Shield {
 /**
  * The CPM must be held `SHIELD_HOLD_MS` in a row, because a peak can be touched for a second by pushing the control rods, which proves
  * nothing. Holding it is a gesture the player knows from Ionize only until the reactor settles above the line on its own: a late reactor
- * then passes the test in the background, which is accepted. 126,000 CPM is the reactor's own ceiling (20 Coolant Pumps levels, 10 Fusion
- * Ignition levels and 50 Blue Coolant levels), so only a fully upgraded core passes. A balanced run measured over 30 days reaches Lead with
- * the line at 120,000 CPM and the cap one Fusion Ignition level short, so the test waits for the core to get there instead of passing at once.
+ * then passes the test in the background, which is accepted. 300,000 CPM is 2.4 times the 126,000 CPM wall of a core with steel rods
+ * (20 Coolant Pumps levels, 10 Fusion Ignition levels and 50 Blue Coolant levels), and the ceiling of the control rod tiers
+ * (`reactorCeiling`) is 252,000 CPM with Hafnium and 315,000 CPM with Europium oxide: only a fully upgraded core with the last rods
+ * passes, at about 95% of its cap. A balanced run measured over 30 days fits the last rods at 377 h, holds its next Ionize until the core
+ * is built for the test (20 Coolant Pumps levels, 9 Fusion Ignition levels and 50 Blue Coolant levels) and passes it at 388 h. It buys
+ * the shield at 481 h, when the surveys of the second colony have paid the Colonists.
  */
 export const SHIELDS = {
-	flare_1: { colonists: 450, cpm: 126_000, element: zs('Pb')[0], kind: 'active', name: 'Flare shield I' },
+	flare_1: { colonists: 450, cpm: 300_000, element: zs('Pb')[0], kind: 'active', name: 'Flare shield I' },
 } as const satisfies Record<string, Shield>;
 export type ShieldId = keyof typeof SHIELDS;
 export const SHIELD_IDS = Object.keys(SHIELDS) as ShieldId[];
@@ -102,8 +105,9 @@ export const COLONY_COLONISTS = 100;
  * The pieces of a colony in build order, each paid in Starlight once the one before is ready. The signals of the system open with the station.
  * A save stores the paid pieces by position, so the list never reorders, and a new piece needs a migration of `settled`: without it
  * settled colonies reopen and pay their Colonists again.
- * The four prices total 2.5e16 Starlight, the same for every colony. A balanced run measured over 30 days pays one in 36 to 56 hours, so
- * the three colonies a ship reaches are all done by day 24, and the next one is a choice of where the Starlight goes.
+ * The four prices total 2.5e16 Starlight, the same for every colony. A balanced run measured over 30 days builds one in 22 to 38 hours, so
+ * the three colonies a ship reaches are founded at 434 h, 477 h and 511 h and all done at 534 h, and the next one is a choice of where the
+ * Starlight goes.
  */
 export const COLONY_PIECES = [
 	{ id: 'station', name: 'Orbital station', price: { amount: 2.5e15, currency: CurrenciesTypes.STARLIGHT } },

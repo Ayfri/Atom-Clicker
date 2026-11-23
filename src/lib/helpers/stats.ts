@@ -80,7 +80,7 @@ export const statsConfig = {
 	periodic: { defaultValue: { active: [], forges: 1, identified: [], introSeen: false, neutrinos: 0, paid: {}, sites: {}, tuning: TUNING.min } satisfies PeriodicState, layer: LAYERS.NEVER },
 	photonUpgrades: { defaultValue: {}, layer: LAYERS.NEVER },
 	powerUpsCollected: { defaultValue: 0, layer: LAYERS.NEVER },
-	radiation: { defaultValue: { controlRodLevel: 0.5, mass: 0, unlocked: false }, layer: LAYERS.NEVER },
+	radiation: { defaultValue: { controlRodLevel: 0.5, mass: 0, rods: 0, unlocked: false }, layer: LAYERS.NEVER },
 	radiationUpgrades: { defaultValue: {}, layer: LAYERS.RADIATION_REALM },
 	realms: {
 		defaultValue: {
