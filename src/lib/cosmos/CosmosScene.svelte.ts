@@ -1,24 +1,28 @@
 import { prefersReducedMotion } from 'svelte/motion';
 import { texture, vec3 } from 'three/tsl';
-import { MathUtils, Matrix4, type Object3D, Quaternion, type Texture, type TextureNode, Vector3, type WebGPURenderer } from 'three/webgpu';
+import { MathUtils, Matrix4, type Object3D, type Texture, type TextureNode, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { CLICKABLE_OBJECTS, COSMOS_OBJECTS, CosmosEras } from '#data/cosmos.js';
 import { guestStarSpot } from '#data/guestStars.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import { PART_IDS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { Body, BODY_LOOKS, simClock } from './bodies.js';
-import { type ChartSpot, ChartStar, chartStarField, nearestChartStar } from './chartStar.js';
+import { CameraFlight, type FlightPivot } from './cameraFlight.js';
+import { CHART_LABEL_SECONDS, CHART_PICK_RADIUS, ChartLabels } from './chartLabels.svelte.js';
+import { ChartStar, chartStarField } from './chartStar.js';
 import type { BenchOptions, BenchScenario, CosmosTuning } from './CosmosBench.js';
 import { Earth } from './earth.js';
 import { Eyepiece, type EyepieceHud, MIN_ELONGATION, SKY_DRIFT } from './eyepiece.js';
 import { GuestStarFlare } from './guestStar.js';
+import { direction, LookAround } from './lookAround.js';
 import { bakeSurfaces, liveSurface, loadSurface, loadSurfaces, SHARP } from './maps.js';
-import { OrbitRig, ZOOM_EASE } from './orbitRig.js';
+import { OrbitRig } from './orbitRig.js';
 import { DAY_MS, J2000, OrbitLine, orbitFade } from './orbits.js';
+import { hitSize, litSideView, PICK_RADIUS, screenPoint, SHIP_PICK_RADIUS } from './picking.js';
 import { BLOOM_STRENGTH, type CosmosQuality, createRenderer, MAX_PIXEL_RATIO, SceneStage } from './sceneStage.svelte.js';
 import { detail, exposure, glare, realism, REALISTIC_PACE } from './shading.js';
 import { Nebula, Sky } from './sky.js';
-import { DEEP_SKY_DISTANCE, EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, GALAXY_CORE, ORIGIN, SKY_DISTANCE, STAR_DISTANCE, SUN_RADIUS, UP } from './space.js';
+import { DEEP_SKY_DISTANCE, EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, GALAXY_CORE, ORIGIN, SKY_DISTANCE, SUN_RADIUS, UP } from './space.js';
 import { PlanetMarkers, signalSprite } from './sprites.js';
 import { type ShipParts, Starship } from './starship.js';
 import { Sun } from './sun.js';
@@ -57,21 +61,6 @@ interface CosmosOptions {
 	timestamps?: boolean;
 }
 
-interface Flight {
-	/** The camera turns around the Earth instead of flying straight, `fromLook` and `fromPosition` are then offsets from the Earth. */
-	aroundEarth: boolean;
-	duration: number;
-	elapsed: number;
-	fromFov: number;
-	fromLook: Vector3;
-	fromPosition: Vector3;
-	onEnd: () => void;
-	toFov: number;
-	/** Targets are read every frame, the planets keep orbiting during the flight. */
-	toLook: () => Vector3;
-	toPosition: () => Vector3;
-}
-
 const DEFAULT_TUNING: CosmosTuning = { bloom: 0.5, bloomEvery: 2, idleCap: true, pixelRatio: MAX_PIXEL_RATIO };
 /** At the eyepiece the bloom stays a soft halo, the Sun would dazzle the player hunting a faint signal. */
 const OBSERVE_BLOOM_STRENGTH = 0.25;
@@ -79,16 +68,12 @@ const OBSERVE_BLOOM_STRENGTH = 0.25;
 const FOV_RANGE = [12, 55] as const;
 /** Looking at a nebula zooms further, the Crab is a third of a degree wide. */
 const GAZE_FOV_RANGE = [2, 55] as const;
-/** Screen radius under which an object still counts as clicked, so far planets stay easy to pick. */
-const PICK_RADIUS = 18;
 const SIGNAL_SIZE = 44;
 const ORBIT_FADE = 0.2;
 /** Where the starship parks from the Earth's center: toward the Sun, along the Earth's orbit and above the ecliptic. */
 const SHIP_SPOT = { above: 2.05, side: -1.1, sunward: 1.2 };
 /** Opening camera of the ship view from the ship's center, same axes. The player's orbit starts from there. */
 const SHIP_VIEW = { above: 0.17, side: 0.25, sunward: 2.85 };
-/** Screen radius, in CSS px, around the ship's center that counts as a tap on the ship: a fingertip on a ship a few px wide. */
-const SHIP_PICK_RADIUS = 28;
 /** The ship view orbits no closer than this many radii of the ship's bounding sphere, so the camera never ends up inside a part. */
 const SHIP_CLOSEST = 1.15;
 /** The ship view zooms out to this many times its opening distance. */
@@ -109,17 +94,11 @@ const GUEST_PICK_RADIUS = 40;
 const GUEST_SIZE = 96;
 /** Distance a guest star keeps from the side edges of the view, so its quad is never clipped. */
 const GUEST_MARGIN = GUEST_SIZE / 2 + 8;
-/** Screen radius, in CSS px, around a chart star that counts as pointing at it: a fingertip needs more room than a mouse pointer. */
-const CHART_PICK_RADIUS = { mouse: 14, touch: 28 } as const;
-/** Seconds the name of a tapped chart star stays up, a finger leaves no hover to end it. */
-const CHART_LABEL_SECONDS = 3;
 /**
  * A flight that starts and ends within this distance of the Earth turns around it: a straight line between two sides of the globe (the ship's
  * view and an eyepiece facing a star behind the Earth) cuts through it. It covers the home view, 16 away.
  */
 const EARTH_NEIGHBOURHOOD = 24;
-const easeInOut = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
-const direction = (yaw: number, pitch: number) => new Vector3().setFromSphericalCoords(1, Math.PI / 2 - pitch, yaw);
 
 /**
  * The sky of the Cosmos realm around the Earth: an observation mode where the player keeps a signal inside the telescope reticle,
@@ -127,8 +106,6 @@ const direction = (yaw: number, pitch: number) => new Vector3().setFromSpherical
  * @example const scene = await CosmosScene.create(canvas, { discovered: ['moon'], hud: { arrow, progress }, onDiscover });
  */
 export class CosmosScene {
-	/** The chart star whose name is up, with its screen position in client px: hovered by a mouse or tapped on a touch screen. */
-	chartLabel = $state<ChartSpot | null>(null);
 	/** The signal is in the reticle but needs a narrower field of view to resolve. */
 	faint = $state(false);
 	focused = $state('earth');
@@ -145,6 +122,8 @@ export class CosmosScene {
 	/** Object whose info panel is open, the view clears it to close the panel. */
 	selected = $state<string | null>(null);
 
+	/** The name of the chart star under the pointer or a tapped finger, which `Cosmos.svelte` reads. */
+	readonly charts: ChartLabels;
 	/** The renderer, camera and loop, which `Cosmos.svelte` and the dev tools read the backend and the FPS from. */
 	readonly stage: SceneStage;
 
@@ -152,18 +131,18 @@ export class CosmosScene {
 	readonly #above = new Vector3();
 	/** Baked map reads by surface id, `#sharpen` swaps their texture. */
 	readonly #albedoMaps = new Map<string, TextureNode>();
-	/** Scratch of a flight around the Earth, `#updateFlight` only. */
-	readonly #arc = { from: new Vector3(), look: new Vector3(), step: new Quaternion(), toward: new Vector3(), turn: new Quaternion() };
 	readonly #bodies = new Map<string, Body>();
 	readonly #canvas: HTMLCanvasElement;
-	readonly #chartStars: ReadonlyMap<string, ChartStar>;
 	readonly #earth: Earth;
+	readonly #eyepiece: Eyepiece;
 	readonly #flare = new GuestStarFlare();
-	/** Point the camera aims at during a flight, `#updateFlight` only. */
-	readonly #flightLook = new Vector3();
+	readonly #flight = new CameraFlight();
 	/** The view directions `#adaptToGlare` compares, it never calls anything that reads them. */
 	readonly #glare = { away: new Vector3(), body: new Vector3(), forward: new Vector3(), sun: new Vector3() };
-	readonly #eyepiece: Eyepiece;
+	/** Scratch of the look point of the flight to the eyepiece. */
+	readonly #heading = new Vector3();
+	/** The camera at the eyepiece, on a nebula or on a measured star: it stands beside the Earth and turns on the spot. */
+	readonly #look = new LookAround(55);
 	readonly #markers: PlanetMarkers;
 	/** What `#observerPosition` returns, so a caller uses it before asking again. */
 	readonly #observer = new Vector3();
@@ -173,7 +152,7 @@ export class CosmosScene {
 	readonly #onGuestStar: (x: number, y: number) => void;
 	readonly #onShip: () => void;
 	readonly #onZoomOut: () => void;
-	readonly #pointers = new Map<number, { x: number; y: number }>();
+	readonly #pivot: FlightPivot;
 	/** Screen projection of the object `#objectAt` is testing. */
 	readonly #projected = new Vector3();
 	readonly #rig: OrbitRig;
@@ -198,17 +177,15 @@ export class CosmosScene {
 	readonly #signal = signalSprite();
 	readonly #sky: Sky;
 	readonly #sun: Sun;
+	/** Scratch of `#viewpoint`, whose result only lives until the flight has read it. */
+	readonly #sunward = new Vector3();
+	readonly #view = new Vector3();
 
-	/** Where the pointer or finger is that raised `chartLabel`, how far the star may drift from it and the seconds left. Only read while the label is up. */
-	#chartHold = { radius: 0, seconds: 0, x: 0, y: 0 };
-	#flight: Flight | null = null;
-	#fovGoal = 55;
 	/** Nebula looked at from beside the Earth, the camera can't orbit something that far. Also the chart star just measured, while its card is up. */
 	#gaze: ChartStar | Nebula | null = null;
 	/** The benchmark or a freeze owns the loop, a tab coming back to the foreground must not restart it. */
 	#held = false;
 	#paused = false;
-	#pitch = 0;
 	/** A dev viewer draws over the scene: apart from `#paused`, which the Cosmos view owns and resets on its own. */
 	#covered = false;
 	/** Where a pointer went down outside observation, a release close to it is a click. */
@@ -236,7 +213,6 @@ export class CosmosScene {
 	#tuning: CosmosTuning = { ...DEFAULT_TUNING, pixelRatio: Math.min(devicePixelRatio, DEFAULT_TUNING.pixelRatio) };
 	/** Sky clock fast-forward played during a flight, it carries a target out of the Sun's glare. */
 	#warp: { from: number; to: number } | null = null;
-	#yaw = 0;
 
 	private constructor(
 		canvas: HTMLCanvasElement,
@@ -263,8 +239,9 @@ export class CosmosScene {
 		};
 		this.#earth = new Earth(albedo('earth'), albedo('earth_masks'), maps.get('clouds'), sinceJ2000);
 		this.#sky = new Sky(albedo, limit, discovered);
-		this.#chartStars = new Map(STAR_CHART_TARGETS.map(id => [id, new ChartStar(STARS_BY_ID[id])]));
-		this.#sky.group.add(chartStarField([...this.#chartStars.values()]));
+		this.#pivot = { around: this.#earth.position, within: EARTH_NEIGHBOURHOOD };
+		this.charts = new ChartLabels(STAR_CHART_TARGETS.map(id => new ChartStar(STARS_BY_ID[id])), this.stage.camera);
+		this.#sky.group.add(chartStarField(this.charts.stars));
 		this.#sun = new Sun(maps.get('sun') ?? null);
 		this.stage.scene.add(this.#sun.group, this.#earth.orbit, this.#earth.group);
 		/** In discovery order, so every parent is placed before the moons orbiting it. */
@@ -473,7 +450,7 @@ export class CosmosScene {
 	 * Runs in intro mode so the overview HUD can't redirect it.
 	 */
 	observe(id: string, pay: () => boolean): boolean {
-		const target = this.#bodies.get(id) ?? this.#sky.nebulae.get(id) ?? this.#chartStars.get(id);
+		const target = this.#bodies.get(id) ?? this.#sky.nebulae.get(id) ?? this.charts.stars.find(({ star }) => star.id === id);
 		if (!target || target.discovered || this.mode !== 'overview' || !pay()) return false;
 		this.mode = 'intro';
 		this.selected = null;
@@ -488,12 +465,12 @@ export class CosmosScene {
 		};
 		const look = () => {
 			const { pitch, yaw } = aim();
-			return this.#observerPosition().add(direction(yaw, pitch));
+			return this.#observerPosition().add(direction(yaw, pitch, this.#heading));
 		};
 		this.#flyTo(() => this.#observerPosition(), look, 50, 2.4, () => {
-			({ pitch: this.#pitch, yaw: this.#yaw } = aim());
+			({ pitch: this.#look.pitch, yaw: this.#look.yaw } = aim());
 			this.#eyepiece.progress = 0;
-			this.#fovGoal = 50;
+			this.#look.fovGoal = 50;
 			this.#signal.visible = true;
 			this.mode = 'observe';
 			this.#applyGlare();
@@ -505,9 +482,8 @@ export class CosmosScene {
 		if (this.mode === 'observe' || this.mode === 'intro') return [];
 		const { clientHeight, clientWidth } = this.#canvas;
 		return this.#pickable().flatMap(id => {
-			const projected = this.#positionOf(id)!.clone().project(this.stage.camera);
-			if (projected.z > 1 || Math.abs(projected.x) > 0.95 || Math.abs(projected.y) > 0.95) return [];
-			return [{ id, x: ((projected.x + 1) / 2) * clientWidth, y: ((1 - projected.y) / 2) * clientHeight }];
+			const point = screenPoint(this.#positionOf(id)!, this.stage.camera, clientWidth, clientHeight, this.#projected);
+			return point ? [{ id, ...point }] : [];
 		});
 	}
 
@@ -532,7 +508,7 @@ export class CosmosScene {
 		this.#paused = paused;
 		/** A view coming back from the star map is still at its widest: one more notch must not open the map again. */
 		this.#rig.pull.reset();
-		if (paused) this.#setChartLabel(null);
+		if (paused) this.charts.set(null);
 		this.#onVisibility();
 	}
 
@@ -611,7 +587,7 @@ export class CosmosScene {
 	 * different parts of it per screen. False while one is up, the view isn't a settled overview or no free point turned up (next try a second later).
 	 */
 	spawnGuestStar(): boolean {
-		if (this.mode !== 'overview' || this.#flight || this.#flare.visible) return false;
+		if (this.mode !== 'overview' || this.#flight.active || this.#flare.visible) return false;
 		const { height, left, top, width } = this.#canvas.getBoundingClientRect();
 		const spot = guestStarSpot(width, height, GUEST_MARGIN, (x, y) => document.elementFromPoint(left + x, top + y) === this.#canvas);
 		if (!spot) return false;
@@ -646,7 +622,7 @@ export class CosmosScene {
 	 * `ease` 1 jumps there.
 	 */
 	#adaptExposure(ease: number) {
-		const viewed = this.#flight || this.#gaze || this.mode === 'intro' || this.mode === 'observe' ? this.stage.camera.position : this.#rig.controls.target;
+		const viewed = this.#flight.active || this.#gaze || this.mode === 'intro' || this.mode === 'observe' ? this.stage.camera.position : this.#rig.controls.target;
 		const goal = Math.log(Math.max(viewed.length(), SUN_RADIUS * 3) ** 2);
 		exposure.value = Math.exp(MathUtils.lerp(Math.log(exposure.value), goal, ease));
 	}
@@ -667,7 +643,7 @@ export class CosmosScene {
 		const sunSize = SUN_RADIUS / (toSun.length() * halfView);
 		let sun = (1 - MathUtils.smoothstep(forward.angleTo(toSun), halfDiagonal, halfDiagonal + 0.35)) * MathUtils.smoothstep(sunSize, 0.02, 0.07);
 		let body = 0;
-		if ((this.mode === 'overview' || this.mode === 'discovery') && !this.#flight && !this.#gaze && this.focused !== 'sun') {
+		if ((this.mode === 'overview' || this.mode === 'discovery') && !this.#flight.active && !this.#gaze && this.focused !== 'sun') {
 			const position = this.#positionOf(this.focused)!;
 			toBody.copy(position).sub(camera.position);
 			const radius = this.#radiusOf(this.focused);
@@ -688,13 +664,6 @@ export class CosmosScene {
 		const observing = this.mode === 'observe';
 		this.#sun.corona = high && !observing && realism.value < 1;
 		this.stage.setBloom(high && this.#tuning.bloom > 0, observing ? OBSERVE_BLOOM_STRENGTH : BLOOM_STRENGTH);
-	}
-
-	/** Where a chart star is on the screen, null behind the camera or past the edge of the view. A star is a direction like a nebula, so it never moves with the camera. */
-	#chartSpot({ direction, star }: ChartStar, rect: DOMRect): ChartSpot | null {
-		const projected = this.#projected.copy(direction).multiplyScalar(STAR_DISTANCE).add(this.stage.camera.position).project(this.stage.camera);
-		if (projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) return null;
-		return { id: star.id, x: rect.left + ((1 + projected.x) * rect.width) / 2, y: rect.top + ((1 - projected.y) * rect.height) / 2 };
 	}
 
 	/** Earliest sky clock within a year where the target is `MIN_ELONGATION` from the Sun, or 90% of an inner planet's widest angle (Mercury ~23°). */
@@ -789,28 +758,11 @@ export class CosmosScene {
 
 	#flyTo(to: () => Vector3, look: () => Vector3, fov: number, duration: number, onEnd = () => {}) {
 		this.#rig.release();
-		const earth = this.#earth.position;
-		const fromPosition = this.stage.camera.position.clone();
-		const fromLook = this.stage.camera.getWorldDirection(new Vector3()).multiplyScalar(10).add(fromPosition);
-		const aroundEarth = fromPosition.distanceTo(earth) < EARTH_NEIGHBOURHOOD && to().distanceTo(earth) < EARTH_NEIGHBOURHOOD;
-		if (aroundEarth) {
-			fromLook.sub(earth);
-			fromPosition.sub(earth);
-		}
-		this.#flight = { aroundEarth, duration, elapsed: 0, fromFov: this.stage.camera.fov, fromLook, fromPosition, onEnd, toFov: fov, toLook: look, toPosition: to };
-	}
-
-	/** Moves the name with its star while the view turns, and takes it down once the star leaves the pointer or finger, the view or the sky's overview. */
-	#followChartLabel(dt: number) {
-		const hold = this.#chartHold;
-		hold.seconds -= dt;
-		const star = this.#chartStars.get(this.chartLabel!.id)!;
-		const spot = this.mode === 'overview' && !this.#flight && hold.seconds > 0 ? this.#chartSpot(star, this.#canvas.getBoundingClientRect()) : null;
-		this.#setChartLabel(spot && Math.hypot(spot.x - hold.x, spot.y - hold.y) <= hold.radius ? spot : null);
+		this.#flight.start(this.stage.camera, to, look, fov, duration, onEnd, this.#pivot);
 	}
 
 	#frame = (now: number) => {
-		const dt = this.stage.tick(now, this.#tuning.idleCap && this.mode === 'overview' && !this.#flight);
+		const dt = this.stage.tick(now, this.#tuning.idleCap && this.mode === 'overview' && !this.#flight.active);
 		if (dt === null) return;
 		const start = performance.now();
 		this.#simTime += dt * REALISTIC_PACE ** realism.value;
@@ -827,7 +779,7 @@ export class CosmosScene {
 			this.#applyGlare();
 		}
 
-		if (this.#flight) this.#updateFlight(dt);
+		if (this.#flight.active) this.#updateFlight(dt);
 		else if (this.#gaze) this.#updateEyepiece(dt);
 		else if (this.mode === 'overview' || this.mode === 'discovery') this.#updateOverview(dt);
 		else if (this.mode === 'observe') this.#updateObserve(dt);
@@ -842,7 +794,7 @@ export class CosmosScene {
 
 		this.#render();
 		/** After the render, which brings the camera's matrices up to date for the projection. */
-		if (this.chartLabel) this.#followChartLabel(dt);
+		this.charts.follow(dt, this.mode === 'overview' && !this.#flight.active);
 		if (this.stage.measure(dt, this.mode !== 'intro') && this.quality === 'high') this.setQuality('low');
 		perfTracker.track('canvas:cosmos', start);
 	};
@@ -884,9 +836,9 @@ export class CosmosScene {
 	#lookAt(nebula: Nebula) {
 		this.#gaze = nebula;
 		this.focused = nebula.object.id;
-		this.#yaw = Math.atan2(nebula.direction.x, nebula.direction.z);
-		this.#pitch = Math.asin(nebula.direction.y);
-		this.#fovGoal = nebula.fov;
+		this.#look.yaw = Math.atan2(nebula.direction.x, nebula.direction.z);
+		this.#look.pitch = Math.asin(nebula.direction.y);
+		this.#look.fovGoal = nebula.fov;
 		this.#sharpen();
 	}
 
@@ -898,29 +850,16 @@ export class CosmosScene {
 		const ship = this.#ship;
 		if (!ship?.group.visible) return false;
 		const rect = this.#canvas.getBoundingClientRect();
-		const { centre } = this.#shipFrame;
-		const projected = this.#projected.copy(centre).project(this.stage.camera);
-		if (projected.z > 1) return false;
-		const drawn = (ship.radius / (centre.distanceTo(this.stage.camera.position) * Math.tan(MathUtils.degToRad(this.stage.camera.fov) / 2))) * (rect.height / 2);
-		const x = clientX - rect.left - rect.width / 2;
-		const y = clientY - rect.top - rect.height / 2;
-		return Math.hypot(x - (projected.x * rect.width) / 2, y + (projected.y * rect.height) / 2) <= Math.max(SHIP_PICK_RADIUS, drawn);
+		return hitSize(this.#shipFrame.centre, ship.radius, SHIP_PICK_RADIUS, this.stage.camera, rect, clientX, clientY, this.#projected) >= 0;
 	}
 
 	/** Visible object under the pointer, the smallest one wins where they overlap so a planet stays clickable over its rings. */
 	#objectAt(clientX: number, clientY: number): string | null {
 		const rect = this.#canvas.getBoundingClientRect();
-		const x = clientX - rect.left - rect.width / 2;
-		const y = clientY - rect.top - rect.height / 2;
-		const halfView = Math.tan(MathUtils.degToRad(this.stage.camera.fov) / 2);
 		let best: { id: string; size: number } | null = null;
 		for (const id of this.#pickable()) {
-			const position = this.#positionOf(id)!;
-			const projected = this.#projected.copy(position).project(this.stage.camera);
-			if (projected.z > 1) continue;
-			const size = Math.max(PICK_RADIUS, (this.#radiusOf(id) / (position.distanceTo(this.stage.camera.position) * halfView)) * (rect.height / 2));
-			const hit = Math.hypot(x - (projected.x * rect.width) / 2, y + (projected.y * rect.height) / 2) <= size;
-			if (hit && (!best || size < best.size)) best = { id, size };
+			const size = hitSize(this.#positionOf(id)!, this.#radiusOf(id), PICK_RADIUS, this.stage.camera, rect, clientX, clientY, this.#projected);
+			if (size >= 0 && (!best || size < best.size)) best = { id, size };
 		}
 		return best?.id ?? null;
 	}
@@ -942,48 +881,34 @@ export class CosmosScene {
 		/** A touch pinch goes through OrbitControls, a pending wheel goal would fight it. */
 		this.#rig.stopZoom();
 		this.stage.input(event.timeStamp);
-		this.#setChartLabel(null);
+		this.charts.set(null);
 		if (this.mode !== 'observe') this.#press = { x: event.clientX, y: event.clientY };
-		if (this.mode === 'observe' || this.#gaze) this.#pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+		if (this.mode === 'observe' || this.#gaze) this.#look.press(event);
 		else if (event.pointerType === 'touch') this.#rig.touch(event);
 	};
 
 	#onPointerMove = (event: PointerEvent) => {
 		if (event.buttons) this.stage.input(event.timeStamp);
 		if (event.pointerType === 'mouse' && !event.buttons) {
-			const pointing = this.mode === 'overview' && !this.#flight && event.target === this.#canvas;
+			const pointing = this.mode === 'overview' && !this.#flight.active && event.target === this.#canvas;
 			const onShip = pointing && this.#shipAt(event.clientX, event.clientY);
 			const hovered = pointing && !onShip ? this.#objectAt(event.clientX, event.clientY) : null;
 			if (hovered !== this.hovered) this.hovered = hovered;
 			if (onShip !== this.shipHovered) this.shipHovered = onShip;
-			if (pointing && !onShip && !hovered) this.#showChartLabel(event.clientX, event.clientY, CHART_PICK_RADIUS.mouse, Infinity);
-			else this.#setChartLabel(null);
+			if (pointing && !onShip && !hovered) this.charts.show(event.clientX, event.clientY, CHART_PICK_RADIUS.mouse, Infinity, this.#canvas.getBoundingClientRect());
+			else this.charts.set(null);
 		}
 		const pulled = this.#rig.pinch(event);
 		if (pulled !== null) this.#pullOut(pulled, event.timeStamp);
-		const previous = this.#pointers.get(event.pointerId);
-		if (!previous || (this.mode !== 'observe' && !this.#gaze)) return;
-		if (this.#pointers.size === 1) {
-			const perPixel = MathUtils.degToRad(this.stage.camera.fov / this.#canvas.clientHeight);
-			this.#yaw += (event.clientX - previous.x) * perPixel;
-			this.#pitch = MathUtils.clamp(this.#pitch + (event.clientY - previous.y) * perPixel, -1.45, 1.45);
-		} else {
-			const other = [...this.#pointers].find(([id]) => id !== event.pointerId)?.[1];
-			if (other) {
-				const before = Math.hypot(previous.x - other.x, previous.y - other.y);
-				const after = Math.hypot(event.clientX - other.x, event.clientY - other.y);
-				if (before > 0) this.#zoom(before / after);
-			}
-		}
-		this.#pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+		if (this.mode === 'observe' || this.#gaze) this.#look.drag(event, this.stage.camera, this.#canvas.clientHeight, this.#gaze ? GAZE_FOV_RANGE : FOV_RANGE);
 	};
 
 	#onPointerUp = (event: PointerEvent) => {
-		this.#pointers.delete(event.pointerId);
+		this.#look.lift(event.pointerId);
 		this.#rig.lift(event.pointerId);
 		const press = this.#press;
 		this.#press = null;
-		if (!press || this.#flight || this.mode !== 'overview' || Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 6) return;
+		if (!press || this.#flight.active || this.mode !== 'overview' || Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 6) return;
 		const start = performance.now();
 		if (this.#flare.visible && this.#guestStarAt(event.clientX, event.clientY)) {
 			this.#hideFlare();
@@ -999,7 +924,7 @@ export class CosmosScene {
 				if (id !== this.focused || this.#shipView) this.focus(id);
 				else if (this.selected !== id) this.selected = id;
 				else if (CLICKABLE.has(id)) this.#onClick(id, event.clientX, event.clientY);
-			} else if (event.pointerType !== 'mouse') this.#showChartLabel(event.clientX, event.clientY, CHART_PICK_RADIUS.touch, CHART_LABEL_SECONDS);
+			} else if (event.pointerType !== 'mouse') this.charts.show(event.clientX, event.clientY, CHART_PICK_RADIUS.touch, CHART_LABEL_SECONDS, this.#canvas.getBoundingClientRect());
 		}
 		perfTracker.track('input:cosmos-tap', start);
 	};
@@ -1014,14 +939,14 @@ export class CosmosScene {
 		event.stopImmediatePropagation();
 		this.stage.input(event.timeStamp);
 		const factor = Math.exp(event.deltaY * 0.0008);
-		if (this.mode === 'observe' || this.#gaze) this.#zoom(factor);
+		if (this.mode === 'observe' || this.#gaze) this.#look.zoom(factor, this.#gaze ? GAZE_FOV_RANGE : FOV_RANGE);
 		if (this.mode !== 'overview' || this.#gaze) return;
 		this.#pullOut(this.#rig.wheel(factor), event.timeStamp);
 	};
 
 	/** Adds a zoom out past the widest view to the pull toward `onZoomOut`, anything else (a zoom in, a zoom within range) starts it over. */
 	#pullOut(amount: number, time: number) {
-		if (this.#paused || this.mode !== 'overview' || this.#gaze || this.#shipView || this.#flight) return;
+		if (this.#paused || this.mode !== 'overview' || this.#gaze || this.#shipView || this.#flight.active) return;
 		if (this.#rig.pull.add(amount, time)) this.#onZoomOut();
 	}
 
@@ -1124,13 +1049,6 @@ export class CosmosScene {
 		this.stage.render(this.#sun, this.#canvas.clientHeight, this.#tuning.bloomEvery);
 	}
 
-	/** Writes only a change, the label follows its star every frame and a pointer move repeats the same spot. */
-	#setChartLabel(spot: ChartSpot | null) {
-		const shown = this.chartLabel;
-		if (spot ? shown?.id === spot.id && shown.x === spot.x && shown.y === spot.y : !shown) return;
-		this.chartLabel = spot;
-	}
-
 	/** In high quality the followed body gets its sharp map, the one followed before goes back to its base map. */
 	#sharpen() {
 		const id = this.quality === 'high' && BODY_LOOKS[this.focused]?.surface ? this.focused : null;
@@ -1153,15 +1071,6 @@ export class CosmosScene {
 			},
 			() => {},
 		);
-	}
-
-	/** Puts up the name of the chart star within `radius` px of a point for `seconds`, or takes it down when there is none. Costs nothing between events. */
-	#showChartLabel(clientX: number, clientY: number, radius: number, seconds: number) {
-		const rect = this.#canvas.getBoundingClientRect();
-		const spots = [...this.#chartStars.values()].flatMap(star => this.#chartSpot(star, rect) ?? []);
-		const spot = nearestChartStar(spots, clientX, clientY, radius);
-		if (spot) Object.assign(this.#chartHold, { radius, seconds, x: clientX, y: clientY });
-		this.#setChartLabel(spot);
 	}
 
 	/** Lines faded out are hidden too, so they cost no draw call. */
@@ -1262,32 +1171,10 @@ export class CosmosScene {
 	}
 
 	#updateFlight(dt: number) {
-		const flight = this.#flight!;
-		flight.elapsed += dt;
-		const t = easeInOut(Math.min(1, flight.elapsed / flight.duration));
-		if (this.#warp) {
-			this.#simTime = this.#warp.from + (this.#warp.to - this.#warp.from) * t;
-			if (t >= 1) this.#warp = null;
-		}
-		const { from, look, step, toward, turn } = this.#arc;
-		const earth = this.#earth.position;
-		const to = flight.toPosition();
-		if (flight.aroundEarth) {
-			/**
-			 * The direction from the Earth turns and the distance to it eases, so the path never comes closer to the globe than its nearer
-			 * end. Offsets from the Earth carry the camera along while a warp moves the planet.
-			 */
-			toward.copy(to).sub(earth);
-			const distance = MathUtils.lerp(flight.fromPosition.length(), toward.length(), t);
-			turn.setFromUnitVectors(from.copy(flight.fromPosition).normalize(), toward.normalize());
-			this.stage.camera.position.copy(from).applyQuaternion(step.identity().slerp(turn, t)).multiplyScalar(distance).add(earth);
-		} else this.stage.camera.position.lerpVectors(flight.fromPosition, to, t);
-		this.stage.camera.fov = flight.fromFov + (flight.toFov - flight.fromFov) * t;
-		this.stage.camera.updateProjectionMatrix();
-		this.stage.camera.lookAt(this.#flightLook.lerpVectors(flight.aroundEarth ? look.copy(flight.fromLook).add(earth) : flight.fromLook, flight.toLook(), t));
-		if (flight.elapsed < flight.duration) return;
-		this.#flight = null;
-		flight.onEnd();
+		const t = this.#flight.step(dt, this.stage.camera);
+		if (!this.#warp) return;
+		this.#simTime = this.#warp.from + (this.#warp.to - this.#warp.from) * t;
+		if (t >= 1) this.#warp = null;
 	}
 
 	/**
@@ -1304,19 +1191,13 @@ export class CosmosScene {
 
 	/** Camera just above the Earth, turned by the drag and zoomed by the field of view, at the eyepiece, on a nebula or on a measured star. */
 	#updateEyepiece(dt: number) {
-		if (Math.abs(this.#fovGoal - this.stage.camera.fov) > 1e-3) {
-			this.stage.camera.fov += (this.#fovGoal - this.stage.camera.fov) * (1 - Math.exp(-dt * ZOOM_EASE));
-			this.stage.camera.updateProjectionMatrix();
-		}
-		const position = this.#observerPosition();
-		this.stage.camera.position.copy(position);
-		this.stage.camera.lookAt(position.add(direction(this.#yaw, this.#pitch)));
+		this.#look.apply(this.stage.camera, this.#observerPosition(), dt);
 	}
 
 	#updateObserve(dt: number) {
 		const target = this.#target;
 		if (!target) return;
-		this.#yaw -= SKY_DRIFT * dt;
+		this.#look.yaw -= SKY_DRIFT * dt;
 		this.#updateEyepiece(dt);
 
 		const signal = this.#signal;
@@ -1360,19 +1241,12 @@ export class CosmosScene {
 	#viewpoint(id: string) {
 		if (id === 'earth') return this.#overviewPosition();
 		const position = this.#positionOf(id)!;
-		const size = this.#radiusOf(id);
-		const fromSun = id === 'sun' ? this.#earth.position.clone().normalize().negate() : position.clone().normalize();
-		const along = new Vector3().crossVectors(UP, fromSun).normalize();
-		return position.clone().addScaledVector(fromSun, -5.6 * size).addScaledVector(along, 2.8 * size).addScaledVector(UP, 1.4 * size);
+		const fromSun = this.#sunward.copy(id === 'sun' ? this.#earth.position : position).normalize();
+		return litSideView(position, id === 'sun' ? fromSun.negate() : fromSun, this.#radiusOf(id), this.#view);
 	}
 
 	/** Unit direction from `from` to a target (a nebula or a star lies the same way from anywhere), written into `out`. */
 	#toward(target: Target, from: Vector3, out = new Vector3()) {
 		return target instanceof Body ? out.copy(target.group.position).sub(from).normalize() : out.copy(target.direction);
-	}
-
-	#zoom(factor: number) {
-		const [min, max] = this.#gaze ? GAZE_FOV_RANGE : FOV_RANGE;
-		this.#fovGoal = MathUtils.clamp(this.#fovGoal * factor, min, max);
 	}
 }

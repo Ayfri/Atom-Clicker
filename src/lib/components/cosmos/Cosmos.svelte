@@ -232,7 +232,7 @@
 	const hovered = $derived(scene?.hovered ? COSMOS_OBJECTS_BY_ID[scene.hovered] : null);
 	/** The scene on screen, whichever it is: what the header's buttons, settings and star names read. */
 	const view = $derived(scene ?? system);
-	const chartLabel = $derived(view?.chartLabel ? { star: STARS_BY_ID[view.chartLabel.id], x: view.chartLabel.x, y: view.chartLabel.y } : null);
+	const chartLabel = $derived(view?.charts.label ? { star: STARS_BY_ID[view.charts.label.id], x: view.charts.label.x, y: view.charts.label.y } : null);
 
 	/** Only the Solar System's scene has discoveries and panels that read `mode`. */
 	const mode = $derived(scene?.mode);
