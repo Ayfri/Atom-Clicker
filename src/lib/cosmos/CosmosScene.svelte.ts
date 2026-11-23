@@ -1,65 +1,37 @@
 import { prefersReducedMotion } from 'svelte/motion';
 import { texture } from 'three/tsl';
-import { MathUtils, type Texture, type TextureNode, Vector3, type WebGPURenderer } from 'three/webgpu';
+import { MathUtils, type Texture, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { CLICKABLE_OBJECTS, CosmosEras } from '#data/cosmos.js';
 import { guestStarSpot } from '#data/guestStars.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import { STAR_CHART_TARGETS } from '#data/starship.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
+import { BENCH_TIME, frameBenchView, saveCamera } from './benchViews.js';
 import { Body, BODY_LOOKS } from './bodies.js';
 import { CameraFlight, type FlightPivot } from './cameraFlight.js';
 import { CHART_LABEL_SECONDS, CHART_PICK_RADIUS, ChartLabels } from './chartLabels.svelte.js';
 import { ChartStar, chartStarField } from './chartStar.js';
 import type { BenchOptions, BenchScenario, CosmosTuning } from './CosmosBench.js';
-import { Eyepiece, type EyepieceHud, MIN_ELONGATION, SKY_DRIFT } from './eyepiece.js';
+import type { CosmosOptions } from './cosmosOptions.js';
+import { Eyepiece, MIN_ELONGATION, SKY_DRIFT } from './eyepiece.js';
 import { GlareMeter } from './glareMeter.js';
 import { GUEST_MARGIN, GuestStarFlare } from './guestStar.js';
 import { direction, LookAround } from './lookAround.js';
-import { bakeSurfaces, liveSurface, loadSurface, loadSurfaces, SHARP } from './maps.js';
+import { bakeSurfaces, liveSurface, loadSurfaces } from './maps.js';
 import { OrbitRig } from './orbitRig.js';
 import { DAY_MS, J2000, orbitFade } from './orbits.js';
 import { BLOOM_STRENGTH, type CosmosQuality, createRenderer, MAX_PIXEL_RATIO, SceneStage } from './sceneStage.svelte.js';
 import { detail, realism, REALISTIC_PACE } from './shading.js';
+import { SharpMaps } from './sharpMaps.js';
 import { ShipDock } from './shipDock.js';
 import { Nebula, Sky } from './sky.js';
 import { SolarSystem, toward } from './solarSystem.js';
-import { DEEP_SKY_DISTANCE, EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, GALAXY_CORE, ORIGIN, SKY_DISTANCE, UP } from './space.js';
+import { DEEP_SKY_DISTANCE, EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, SKY_DISTANCE, UP } from './space.js';
 import { signalSprite } from './sprites.js';
 import type { ShipParts } from './starship.js';
 
 type CosmosMode = 'discovery' | 'intro' | 'observe' | 'overview';
 type Target = Body | ChartStar | Nebula;
-
-interface CosmosOptions {
-	/** Ids of the objects already in the sky, the others stay hidden until discovered. */
-	discovered: readonly string[];
-	/** Object to start on, skipping the intro, so a reload lands back where the player was. */
-	focus?: string;
-	hud: EyepieceHud;
-	limit: number;
-	/** Surfaces drawn from their shaders instead of their baked maps, to see edits without baking. */
-	live?: readonly string[];
-	/** Called once a chart star's signal is fully resolved, with its id. */
-	onChart: (starId: string) => void;
-	/** Called with the screen position of a tap on the object the camera already orbits, once its panel is open. */
-	onClick: (id: string, x: number, y: number) => void;
-	/** Called once the signal is fully resolved, as the object starts condensing. */
-	onDiscover: (id: string) => void;
-	/** Called with the screen position of a tap that caught the guest star. */
-	onGuestStar: (x: number, y: number) => void;
-	/** Called by a tap on the ship, near enough to its center or its outline, picked before the sky behind it. */
-	onShip: () => void;
-	/** Called when the player keeps zooming out past the widest view of the overview, see `OrbitRig`. */
-	onZoomOut: () => void;
-	orbits: boolean;
-	/** The quality the player picked, without one the scene starts high and drops to low by itself if its first seconds run slow. */
-	quality?: CosmosQuality;
-	realistic: boolean;
-	/** Progress of each part of the starship if it is already built at startup, so its shaders compile with the first frame. */
-	ship?: ShipParts;
-	/** Records the GPU time of every render pass, which the benchmark reads. */
-	timestamps?: boolean;
-}
 
 const DEFAULT_TUNING: CosmosTuning = { bloom: 0.5, bloomEvery: 2, idleCap: true, pixelRatio: MAX_PIXEL_RATIO };
 /** At the eyepiece the bloom stays a soft halo, the Sun would dazzle the player hunting a faint signal. */
@@ -104,8 +76,6 @@ export class CosmosScene {
 	/** The renderer, camera and loop, which `Cosmos.svelte` and the dev tools read the backend and the FPS from. */
 	readonly stage: SceneStage;
 
-	/** Baked map reads by surface id, `#sharpen` swaps their texture. */
-	readonly #albedoMaps = new Map<string, TextureNode>();
 	readonly #canvas: HTMLCanvasElement;
 	/** The starship parked by the Earth, `#shipView` below is the camera's side of it. */
 	readonly #dock: ShipDock;
@@ -116,6 +86,8 @@ export class CosmosScene {
 	readonly #heading = new Vector3();
 	/** The camera at the eyepiece, on a nebula or on a measured star: it stands beside the Earth and turns on the spot. */
 	readonly #look = new LookAround(55);
+	/** The baked surface maps, whose followed body `#sharpen` swaps for its sharp map. */
+	readonly #maps = new SharpMaps();
 	readonly #meter: GlareMeter;
 	/** What `#observerPosition` returns, so a caller uses it before asking again. */
 	readonly #observer = new Vector3();
@@ -145,8 +117,6 @@ export class CosmosScene {
 	#realismGoal = 0;
 	/** The discovered object condensing, plus the companions growing in with it. */
 	#revealing: (Body | Nebula)[] = [];
-	/** The body drawn with its sharp map, `map` stays null while it loads. */
-	#sharp: { base: Texture; id: string; map: Texture | null } | null = null;
 	/**
 	 * The camera follows the ship instead of `focused`, which then stays `earth`: the ship is no sky object, so no panel, label or
 	 * look-up by id ever sees it. Every other focus, and `observe`, ends it.
@@ -179,7 +149,7 @@ export class CosmosScene {
 			const map = maps.get(id);
 			if (!map) return liveSurface(id);
 			const node = texture(map);
-			this.#albedoMaps.set(id, node);
+			this.#maps.add(id, node);
 			return node.rgb;
 		};
 		this.#sky = new Sky(albedo, limit, discovered);
@@ -320,8 +290,7 @@ export class CosmosScene {
 
 	dispose() {
 		this.#rig.dispose();
-		this.#sharp?.map?.dispose();
-		this.#sharp = null;
+		this.#maps.dispose();
 		this.stage.dispose();
 	}
 
@@ -798,41 +767,17 @@ export class CosmosScene {
 
 	/** In high quality the followed body gets its sharp map, the one followed before goes back to its base map. */
 	#sharpen() {
-		const id = this.quality === 'high' && BODY_LOOKS[this.focused]?.surface ? this.focused : null;
-		const sharp = this.#sharp;
-		if (sharp?.id === id) return;
-		if (sharp) {
-			this.#albedoMaps.get(sharp.id)!.value = sharp.base;
-			sharp.map?.dispose();
-		}
-		this.#sharp = null;
-		const node = id && this.#albedoMaps.get(id);
-		if (!node) return;
-		const next = { base: node.value, id, map: null as Texture | null };
-		this.#sharp = next;
-		/** A missing file (not baked yet) keeps the base map. */
-		loadSurface(id + SHARP).then(
-			map => {
-				if (this.#sharp !== next) return map.dispose();
-				next.map = node.value = map;
-			},
-			() => {},
-		);
+		this.#maps.show(this.quality === 'high' && BODY_LOOKS[this.focused]?.surface ? this.focused : null);
 	}
 
 	/** Puts back everything `#stage` and the benchmark's tuning change. */
 	#snapshot() {
 		const restoreSolar = this.#solar.snapshot();
-		const { far, fov } = this.stage.camera;
-		const position = this.stage.camera.position.clone();
-		const quaternion = this.stage.camera.quaternion.clone();
+		const restoreCamera = saveCamera(this.stage.camera);
 		const [quality, simTime, tuning] = [this.quality, this.#simTime, this.#tuning];
 		return () => {
 			restoreSolar();
-			Object.assign(this.stage.camera, { far, fov });
-			this.stage.camera.position.copy(position);
-			this.stage.camera.quaternion.copy(quaternion);
-			this.stage.camera.updateProjectionMatrix();
+			restoreCamera();
 			this.#simTime = simTime;
 			this.#place();
 			this.setQuality(quality);
@@ -843,23 +788,9 @@ export class CosmosScene {
 	/** Every body in the sky, the clock frozen and the camera on a fixed view, so each variant renders the exact same frame. */
 	#stage(scenario: BenchScenario) {
 		this.#solar.stageAll();
-		this.#simTime = 100;
+		this.#simTime = BENCH_TIME;
 		this.#place();
-		const solar = this.#solar;
-		const views: Record<BenchScenario, () => [Vector3, Vector3]> = {
-			home: () => [solar.overviewPosition(), solar.earth.position],
-			jupiter: () => [solar.viewpoint('jupiter'), solar.positionOf('jupiter')!],
-			saturn: () => [solar.viewpoint('saturn'), solar.positionOf('saturn')!],
-			sky: () => [this.#observerPosition().clone(), this.#observerPosition().add(GALAXY_CORE)],
-			sun: () => [solar.viewpoint('sun'), ORIGIN],
-			system: () => [new Vector3(0, 1600, 2600), ORIGIN],
-		};
-		const [position, look] = views[scenario]();
-		this.stage.camera.fov = 50;
-		this.stage.camera.far = 4 * EARTH_ORBIT * 9.6 + SKY_DISTANCE;
-		this.stage.camera.position.copy(position);
-		this.stage.camera.lookAt(look);
-		this.stage.camera.updateProjectionMatrix();
+		frameBenchView(scenario, this.stage.camera, this.#solar, () => this.#observerPosition());
 	}
 
 	#startDiscovery(target: Target) {
