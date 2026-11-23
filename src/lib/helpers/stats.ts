@@ -51,7 +51,10 @@ export const statsConfig = {
 		} satisfies DailyStats,
 		layer: LAYERS.NEVER,
 	},
-	galaxy: { defaultValue: { charts: [], flight: null, introSeen: false, location: 'sol', parts: {} } satisfies GalaxyState, layer: LAYERS.NEVER },
+	galaxy: {
+		defaultValue: { body: null, charts: [], colonies: [], flight: null, introSeen: false, location: 'sol', parts: {}, surveyed: {}, trip: null } satisfies GalaxyState,
+		layer: LAYERS.NEVER,
+	},
 	generators: { defaultValue: {}, layer: LAYERS.PROTONIZER },
 	highestAPS: { defaultValue: 0, layer: LAYERS.NEVER },
 	highestAPSRun: { defaultValue: 0, layer: LAYERS.ELECTRONIZE },

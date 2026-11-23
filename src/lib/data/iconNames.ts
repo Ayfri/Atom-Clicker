@@ -12,6 +12,7 @@ export type IconName =
 	| 'click'
 	| 'coffee'
 	| 'collider'
+	| 'colonists'
 	| 'crystal'
 	| 'currencyBoost'
 	| 'decayEvent'
@@ -62,6 +63,7 @@ export type IconName =
 export const CURRENCY_ICON_NAMES: Record<CurrencyName, IconName> = {
 	[CurrenciesTypes.ATOMS]: 'atom',
 	[CurrenciesTypes.BLUE_LIGHT]: 'blueLight',
+	[CurrenciesTypes.COLONISTS]: 'colonists',
 	[CurrenciesTypes.DECAY_EVENTS]: 'decayEvent',
 	[CurrenciesTypes.ELECTRONS]: 'electron',
 	[CurrenciesTypes.EXCITED_PHOTONS]: 'excitedPhoton',

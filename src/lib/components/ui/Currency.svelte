@@ -1,5 +1,6 @@
 <script lang="ts">
 	import AtomIcon from '#components/icons/Atom.svelte';
+	import ColonistsIcon from '#components/icons/Colonists.svelte';
 	import DecayEventIcon from '#components/icons/DecayEvent.svelte';
 	import ElectronIcon from '#components/icons/Electron.svelte';
 	import ExcitedPhotonIcon from '#components/icons/ExcitedPhoton.svelte';
@@ -32,6 +33,8 @@
 {#if icon}
 	{#if currency.id === 'atom'}
 		<AtomIcon class="inline {className}" color={currency.color} {...rest} />
+	{:else if currency.id === 'colonists'}
+		<ColonistsIcon class="inline {className}" color={currency.color} {...rest} />
 	{:else if currency.id === 'decay-events'}
 		<DecayEventIcon class="inline {className}" color={currency.color} {...rest} />
 	{:else if currency.id === 'electron'}

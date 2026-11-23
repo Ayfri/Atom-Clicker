@@ -94,6 +94,8 @@ export function landNow() {
 /** Parks the ship by the Earth without a landing, so no toast or arrival run fires. */
 export function backToSol() {
 	galaxyManager.flight = null;
+	galaxyManager.trip = null;
+	galaxyManager.body = null;
 	galaxyManager.location = 'sol';
 	galaxyManager.landed = null;
 }

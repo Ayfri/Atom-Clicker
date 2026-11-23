@@ -9,7 +9,9 @@ import { GUEST_STAR_INTERVAL_MS } from '#data/guestStars.js';
 import { QUARK_SHOP } from '#data/quarkShop.js';
 import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 import { FORGE_MILESTONES, siteStudyCost } from '#data/sites.js';
-import { STAR_CHART_TARGETS } from '#data/starship.js';
+import { STARS_BY_ID } from '#data/stars.js';
+import { COLONY_COLONISTS, COLONY_PIECE_MS, COLONY_PIECES, STAR_CHART_TARGETS } from '#data/starship.js';
+import { generateSystem } from '#data/systems.js';
 import { UPGRADES } from '#data/upgrades.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -18,6 +20,7 @@ import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { IONIZE_CPM, IONIZE_CPM_STEP, IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { measureRunBounds } from '#helpers/audit/runBounds.js';
+import { statsConfig } from '#helpers/stats.js';
 import { GENERATOR_COST_MULTIPLIER, PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
 import { auditScore, inspectScore, keptSpending, type PreviousScore, runSpending, type ScoreAudit } from '#lib/server/audit/scoreAudit.server.js';
 import type { GameState } from '#lib/types/game.js';
@@ -91,9 +94,26 @@ describe('honest states', () => {
 
 	test('pass with ship parts paid, and the audit leaves the shipyard empty', () => {
 		const entry = structuredClone(lateRun());
-		entry.state.galaxy = { charts: STAR_CHART_TARGETS.slice(0, 2), flight: null, introSeen: true, location: 'sol', parts: { pulse: 1e6, truss: 1e15 } };
+		entry.state.galaxy = { ...statsConfig.galaxy.defaultValue, charts: STAR_CHART_TARGETS.slice(0, 2), introSeen: true, parts: { pulse: 1e6, truss: 1e15 } };
 		expect(audit(entry).issues).toEqual([]);
-		expect(galaxyManager.getState()).toEqual({ charts: [], flight: null, introSeen: false, location: 'sol', parts: {} });
+		expect(galaxyManager.getState()).toEqual(statsConfig.galaxy.defaultValue);
+	});
+
+	test('pass with a colony founded, bodies surveyed and Colonists held', () => {
+		const entry = structuredClone(lateRun());
+		const system = generateSystem(STARS_BY_ID.tau_ceti);
+		entry.state.galaxy = {
+			...statsConfig.galaxy.defaultValue,
+			body: 3,
+			charts: [...STAR_CHART_TARGETS],
+			colonies: [{ at: entry.now - 3_600_000, pieces: COLONY_PIECES.map((_, i) => ({ at: entry.now - 3_000_000 + i * COLONY_PIECE_MS, ms: COLONY_PIECE_MS })), settled: true, star: 'tau_ceti' }],
+			introSeen: true,
+			location: 'tau_ceti',
+			surveyed: { tau_ceti: [system.colony, 3] },
+		};
+		earn(entry.state, CurrenciesTypes.COLONISTS, COLONY_COLONISTS + system.bodies[system.colony].colonists + system.bodies[3].colonists);
+		expect(audit(entry).issues).toEqual([]);
+		expect(galaxyManager.getState()).toEqual(statsConfig.galaxy.defaultValue);
 	});
 
 	test('read the score from the state, never from the client', () => {

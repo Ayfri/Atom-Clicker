@@ -1,10 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { CurrenciesTypes } from '#data/currencies.js';
 import { HINTS } from '#data/hints.js';
-import { NEARBY_STARS, starDistance } from '#data/stars.js';
+import { NEARBY_STARS, starDistance, STARS_BY_ID } from '#data/stars.js';
 import {
 	CHARTS_NEEDED,
 	CHARTS_PART,
+	COLONY_COLONISTS,
+	COLONY_PIECE_MS,
+	COLONY_PIECES,
 	DRIVE,
 	FIRST_FLIGHT_MS,
 	HOP_MS,
@@ -14,14 +17,17 @@ import {
 	PART_IDS,
 	SHIPYARD_ELEMENTS,
 	STAR_CHART_TARGETS,
+	tripMs,
 } from '#data/starship.js';
+import { generateSystem } from '#data/systems.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
+import { IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 import { loadSavedState, SAVE_KEY, serializeSaveState, validateAndRepairGameState } from '#helpers/save/saves.js';
-import type { GalaxyState } from '#lib/types/game.js';
+import type { GalaxyColony, GalaxyState } from '#lib/types/game.js';
 
 const storage = new Map<string, string>();
 
@@ -48,7 +54,7 @@ afterAll(() => {
 
 afterEach(() => storage.clear());
 
-const EMPTY: GalaxyState = { charts: [], flight: null, introSeen: false, location: 'sol', parts: {} };
+const EMPTY: GalaxyState = { body: null, charts: [], colonies: [], flight: null, introSeen: false, location: 'sol', parts: {}, surveyed: {}, trip: null };
 const ALL_ELEMENTS = [...new Set(PAID_PART_IDS.flatMap(id => PAID_PARTS[id].elements))];
 
 beforeEach(() => {
@@ -224,6 +230,7 @@ describe('shipReady', () => {
 
 const T = 1_700_000_000_000;
 const DAY = 86_400_000;
+const YEAR = 365 * DAY;
 
 describe('reachable', () => {
 	test('is empty before the charts, then the two Sun-like targets in catalogue order', () => {
@@ -384,6 +391,507 @@ describe('flight', () => {
 	});
 });
 
+const CETI = generateSystem(STARS_BY_ID.tau_ceti);
+const INDI = generateSystem(STARS_BY_ID.epsilon_indi);
+const PIECE = COLONY_PIECE_MS;
+const LAST_PIECE = COLONY_PIECES.length;
+const PIECES_PRICE = COLONY_PIECES.reduce((sum, { price }) => sum + price.amount, 0);
+const colonists = () => currenciesManager.getAmount(CurrenciesTypes.COLONISTS);
+const earned = () => currenciesManager.getEarnedAllTime(CurrenciesTypes.COLONISTS);
+const starlight = (times = 1) => currenciesManager.add(CurrenciesTypes.STARLIGHT, PIECES_PRICE * times);
+
+/** Flies from where the ship is to `star`, lands at clock time `at` and founds the colony. */
+function landAndFound(star: string, at: number) {
+	if (!galaxyManager.shipReady) readyShip();
+	galaxyManager.launch(star, at - galaxyManager.flightTime(star));
+	galaxyManager.tick(at);
+	return galaxyManager.foundColony(at);
+}
+
+/** Ticks the clock and pays the pieces of the colony the ship is at one after the other from `start`. Returns when the last one is ready. */
+function buildAll(start: number) {
+	COLONY_PIECES.forEach((_, i) => {
+		galaxyManager.tick(start + i * PIECE);
+		expect(galaxyManager.buildPiece(start + i * PIECE)).toBe(true);
+	});
+	return start + LAST_PIECE * PIECE;
+}
+
+/** Founds both colonies, builds the pieces of `first`, hops to `second` and builds its pieces. Returns when each colony is ready. */
+function colonizeBoth(first: string, second: string) {
+	starlight(2);
+	landAndFound('tau_ceti', T);
+	landAndFound('epsilon_indi', T + DAY);
+	const start = T + 2 * DAY;
+	if (galaxyManager.location !== first) {
+		galaxyManager.launch(first, start - HOP_MS);
+		galaxyManager.tick(start);
+	}
+	const firstReady = buildAll(start);
+	const lastPurchase = firstReady - PIECE;
+	galaxyManager.launch(second, lastPurchase);
+	galaxyManager.tick(lastPurchase + HOP_MS);
+	return [firstReady, buildAll(lastPurchase + HOP_MS)];
+}
+
+/** Founds a colony with its station paid and returns when the station is ready. */
+function stationed(star = 'tau_ceti', at = T) {
+	landAndFound(star, at);
+	starlight();
+	galaxyManager.buildPiece(at);
+	return at + PIECE;
+}
+
+describe('colonies', () => {
+	test('founding is refused at Sol, in a flight and twice at one star, and settles the colony world once landed', () => {
+		readyShip();
+		expect(galaxyManager.foundColony(T)).toBe(false);
+		galaxyManager.launch('tau_ceti', T);
+		galaxyManager.tick(T + FIRST_FLIGHT_MS);
+		galaxyManager.launch('sol', T + FIRST_FLIGHT_MS);
+		expect(galaxyManager.foundColony(T + FIRST_FLIGHT_MS)).toBe(false);
+		galaxyManager.tick(T + FIRST_FLIGHT_MS + HOP_MS);
+		expect(galaxyManager.colonies).toEqual([]);
+		expect(colonists()).toBe(0);
+
+		expect(landAndFound('tau_ceti', T + 2 * DAY)).toBe(true);
+		expect(galaxyManager.colonies).toEqual([{ at: T + 2 * DAY, pieces: [], settled: false, star: 'tau_ceti' }]);
+		expect(galaxyManager.surveyed).toEqual({ tau_ceti: [2] });
+		expect(colonists()).toBe(CETI.bodies[2].colonists);
+		expect(galaxyManager.systems).toBe(0);
+		expect(galaxyManager.foundColony(T + 3 * DAY)).toBe(false);
+		expect(galaxyManager.colonies).toHaveLength(1);
+		expect(colonists()).toBe(CETI.bodies[2].colonists);
+	});
+
+	test('a colony makes its star a home, a hop from Sol both ways', () => {
+		readyShip();
+		expect(galaxyManager.flightTime('tau_ceti')).toBe(FIRST_FLIGHT_MS);
+		landAndFound('tau_ceti', T);
+		expect(galaxyManager.flightTime('sol')).toBe(HOP_MS);
+		expect(galaxyManager.flightTime('epsilon_indi')).toBe(Math.round(DRIVE.msPerLy * starDistance('tau_ceti', 'epsilon_indi')));
+		galaxyManager.launch('sol', T);
+		galaxyManager.tick(T + HOP_MS);
+		expect(galaxyManager.flightTime('tau_ceti')).toBe(HOP_MS);
+	});
+
+	describe('buildPiece', () => {
+		test('is refused without a colony', () => {
+			readyShip();
+			starlight();
+			expect(galaxyManager.buildPiece(T)).toBe(false);
+			galaxyManager.launch('tau_ceti', T);
+			galaxyManager.tick(T + FIRST_FLIGHT_MS);
+			expect(galaxyManager.buildPiece(T + FIRST_FLIGHT_MS)).toBe(false);
+			expect(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)).toBe(PIECES_PRICE);
+		});
+
+		test('removes exactly the price of the piece, and takes it only with enough Starlight', () => {
+			landAndFound('tau_ceti', T);
+			const { amount } = COLONY_PIECES[0].price;
+			currenciesManager.add(CurrenciesTypes.STARLIGHT, amount - 1);
+			expect(galaxyManager.buildPiece(T)).toBe(false);
+			expect(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)).toBe(amount - 1);
+			expect(galaxyManager.colonies[0].pieces).toEqual([]);
+			currenciesManager.add(CurrenciesTypes.STARLIGHT, 1 + 5);
+			expect(galaxyManager.buildPiece(T)).toBe(true);
+			expect(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)).toBe(5);
+		});
+
+		test('pays each piece at its own price', () => {
+			landAndFound('tau_ceti', T);
+			starlight();
+			COLONY_PIECES.forEach(({ price }, i) => {
+				const before = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
+				expect(galaxyManager.buildPiece(T + i * PIECE)).toBe(true);
+				expect(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)).toBe(before - price.amount);
+			});
+		});
+
+		test('waits for the previous piece, and a piece bought late starts when it is bought', () => {
+			landAndFound('tau_ceti', T);
+			starlight();
+			expect(galaxyManager.buildPiece(T)).toBe(true);
+			expect(galaxyManager.colonies[0].pieces).toEqual([{ at: T, ms: PIECE }]);
+			const left = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
+			expect(galaxyManager.buildPiece(T + PIECE - 1)).toBe(false);
+			expect(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)).toBe(left);
+			expect(galaxyManager.buildPiece(T + PIECE + DAY)).toBe(true);
+			expect(galaxyManager.colonies[0].pieces).toEqual([
+				{ at: T, ms: PIECE },
+				{ at: T + PIECE + DAY, ms: PIECE },
+			]);
+		});
+
+		test('is refused during a flight, with the Starlight kept', () => {
+			landAndFound('tau_ceti', T);
+			starlight();
+			galaxyManager.launch('sol', T + 1);
+			expect(galaxyManager.buildPiece(T + 2)).toBe(false);
+			expect(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)).toBe(PIECES_PRICE);
+			expect(galaxyManager.colonies[0].pieces).toEqual([]);
+		});
+
+		test('a clock set back restarts the piece at the new time with the duration it was bought with', () => {
+			landAndFound('tau_ceti', T);
+			starlight();
+			galaxyManager.buildPiece(T);
+			const back = T - YEAR;
+			galaxyManager.tick(back);
+			expect(galaxyManager.colonies[0].pieces).toEqual([{ at: back, ms: PIECE }]);
+			expect(galaxyManager.colonyBuilt('tau_ceti', back + PIECE - 1)).toBe(0);
+			expect(galaxyManager.colonyBuilt('tau_ceti', back + PIECE)).toBe(1);
+			expect(galaxyManager.buildPiece(back + PIECE)).toBe(true);
+		});
+
+		test('a loaded piece that starts in the far future restarts on the first tick', () => {
+			galaxyManager.loadState({ ...EMPTY, charts: [...STAR_CHART_TARGETS], colonies: [{ at: T, pieces: [{ at: 1e15, ms: PIECE }], settled: false, star: 'tau_ceti' }] });
+			expect(galaxyManager.colonies[0].pieces).toEqual([{ at: 1e15, ms: PIECE }]);
+			galaxyManager.tick(T);
+			expect(galaxyManager.colonies[0].pieces).toEqual([{ at: T, ms: PIECE }]);
+		});
+
+		test('is refused after the last piece', () => {
+			landAndFound('tau_ceti', T);
+			starlight(2);
+			const last = buildAll(T);
+			const left = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
+			expect(galaxyManager.buildPiece(last + DAY)).toBe(false);
+			expect(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)).toBe(left);
+			expect(galaxyManager.colonies[0].pieces).toHaveLength(LAST_PIECE);
+		});
+	});
+
+	test('colonyBuilt and pieceProgress count a piece from the clock time it is ready', () => {
+		landAndFound('tau_ceti', T);
+		starlight();
+		galaxyManager.buildPiece(T);
+		expect([galaxyManager.colonyBuilt('tau_ceti', T + PIECE - 1), galaxyManager.colonyBuilt('tau_ceti', T + PIECE)]).toEqual([0, 1]);
+		expect(galaxyManager.pieceProgress('tau_ceti', T)).toBe(0);
+		expect(galaxyManager.pieceProgress('tau_ceti', T + PIECE / 2)).toBe(0.5);
+		expect(galaxyManager.pieceProgress('tau_ceti', T + PIECE - 1)).toBeLessThan(1);
+		expect(galaxyManager.pieceProgress('tau_ceti', T + PIECE - 1)).toBeGreaterThan(0.99);
+		expect(galaxyManager.pieceProgress('tau_ceti', T + PIECE)).toBe(0);
+		galaxyManager.buildPiece(T + PIECE);
+		expect(galaxyManager.pieceProgress('tau_ceti', T + PIECE + PIECE / 2)).toBe(0.5);
+		expect(galaxyManager.colonyBuilt('tau_ceti', T + 2 * PIECE - 1)).toBe(1);
+		expect(galaxyManager.colonyBuilt('tau_ceti', T + 2 * PIECE)).toBe(2);
+		expect(galaxyManager.pieceProgress('tau_ceti', T - DAY)).toBe(0);
+		expect(galaxyManager.colonyBuilt('epsilon_indi', T + DAY)).toBe(0);
+		expect(galaxyManager.pieceProgress('epsilon_indi', T + DAY)).toBe(0);
+	});
+
+	test('signals are empty until the station is ready, then every planet but the colony world', () => {
+		landAndFound('tau_ceti', T);
+		expect(galaxyManager.signals(T + DAY)).toEqual([]);
+		starlight();
+		galaxyManager.buildPiece(T);
+		expect(galaxyManager.signals(T + PIECE - 1)).toEqual([]);
+		expect(galaxyManager.signals(T + PIECE)).toEqual([0, 1, 3]);
+	});
+
+	test('the Colonists are paid once, when the last piece is ready', () => {
+		landAndFound('tau_ceti', T);
+		starlight();
+		const last = buildAll(T);
+		const found = earned();
+		galaxyManager.tick(last - 1);
+		expect(galaxyManager.systems).toBe(0);
+		expect(earned()).toBe(found);
+		galaxyManager.tick(last);
+		expect(galaxyManager.systems).toBe(1);
+		expect(galaxyManager.colonies[0].settled).toBe(true);
+		expect(earned()).toBe(found + COLONY_COLONISTS);
+		galaxyManager.tick(last + DAY);
+		expect(earned()).toBe(found + COLONY_COLONISTS);
+		expect(colonists()).toBe(found + COLONY_COLONISTS);
+	});
+
+	test('a save before the payment pays once after the reload, a save after it never pays again', () => {
+		landAndFound('tau_ceti', T);
+		starlight();
+		buildAll(T);
+		const found = earned();
+		const reload = () => {
+			storage.set(SAVE_KEY, serializeSaveState(gameManager.getCurrentState()));
+			gameManager.resetAll();
+			gameManager.loadSaveData(loadSavedState().state!);
+		};
+		reload();
+		expect(galaxyManager.systems).toBe(0);
+		expect(earned()).toBe(found);
+		galaxyManager.tick(T + 2 * DAY);
+		expect(galaxyManager.systems).toBe(1);
+		expect(earned()).toBe(found + COLONY_COLONISTS);
+		galaxyManager.tick(T + 3 * DAY);
+		expect(earned()).toBe(found + COLONY_COLONISTS);
+
+		reload();
+		expect(galaxyManager.systems).toBe(1);
+		galaxyManager.tick(T + 4 * DAY);
+		expect(earned()).toBe(found + COLONY_COLONISTS);
+		expect(galaxyManager.colonies[0].settled).toBe(true);
+	});
+
+	test('a hop between two colonies takes HOP_MS', () => {
+		landAndFound('tau_ceti', T);
+		landAndFound('epsilon_indi', T + DAY);
+		expect(galaxyManager.flightTime('tau_ceti')).toBe(HOP_MS);
+		expect(galaxyManager.launch('tau_ceti', T + 2 * DAY)).toBe(true);
+		expect(galaxyManager.flight).toEqual({ arrivesAt: T + 2 * DAY + HOP_MS, departedAt: T + 2 * DAY, from: 'epsilon_indi', to: 'tau_ceti' });
+	});
+
+	test.each([
+		['Tau Ceti', 'epsilon_indi', 'tau_ceti'],
+		['Epsilon Indi', 'tau_ceti', 'epsilon_indi'],
+	])('two colonies settle on their own ready times, %s first', (_, second, first) => {
+		const [, secondReady] = colonizeBoth(first, second);
+		const founded = CETI.bodies[CETI.colony].colonists + INDI.bodies[INDI.colony].colonists;
+		expect(galaxyManager.systems).toBe(1);
+		expect(galaxyManager.colonies.find(({ star }) => star === first)?.settled).toBe(true);
+		expect(galaxyManager.colonies.find(({ star }) => star === second)?.settled).toBe(false);
+		expect(earned()).toBe(founded + COLONY_COLONISTS);
+		galaxyManager.tick(secondReady - 1);
+		expect(galaxyManager.systems).toBe(1);
+		galaxyManager.tick(secondReady);
+		expect(galaxyManager.systems).toBe(2);
+		expect(earned()).toBe(founded + 2 * COLONY_COLONISTS);
+	});
+
+	test('one tick settles every finished colony', () => {
+		const pieces = COLONY_PIECES.map(() => ({ at: T, ms: PIECE }));
+		galaxyManager.loadState({
+			...EMPTY,
+			charts: [...STAR_CHART_TARGETS],
+			colonies: [
+				{ at: T, pieces, settled: false, star: 'tau_ceti' },
+				{ at: T, pieces, settled: false, star: 'epsilon_indi' },
+			],
+		});
+		galaxyManager.tick(T + DAY);
+		expect(galaxyManager.systems).toBe(2);
+		expect(earned()).toBe(2 * COLONY_COLONISTS);
+	});
+
+	test('the game tick pays the colony from the game clock', () => {
+		landAndFound('tau_ceti', T);
+		starlight();
+		const last = buildAll(T);
+		const clock = gameManager.clock;
+		try {
+			gameManager.clock = () => last;
+			gameManager.tick(1000, true, true);
+		} finally {
+			gameManager.clock = clock;
+		}
+		expect(galaxyManager.systems).toBe(1);
+	});
+});
+
+describe('trips', () => {
+	test('sendShip is refused at Sol, without a colony, without a station, before it is ready and to a body without a signal', () => {
+		readyShip();
+		expect(galaxyManager.sendShip(3, T)).toBe(false);
+		galaxyManager.launch('tau_ceti', T);
+		galaxyManager.tick(T + FIRST_FLIGHT_MS);
+		expect(galaxyManager.sendShip(3, T + DAY)).toBe(false);
+		galaxyManager.foundColony(T + FIRST_FLIGHT_MS);
+		expect(galaxyManager.sendShip(3, T + DAY)).toBe(false);
+		starlight();
+		galaxyManager.buildPiece(T + DAY);
+		const ready = T + DAY + PIECE;
+		expect(galaxyManager.sendShip(3, ready - 1)).toBe(false);
+		for (const body of [2, 4, -1, 99, 1.5, Number.NaN]) expect(galaxyManager.sendShip(body, ready)).toBe(false);
+		expect(galaxyManager.trip).toBeNull();
+		expect(galaxyManager.sendShip(3, ready)).toBe(true);
+		expect(galaxyManager.trip).toEqual({ arrivesAt: ready + tripMs(CETI, 2, 3), departedAt: ready, from: 2, to: 3 });
+	});
+
+	test('sendShip is refused during another trip and during a flight', () => {
+		const ready = stationed();
+		expect(galaxyManager.sendShip(3, ready)).toBe(true);
+		const trip = galaxyManager.trip;
+		expect(galaxyManager.sendShip(0, ready + 1)).toBe(false);
+		expect(galaxyManager.trip).toBe(trip);
+
+		galaxyManager.launch('sol', ready + 2);
+		expect(galaxyManager.sendShip(0, ready + 3)).toBe(false);
+		expect(galaxyManager.trip).toBeNull();
+	});
+
+	test('a trip lands on the tick that reaches arrivesAt, also the first one after a reload', () => {
+		const ready = stationed();
+		galaxyManager.sendShip(3, ready);
+		const { arrivesAt } = galaxyManager.trip!;
+		galaxyManager.tick(arrivesAt - 1);
+		expect(galaxyManager.body).toBeNull();
+		expect(galaxyManager.trip).not.toBeNull();
+		galaxyManager.tick(arrivesAt);
+		expect(galaxyManager.body).toBe(3);
+		expect(galaxyManager.trip).toBeNull();
+
+		galaxyManager.sendShip(0, arrivesAt);
+		const state = structuredClone(galaxyManager.getState());
+		gameManager.resetAll();
+		galaxyManager.loadState(state);
+		expect(galaxyManager.trip).toEqual(state.trip);
+		galaxyManager.tick(arrivesAt + 2 * DAY);
+		expect(galaxyManager.body).toBe(0);
+		expect(galaxyManager.trip).toBeNull();
+	});
+
+	test('a clock set back restarts the trip at the new time with the same duration', () => {
+		const ready = stationed();
+		galaxyManager.sendShip(3, ready);
+		const duration = tripMs(CETI, 2, 3);
+		const back = ready - DAY;
+		galaxyManager.tick(back);
+		expect(galaxyManager.trip).toEqual({ arrivesAt: back + duration, departedAt: back, from: 2, to: 3 });
+		galaxyManager.tick(back + duration - 1);
+		expect(galaxyManager.body).toBeNull();
+		galaxyManager.tick(back + duration);
+		expect(galaxyManager.body).toBe(3);
+	});
+
+	test('the ship can go back to a surveyed body or the colony world for free, and set out again', () => {
+		const ready = stationed();
+		galaxyManager.sendShip(3, ready);
+		const arrival = galaxyManager.trip!.arrivesAt;
+		galaxyManager.tick(arrival);
+		expect(galaxyManager.sendShip(3, arrival)).toBe(false);
+		galaxyManager.survey(3);
+		expect(galaxyManager.sendShip(3, arrival)).toBe(false);
+		const before = colonists();
+
+		expect(galaxyManager.sendShip(2, arrival)).toBe(true);
+		expect(galaxyManager.trip).toEqual({ arrivesAt: arrival + tripMs(CETI, 3, 2), departedAt: arrival, from: 3, to: 2 });
+		const home = galaxyManager.trip!.arrivesAt;
+		galaxyManager.tick(home);
+		expect(galaxyManager.body).toBeNull();
+		expect(galaxyManager.trip).toBeNull();
+		expect(galaxyManager.sendShip(2, home)).toBe(false);
+
+		expect(galaxyManager.sendShip(3, home)).toBe(true);
+		galaxyManager.tick(galaxyManager.trip!.arrivesAt);
+		expect(galaxyManager.body).toBe(3);
+		expect(colonists()).toBe(before);
+	});
+
+	test('sendShip waits for the station and is refused during a flight, even for a surveyed body', () => {
+		const ready = stationed();
+		galaxyManager.sendShip(3, ready);
+		const arrival = galaxyManager.trip!.arrivesAt;
+		galaxyManager.tick(arrival);
+		galaxyManager.survey(3);
+		galaxyManager.launch('sol', arrival);
+		expect(galaxyManager.sendShip(2, arrival)).toBe(false);
+		expect(galaxyManager.signals(arrival)).toEqual([]);
+	});
+
+	test('launching drops a trip and the body the ship stood on', () => {
+		const ready = stationed();
+		galaxyManager.sendShip(3, ready);
+		const arrival = galaxyManager.trip!.arrivesAt;
+		galaxyManager.tick(arrival);
+		galaxyManager.sendShip(0, arrival);
+		expect(galaxyManager.trip).not.toBeNull();
+		expect(galaxyManager.body).toBe(3);
+		expect(galaxyManager.launch('sol', arrival + 1)).toBe(true);
+		expect(galaxyManager.trip).toBeNull();
+		expect(galaxyManager.body).toBeNull();
+		expect(galaxyManager.flight?.to).toBe('sol');
+	});
+});
+
+describe('survey', () => {
+	test('is refused for the colony world, during a trip, for a body the ship is not at and for the one it left', () => {
+		const ready = stationed();
+		expect(galaxyManager.survey(2)).toBe(false);
+		galaxyManager.sendShip(3, ready);
+		expect(galaxyManager.survey(3)).toBe(false);
+		const arrival = galaxyManager.trip!.arrivesAt;
+		galaxyManager.tick(arrival);
+		expect(galaxyManager.survey(0)).toBe(false);
+		galaxyManager.sendShip(0, arrival);
+		expect(galaxyManager.survey(3)).toBe(false);
+		galaxyManager.tick(galaxyManager.trip!.arrivesAt);
+		expect(galaxyManager.body).toBe(0);
+		expect(galaxyManager.survey(3)).toBe(false);
+		expect(galaxyManager.surveyed).toEqual({ tau_ceti: [2] });
+		expect(colonists()).toBe(CETI.bodies[2].colonists);
+	});
+
+	test('pays the Colonists of the body once and opens its moons', () => {
+		const ready = stationed();
+		galaxyManager.sendShip(3, ready);
+		const arrival = galaxyManager.trip!.arrivesAt;
+		galaxyManager.tick(arrival);
+		expect(galaxyManager.signals(arrival)).not.toContain(4);
+		const before = colonists();
+		expect(galaxyManager.survey(3)).toBe(true);
+		expect(colonists()).toBe(before + CETI.bodies[3].colonists);
+		expect(galaxyManager.surveyed).toEqual({ tau_ceti: [2, 3] });
+		expect(galaxyManager.signals(arrival)).toContain(4);
+		expect(galaxyManager.survey(3)).toBe(false);
+		expect(colonists()).toBe(before + CETI.bodies[3].colonists);
+	});
+
+	test('on Epsilon Indi, whose colony is a moon, the sibling moon waits for the giant to be surveyed', () => {
+		const ready = stationed('epsilon_indi');
+		expect(galaxyManager.signals(ready)).toContain(3);
+		expect(galaxyManager.signals(ready)).not.toContain(5);
+		expect(INDI.colony).toBe(4);
+		galaxyManager.sendShip(3, ready);
+		const arrival = galaxyManager.trip!.arrivesAt;
+		expect(arrival - ready).toBe(tripMs(INDI, 4, 3));
+		galaxyManager.tick(arrival);
+		galaxyManager.survey(3);
+		expect(galaxyManager.signals(arrival)).toContain(5);
+	});
+
+	test('a whole Tau Ceti run pays every body once and ends with no signal left', () => {
+		const now = fullTauCetiRun();
+		expect(earned()).toBe(COLONY_COLONISTS + CETI.bodies.reduce((sum, { colonists }) => sum + colonists, 0));
+		expect(galaxyManager.signals(now)).toEqual([]);
+		expect(galaxyManager.surveyed.tau_ceti).toHaveLength(CETI.bodies.length);
+		expect(galaxyManager.systems).toBe(1);
+	});
+
+	test('colonies, surveys and Colonists survive every prestige layer and an Ionize, a full reset empties them', () => {
+		fullTauCetiRun();
+		const state = structuredClone(galaxyManager.getState());
+		const amounts = [colonists(), earned()];
+		gameManager.resetLayer(4);
+		expect(galaxyManager.getState()).toEqual(state);
+		expect([colonists(), earned()]).toEqual(amounts);
+		radiationManager.ionizeHold = IONIZE_HOLD_SECONDS;
+		expect(gameManager.ionize()).toBe(true);
+		expect(galaxyManager.getState()).toEqual(state);
+		expect([colonists(), earned()]).toEqual(amounts);
+		gameManager.reset();
+		expect(galaxyManager.getState()).toEqual(EMPTY);
+		expect([colonists(), earned()]).toEqual([0, 0]);
+	});
+});
+
+/** Founds Tau Ceti, builds every piece, then sends the ship to each body in turn and surveys it. Returns the clock time at the end. */
+function fullTauCetiRun() {
+	landAndFound('tau_ceti', T);
+	starlight();
+	const last = buildAll(T);
+	let now = last - PIECE;
+	while (galaxyManager.signals(now).length > 0) {
+		const [next] = galaxyManager.signals(now);
+		expect(galaxyManager.sendShip(next, now)).toBe(true);
+		now = galaxyManager.trip!.arrivesAt;
+		galaxyManager.tick(now);
+		expect(galaxyManager.survey(next)).toBe(true);
+	}
+	now = Math.max(now, last);
+	galaxyManager.tick(now);
+	return now;
+}
+
 describe('save', () => {
 	function build() {
 		chartAll();
@@ -407,6 +915,29 @@ describe('save', () => {
 
 	test('survives the game save and reload', () => {
 		const state = build();
+		storage.set(SAVE_KEY, serializeSaveState(gameManager.getCurrentState()));
+		gameManager.resetAll();
+		gameManager.loadSaveData(loadSavedState().state!);
+		expect(galaxyManager.getState()).toEqual(state);
+	});
+
+	test('a colony with its pieces, a surveyed body, the body the ship is at and a trip round trip through both saves', () => {
+		const ready = stationed();
+		galaxyManager.sendShip(3, ready);
+		const arrival = galaxyManager.trip!.arrivesAt;
+		galaxyManager.tick(arrival);
+		galaxyManager.survey(3);
+		galaxyManager.sendShip(0, arrival);
+		const state = structuredClone(galaxyManager.getState());
+		expect(state.body).toBe(3);
+		expect(state.trip).not.toBeNull();
+		expect(state.colonies[0].pieces).toHaveLength(1);
+		expect(state.surveyed).toEqual({ tau_ceti: [2, 3] });
+
+		gameManager.resetAll();
+		galaxyManager.loadState(state);
+		expect(galaxyManager.getState()).toEqual(state);
+
 		storage.set(SAVE_KEY, serializeSaveState(gameManager.getCurrentState()));
 		gameManager.resetAll();
 		gameManager.loadSaveData(loadSavedState().state!);
@@ -499,6 +1030,131 @@ describe('loadState sanitising', () => {
 			galaxyManager.loadState({ charts: [], introSeen: false, parts: {} } as unknown as GalaxyState);
 			expect(galaxyManager.flight).toBeNull();
 			expect(galaxyManager.location).toBe('sol');
+		});
+	});
+
+	describe('colonies, surveys, body and trip', () => {
+		const charted: GalaxyState = { ...EMPTY, charts: [...STAR_CHART_TARGETS] };
+		const colony = (extra: Partial<GalaxyColony> = {}): GalaxyColony => ({ at: T, pieces: [], settled: false, star: 'tau_ceti', ...extra });
+		const withColony: GalaxyState = { ...charted, colonies: [colony()], location: 'tau_ceti', surveyed: { tau_ceti: [2] } };
+		const flight = { arrivesAt: T + 200, departedAt: T + 100, from: 'tau_ceti', to: 'sol' };
+		const staying: GalaxyState = { ...withColony, body: 3, surveyed: { tau_ceti: [2, 3] }, trip: { arrivesAt: T + 200, departedAt: T + 100, from: 3, to: 0 } };
+		const loaded = (state: GalaxyState) => {
+			galaxyManager.loadState(state);
+			return galaxyManager.getState();
+		};
+
+		test('a measured star too harsh for the hull is not a location', () => {
+			galaxyManager.loadState({ ...charted, location: 'sirius' });
+			expect(galaxyManager.location).toBe('sol');
+		});
+
+		test('keeps a sound state as saved', () => {
+			expect(loaded(staying)).toEqual(staying);
+			const fromColony = { ...staying.trip!, from: 2, to: 3 };
+			expect(loaded({ ...staying, body: null, surveyed: { tau_ceti: [2] }, trip: fromColony }).trip).toEqual(fromColony);
+		});
+
+		test('keeps a trip back to the colony world or to another surveyed body', () => {
+			const home = { ...staying.trip!, to: 2 };
+			expect(loaded({ ...staying, trip: home }).trip).toEqual(home);
+			expect(loaded({ ...staying, surveyed: { tau_ceti: [2, 3, 0] } }).trip).toEqual(staying.trip);
+		});
+
+		test('drops colonies of unknown, harsh or unmeasured stars, with a time that is not finite, or that are not objects', () => {
+			const bad = [colony({ star: 'nowhere' }), colony({ star: 'sirius' }), colony({ at: Number.NaN }), colony({ at: '5' as never }), null, 7, 'tau_ceti'];
+			expect(loaded({ ...charted, colonies: bad as never }).colonies).toEqual([]);
+			expect(loaded({ ...EMPTY, colonies: [colony()] }).colonies).toEqual([]);
+		});
+
+		test('keeps the first colony of a star, in saved order', () => {
+			const colonies = [colony(), colony({ at: T + 5 }), colony({ at: T + 1, star: 'epsilon_indi' })];
+			expect(loaded({ ...charted, colonies }).colonies).toEqual([colony(), colony({ at: T + 1, star: 'epsilon_indi' })]);
+		});
+
+		const piece = (at: number, ms = PIECE) => ({ at, ms });
+		const allPieces = COLONY_PIECES.map(() => piece(T));
+
+		test.each([
+			['not an object', [piece(T + 5), 'x', piece(T + 9)], [piece(T + 5)]],
+			['without a finite start', [piece(Number.NaN), piece(T)], []],
+			['without a finite duration', [piece(T), piece(T, Number.POSITIVE_INFINITY), piece(T + 9)], [piece(T)]],
+			['without a duration above 0', [piece(T, 0), piece(T)], []],
+			['with a negative duration', [piece(T, -5), piece(T)], []],
+			['a fifth', [...allPieces, piece(T + 9)], allPieces],
+			['not a list', 'abc', []],
+		])('cuts the pieces of a colony at the first one that is %s', (_, saved, kept) => {
+			expect(loaded({ ...charted, colonies: [colony({ pieces: saved as never })] }).colonies[0].pieces).toEqual(kept);
+		});
+
+		test.each([
+			['true and all the pieces', true, allPieces, true],
+			['true and some of the pieces', true, allPieces.slice(0, 3), false],
+			['the string true and all the pieces', 'true', allPieces, false],
+			['1 and all the pieces', 1, allPieces, false],
+			['missing and all the pieces', undefined, allPieces, false],
+		])('a colony saved settled as %s loads settled: %s', (_, settled, pieces, expected) => {
+			expect(loaded({ ...charted, colonies: [colony({ pieces, settled: settled as never })] }).colonies[0].settled).toBe(expected);
+		});
+
+		test('a load never pays a finished colony', () => {
+			galaxyManager.loadState({ ...charted, colonies: [colony({ pieces: allPieces })] });
+			expect(galaxyManager.systems).toBe(0);
+			expect(earned()).toBe(0);
+		});
+
+		test('keeps the surveyed indices that are whole, in range, unique and open, with the colony world first', () => {
+			const load = (surveyed: Record<string, unknown>, colonies = [colony()]) => loaded({ ...charted, colonies, surveyed } as never).surveyed;
+			expect(load({ tau_ceti: [2, 5, -1, 1.5, '2', 2] })).toEqual({ tau_ceti: [2] });
+			expect(load({ tau_ceti: [2, 4] })).toEqual({ tau_ceti: [2] });
+			expect(load({ tau_ceti: [3] })).toEqual({ tau_ceti: [2, 3] });
+			expect(load({ tau_ceti: [2, 3, 4] })).toEqual({ tau_ceti: [2, 3, 4] });
+			expect(load({ tau_ceti: 'x' })).toEqual({ tau_ceti: [2] });
+			expect(load({})).toEqual({ tau_ceti: [2] });
+			expect(load({ tau_ceti: [2], epsilon_indi: [4], sirius: [0] })).toEqual({ tau_ceti: [2] });
+			const indi = [colony({ star: 'epsilon_indi' })];
+			expect(load({ epsilon_indi: [4] }, indi)).toEqual({ epsilon_indi: [4] });
+			expect(load({ epsilon_indi: [3] }, indi)).toEqual({ epsilon_indi: [4, 3] });
+			expect(load({ epsilon_indi: [4, 5] }, indi)).toEqual({ epsilon_indi: [4] });
+		});
+
+		test.each([
+			['at Sol', { location: 'sol' }],
+			['in a flight', { flight }],
+			['at a star without a colony', { colonies: [] }],
+			['the colony world', { body: 2 }],
+			['a moon whose planet is not surveyed', { body: 4, surveyed: { tau_ceti: [2] } }],
+			['out of range', { body: 9 }],
+			['negative', { body: -1 }],
+			['not whole', { body: 1.5 }],
+			['a string', { body: '3' }],
+			['not a number', { body: Number.NaN }],
+		])('drops a body that is %s', (_, change) => {
+			const state = loaded({ ...staying, ...change } as GalaxyState);
+			expect(state.body).toBeNull();
+			expect(state.trip).toBeNull();
+		});
+
+		test.each([
+			['from another body than the ship is at', { from: 2 }],
+			['arriving before it departs', { arrivesAt: T + 50 }],
+			['departing at a time that is not finite', { departedAt: Number.POSITIVE_INFINITY }],
+			['to the body it leaves', { to: 3 }],
+			['out of range', { to: 9 }],
+			['to a string', { to: '0' }],
+		])('drops a trip %s', (_, change) => {
+			const state = loaded({ ...staying, trip: { ...staying.trip!, ...change } as never });
+			expect(state.trip).toBeNull();
+			expect(state.body).toBe(3);
+		});
+
+		test.each([
+			['at Sol', { location: 'sol' }],
+			['in a flight', { flight }],
+			['at a star without a colony', { colonies: [] }],
+			['to a moon whose planet is not surveyed', { body: null, surveyed: { tau_ceti: [2] }, trip: { arrivesAt: T + 200, departedAt: T + 100, from: 2, to: 4 } }],
+		])('drops a trip %s', (_, change) => {
+			expect(loaded({ ...staying, ...change } as GalaxyState).trip).toBeNull();
 		});
 	});
 

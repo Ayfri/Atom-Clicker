@@ -1,6 +1,7 @@
 import { CurrenciesTypes } from '#data/currencies.js';
 import { zs } from '#data/elements.js';
 import { starDistance, type StarKind, STARS_BY_ID } from '#data/stars.js';
+import type { GeneratedSystem } from '#data/systems.js';
 import type { GalaxyFlight, Price } from '#lib/types/game.js';
 
 /** In build order: the shipyard lists the parts and the 3D ship grows in this order, which follows the order their elements get identified. */
@@ -68,6 +69,37 @@ export const DRIVE = DRIVES.orion;
 
 /** `homes` are the systems the ship already knows the way to. */
 export const flightMs = (from: string, to: string, homes: readonly string[]) => (homes.includes(to) ? HOP_MS : Math.round(DRIVE.msPerLy * starDistance(from, to)));
+
+/** Colonists paid once when the last piece of a colony is ready. */
+export const COLONY_COLONISTS = 100;
+/**
+ * The pieces of a colony in build order, each paid in Starlight once the one before is ready. The signals of the system open with the station.
+ * A save stores the paid pieces by position, so the list never reorders, and a new piece needs a migration of `settled`: without it
+ * settled colonies reopen and pay their Colonists again.
+ */
+export const COLONY_PIECES = [
+	{ id: 'station', name: 'Orbital station', price: { amount: 5e14, currency: CurrenciesTypes.STARLIGHT } },
+	{ id: 'pad', name: 'Landing pad', price: { amount: 1e15, currency: CurrenciesTypes.STARLIGHT } },
+	{ id: 'habitat', name: 'Habitat dome', price: { amount: 1.5e15, currency: CurrenciesTypes.STARLIGHT } },
+	{ id: 'mast', name: 'Comms mast', price: { amount: 2e15, currency: CurrenciesTypes.STARLIGHT } },
+] as const satisfies readonly { id: string; name: string; price: Price }[];
+export const COLONY_PIECE_MS = 5 * 60_000;
+/** The shortest trip, a later leaderboard check reads it, so it never goes down once released. */
+export const MOON_TRIP_MS = 60_000;
+export const TRIP_MAX_MS = 15 * 60_000;
+const TRIP_BASE_MS = 2 * 60_000;
+const TRIP_MS_PER_AU = 60_000;
+
+/**
+ * Bodies of one planet and its moons (or sibling moons) share a group and trip in `MOON_TRIP_MS`. Other trips grow with the radial gap
+ * between the two groups' orbits, never with `phase`, so a trip doesn't depend on the clock and `MOON_TRIP_MS` is its minimum.
+ */
+export const tripMs = ({ bodies }: GeneratedSystem, from: number, to: number) => {
+	const group = (index: number) => bodies[index].parent ?? index;
+	if (group(from) === group(to)) return MOON_TRIP_MS;
+	const au = (index: number) => bodies[group(index)].orbit.distance;
+	return Math.min(TRIP_MAX_MS, Math.round(TRIP_BASE_MS + TRIP_MS_PER_AU * Math.abs(au(from) - au(to))));
+};
 
 /** Share of the flight covered at `now`, from 0 to 1. */
 export const flightProgress = ({ arrivesAt, departedAt }: GalaxyFlight, now: number) =>

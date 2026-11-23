@@ -33,10 +33,15 @@
 		['Played', formatDuration(gameManager.inGameTime)],
 	]);
 
-	/** A starship flight runs on the wall clock, which a skip leaves alone: its timestamps move back instead, and the next tick lands it if it is due. */
-	function advanceFlight(ms: number) {
-		const flight = galaxyManager.flight;
+	/**
+	 * A starship flight, a trip and the pieces of a colony run on the wall clock, which a skip leaves alone: their timestamps move back
+	 * instead, and the next tick lands or pays them if they are due.
+	 */
+	function advanceGalaxy(ms: number) {
+		const { colonies, flight, trip } = galaxyManager;
 		if (flight) galaxyManager.flight = { ...flight, arrivesAt: flight.arrivesAt - ms, departedAt: flight.departedAt - ms };
+		if (trip) galaxyManager.trip = { ...trip, arrivesAt: trip.arrivesAt - ms, departedAt: trip.departedAt - ms };
+		galaxyManager.colonies = colonies.map(colony => ({ ...colony, at: colony.at - ms, pieces: colony.pieces.map(piece => ({ ...piece, at: piece.at - ms })) }));
 	}
 
 	/**
@@ -44,7 +49,7 @@
 	 * `inGameTime` is put back afterwards, the save plausibility check flags play time longer than the wall clock.
 	 */
 	function skip(ms: number) {
-		advanceFlight(ms);
+		advanceGalaxy(ms);
 		const inGameTime = gameManager.inGameTime;
 		const steps = Math.min(1000, ms / 1000);
 		for (let i = 0; i < steps; i++) gameManager.tick(ms / steps);
@@ -52,7 +57,7 @@
 	}
 
 	function simulateOffline() {
-		advanceFlight(12 * 3_600_000);
+		advanceGalaxy(12 * 3_600_000);
 		const summary = applyOfflineProgress(gameManager, 12 * 3_600_000);
 		if (!summary) return toastStore.info({ message: 'Offline progress is locked or disabled in settings.', title: 'Offline progress' });
 		gameManager.offlineProgressSummary = summary;

@@ -145,9 +145,38 @@ export interface GalaxyFlight {
 	to: string;
 }
 
+/** A piece being built or built: ready at `at + ms`, both clock milliseconds. */
+export interface GalaxyColonyPiece {
+	at: number;
+	ms: number;
+}
+
+/** A colony founded on the colony world of `star`. */
+export interface GalaxyColony {
+	/** Clock time of the founding, a later leaderboard check reads it to space colonies by flight time. */
+	at: number;
+	/** The pieces paid so far in build order: `pieces.length` is the number of pieces paid. */
+	pieces: GalaxyColonyPiece[];
+	/** Whether the Colonists of the finished colony were paid. */
+	settled: boolean;
+	star: string;
+}
+
+/** A trip between two bodies of the system the ship is at. Times are clock milliseconds, like a flight. */
+export interface GalaxyTrip {
+	arrivesAt: number;
+	departedAt: number;
+	/** Body indices of `generateSystem(location)`. */
+	from: number;
+	to: number;
+}
+
 export interface GalaxyState {
+	/** Index of the body the ship is at, or left while a trip is under way. Null is the colony world, Sol, or a flight. */
+	body: number | null;
 	/** Ids from `STAR_CHART_TARGETS` measured for the star charts. */
 	charts: string[];
+	colonies: GalaxyColony[];
 	/** The flight under way, null while the ship is parked. */
 	flight: GalaxyFlight | null;
 	/** Whether the shipyard's presentation already played. */
@@ -156,6 +185,10 @@ export interface GalaxyState {
 	location: string;
 	/** Amount of each paid part's price already poured, in the price's own currency. */
 	parts: Partial<Record<PaidPartId, number>>;
+	/** Star id to the body indices surveyed there in survey order, the colony world included. */
+	surveyed: Record<string, number[]>;
+	/** The trip under way, null while the ship stays. */
+	trip: GalaxyTrip | null;
 }
 
 /** Base rate and cost always come from `GENERATORS`, so a rebalance reaches existing saves. */

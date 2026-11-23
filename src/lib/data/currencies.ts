@@ -4,6 +4,7 @@ import type { Currency } from '#lib/types/game.js';
 export const CurrenciesTypes = {
 	ATOMS: 'Atoms',
 	BLUE_LIGHT: 'Blue Light',
+	COLONISTS: 'Colonists',
 	DECAY_EVENTS: 'Decay Events',
 	ELECTRONS: 'Electrons',
 	EXCITED_PHOTONS: 'Excited Photons',
@@ -44,6 +45,13 @@ export const CURRENCIES = {
 		layer: LAYERS.NEVER,
 		name: 'Blue Light',
 		stat: CurrenciesTypes.BLUE_LIGHT,
+	},
+	[CurrenciesTypes.COLONISTS]: {
+		color: '#ff9e7a',
+		id: 'colonists',
+		layer: LAYERS.NEVER,
+		name: 'Colonists',
+		stat: CurrenciesTypes.COLONISTS,
 	},
 	[CurrenciesTypes.DECAY_EVENTS]: {
 		color: '#c6f36b',

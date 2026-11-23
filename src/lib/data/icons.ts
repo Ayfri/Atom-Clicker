@@ -1,6 +1,7 @@
 import type { Component } from 'svelte';
 import type { IconName } from '#data/iconNames.js';
 import AtomIcon from '#components/icons/Atom.svelte';
+import ColonistsIcon from '#components/icons/Colonists.svelte';
 import DiscordIcon from '#components/icons/Discord.svelte';
 import ElectronIcon from '#components/icons/Electron.svelte';
 import ExcitedPhotonIcon from '#components/icons/ExcitedPhoton.svelte';
@@ -76,6 +77,7 @@ export const ICONS = {
 	click: MousePointerClick,
 	coffee: Coffee,
 	collider: Orbit,
+	colonists: ColonistsIcon,
 	crystal: CrystalIcon,
 	currencyBoost: Zap,
 	decayEvent: DecayEventIcon,

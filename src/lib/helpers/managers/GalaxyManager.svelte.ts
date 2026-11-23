@@ -1,7 +1,11 @@
-import { NEARBY_STARS, starDistance } from '#data/stars.js';
+import { CurrenciesTypes } from '#data/currencies.js';
+import { NEARBY_STARS, starDistance, STARS_BY_ID } from '#data/stars.js';
 import {
 	CHARTS_NEEDED,
 	CHARTS_PART,
+	COLONY_COLONISTS,
+	COLONY_PIECE_MS,
+	COLONY_PIECES,
 	DRIVE,
 	flightMs,
 	PAID_PART_IDS,
@@ -12,18 +16,33 @@ import {
 	SHIPYARD_ELEMENTS,
 	STAR_CHART_TARGETS,
 	SUPPORTED_BY_HULL,
+	tripMs,
 } from '#data/starship.js';
+import { type GeneratedSystem, generateSystem } from '#data/systems.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
-import type { GalaxyFlight, GalaxyState } from '#lib/types/game.js';
+import type { GalaxyColony, GalaxyColonyPiece, GalaxyFlight, GalaxyState, GalaxyTrip } from '#lib/types/game.js';
 
-/** Systems the ship already knows the way to: a flight to one of them takes `HOP_MS` whatever the distance. */
-const HOMES: readonly string[] = ['sol'];
+/** A body the ship can head for or stand on: a planet, or a moon whose planet is surveyed. */
+const isOpen = ({ bodies }: GeneratedSystem, surveyed: readonly number[], index: number) =>
+	Number.isInteger(index) && index >= 0 && index < bodies.length && (bodies[index].parent === null || surveyed.includes(bodies[index].parent));
+
+/** A clock corrected backwards would otherwise freeze the countdown of a flight or trip at its whole duration, so it restarts at `now`. */
+const restarted = <T extends { arrivesAt: number; departedAt: number }>(leg: T, now: number): T =>
+	now < leg.departedAt ? { ...leg, arrivesAt: now + leg.arrivesAt - leg.departedAt, departedAt: now } : leg;
 
 /** Everything here is kept through every prestige. */
 class GalaxyManager {
+	/** The body the ship is at, or left while a trip is under way. Null is the colony world, Sol, or a flight. */
+	body = $state<number | null>(null);
 	/** Ids of the measured stars, one per chart. */
 	charts = $state.raw<string[]>([]);
+	/**
+	 * In founding order, at most one per star. Each piece keeps the duration it was bought with, so a later speed change never alters a build
+	 * under way. `settled` is saved and flips in the same synchronous tick that pays the Colonists, so a save holds both or neither and the
+	 * payment happens once.
+	 */
+	colonies = $state.raw<GalaxyColony[]>([]);
 	/** The flight under way, null while the ship is parked. */
 	flight = $state.raw<GalaxyFlight | null>(null);
 	/** Whether the shipyard's presentation already played. */
@@ -34,6 +53,10 @@ class GalaxyManager {
 	location = $state('sol');
 	/** Amount of each paid part's price already poured, in the currency of that price. */
 	parts = $state.raw<Partial<Record<PaidPartId, number>>>({});
+	/** Body indices surveyed at each colony star, in survey order, the colony world included. */
+	surveyed = $state.raw<Record<string, number[]>>({});
+	/** The trip under way, null while the ship stays. */
+	trip = $state.raw<GalaxyTrip | null>(null);
 
 	unlocked = $derived(SHIPYARD_ELEMENTS.every(z => periodicManager.identifiedSet.has(z)));
 
@@ -55,6 +78,15 @@ class GalaxyManager {
 	reachable = $derived(
 		NEARBY_STARS.filter(star => this.charts.includes(star.id) && SUPPORTED_BY_HULL.includes(star.kind) && starDistance('sol', star.id) <= DRIVE.reach).map(star => star.id),
 	);
+
+	/** Systems the ship already knows the way to: a flight to one of them takes `HOP_MS` whatever the distance. */
+	homes = $derived(['sol', ...this.colonies.map(({ star }) => star)]);
+
+	/** Colonies that are finished and paid, never saved. */
+	systems = $derived(this.colonies.filter(({ settled }) => settled).length);
+
+	/** The generated system of the star the ship is at, null at Sol. */
+	currentSystem = $derived(this.location === 'sol' ? null : generateSystem(STARS_BY_ID[this.location]));
 
 	/** Measures a chart target, in any order, once per star and only through the finished telescope. Returns whether it was added. */
 	chart(starId: string): boolean {
@@ -85,41 +117,153 @@ class GalaxyManager {
 
 	/** Flight time from the ship's location to `starId`, in milliseconds. */
 	flightTime(starId: string): number {
-		return flightMs(this.location, starId, HOMES);
+		return flightMs(this.location, starId, this.homes);
 	}
 
-	/** Sends the ship to `starId` at clock time `now`. Returns whether it left. */
+	/** Sends the ship to `starId` at clock time `now`, which drops a trip under way. Returns whether it left. */
 	launch(starId: string, now: number): boolean {
 		if (!this.canLaunch(starId)) return false;
 		this.flight = { arrivesAt: now + this.flightTime(starId), departedAt: now, from: this.location, to: starId };
+		this.trip = null;
+		this.body = null;
 		return true;
 	}
 
-	/** Lands the flight once its time has come, also one that ended while the game was closed. */
+	/** Settles the colony world of the star the ship is parked at. Returns whether it was founded. */
+	foundColony(now: number): boolean {
+		const system = this.currentSystem;
+		if (system === null || this.flight !== null || this.colonyAt(this.location)) return false;
+		this.colonies = [...this.colonies, { at: now, pieces: [], settled: false, star: this.location }];
+		this.surveyed = { ...this.surveyed, [this.location]: [system.colony] };
+		currenciesManager.add(CurrenciesTypes.COLONISTS, system.bodies[system.colony].colonists);
+		return true;
+	}
+
+	/** Pays the next piece of the colony the ship is at, ready `COLONY_PIECE_MS` later. Returns whether it was paid. */
+	buildPiece(now: number): boolean {
+		const colony = this.colonyAt(this.location);
+		if (!colony || this.flight !== null || colony.pieces.length === COLONY_PIECES.length) return false;
+		const previous = colony.pieces.at(-1);
+		if (previous && now < previous.at + previous.ms) return false;
+		const { price } = COLONY_PIECES[colony.pieces.length];
+		if (currenciesManager.getAmount(price.currency) < price.amount) return false;
+		currenciesManager.remove(price.currency, price.amount);
+		this.colonies = this.colonies.map(entry => (entry === colony ? { ...entry, pieces: [...entry.pieces, { at: now, ms: COLONY_PIECE_MS }] } : entry));
+		return true;
+	}
+
+	/** Pieces of the colony at `star` that are ready at `now`. */
+	colonyBuilt(star: string, now: number): number {
+		return this.colonyAt(star)?.pieces.filter(({ at, ms }) => at + ms <= now).length ?? 0;
+	}
+
+	/** Share from 0 to 1 of the piece building at `now`, 0 when none is. */
+	pieceProgress(star: string, now: number): number {
+		const piece = this.colonyAt(star)?.pieces[this.colonyBuilt(star, now)];
+		return piece === undefined ? 0 : Math.min(Math.max((now - piece.at) / piece.ms, 0), 1);
+	}
+
+	/** Bodies of the system the ship is at that show a signal to follow, ascending: they open when the station of the colony is ready. */
+	signals(now: number): number[] {
+		const system = this.currentSystem;
+		if (system === null || !this.signalsOpen(now)) return [];
+		const done = this.surveyed[this.location] ?? [];
+		return system.bodies.filter(({ index }) => !done.includes(index) && isOpen(system, done, index)).map(({ index }) => index);
+	}
+
+	/** Starts a trip to a body that shows a signal or is already surveyed, the colony world included. Returns whether the ship left. */
+	sendShip(bodyIndex: number, now: number): boolean {
+		const system = this.currentSystem;
+		if (system === null || this.trip !== null || !this.signalsOpen(now)) return false;
+		const from = this.body ?? system.colony;
+		if (bodyIndex === from || !(this.surveyed[this.location]?.includes(bodyIndex) || this.signals(now).includes(bodyIndex))) return false;
+		this.trip = { arrivesAt: now + tripMs(system, from, bodyIndex), departedAt: now, from, to: bodyIndex };
+		return true;
+	}
+
+	/** Surveys the body the ship stands on, which pays its Colonists once and opens its moons. Returns whether it was surveyed. */
+	survey(bodyIndex: number): boolean {
+		const body = this.currentSystem?.bodies[bodyIndex];
+		const done = this.surveyed[this.location] ?? [];
+		if (!body || this.trip !== null || this.body !== bodyIndex || done.includes(bodyIndex)) return false;
+		this.surveyed = { ...this.surveyed, [this.location]: [...done, bodyIndex] };
+		currenciesManager.add(CurrenciesTypes.COLONISTS, body.colonists);
+		return true;
+	}
+
+	/** Lands the flight and the trip once their time has come, also ones that ended while the game was closed, then pays the finished colonies. */
 	tick(now: number) {
-		if (this.flight === null) return;
-		/** A clock corrected backwards would otherwise freeze the countdown at the whole flight. */
-		if (now < this.flight.departedAt) this.flight = { ...this.flight, arrivesAt: now + this.flight.arrivesAt - this.flight.departedAt, departedAt: now };
-		if (now < this.flight.arrivesAt) return;
-		this.landed = { at: this.flight.arrivesAt, star: this.flight.to };
-		this.location = this.flight.to;
-		this.flight = null;
+		if (this.flight !== null) {
+			const flight = restarted(this.flight, now);
+			if (now < flight.arrivesAt) this.flight = flight;
+			else {
+				this.landed = { at: flight.arrivesAt, star: flight.to };
+				this.location = flight.to;
+				this.flight = null;
+			}
+		}
+		if (this.trip !== null) {
+			const trip = restarted(this.trip, now);
+			if (now < trip.arrivesAt) this.trip = trip;
+			else {
+				this.body = trip.to === this.currentSystem?.colony ? null : trip.to;
+				this.trip = null;
+			}
+		}
+		/** Pieces restart at `now` when the clock was corrected backwards, like a flight, so a colony never waits on a time that already passed. */
+		if (this.colonies.some(({ pieces }) => pieces.some(({ at }) => at > now))) {
+			this.colonies = this.colonies.map(colony => ({ ...colony, pieces: colony.pieces.map(piece => (piece.at > now ? { ...piece, at: now } : piece)) }));
+		}
+		const finished = ({ pieces, settled }: GalaxyColony) => !settled && pieces.length === COLONY_PIECES.length && pieces.every(({ at, ms }) => at + ms <= now);
+		const count = this.colonies.filter(finished).length;
+		if (count === 0) return;
+		currenciesManager.add(CurrenciesTypes.COLONISTS, COLONY_COLONISTS * count);
+		this.colonies = this.colonies.map(colony => (finished(colony) ? { ...colony, settled: true } : colony));
 	}
 
 	getState(): GalaxyState {
-		return { charts: this.charts, flight: this.flight, introSeen: this.introSeen, location: this.location, parts: this.parts };
+		return {
+			body: this.body,
+			charts: this.charts,
+			colonies: this.colonies,
+			flight: this.flight,
+			introSeen: this.introSeen,
+			location: this.location,
+			parts: this.parts,
+			surveyed: this.surveyed,
+			trip: this.trip,
+		};
 	}
 
 	/**
-	 * Drops what a tampered or future save can't hold: unknown parts, paid amounts outside [0, price] or not finite, repeated charts and chart ids
-	 * that are not targets, a location that is neither Sol nor a measured star, and a flight that doesn't leave from that location, ends
-	 * before it starts or heads for a star the ship can't reach. A kept flight keeps its times as saved: a shortened one is not repaired here.
-	 * A load never sets `landed`, only `tick` does.
+	 * Drops what a tampered or future save can't hold, in this order:
+	 * - Charts: kept once each, only star chart targets.
+	 * - Colonies: objects with a finite `at` and a reachable star, the first one per star.
+	 * - Pieces: objects with a finite `at` and a finite `ms` above 0, cut at the first invalid one and after the last piece of the list.
+	 * - Settled: true only for a saved `true` with every piece paid.
+	 * - Location: Sol or a reachable star.
+	 * - Flight: kept when it leaves from the location, ends after it starts and heads for Sol or a reachable star.
+	 * - Surveyed: one list per colony, whole and unique indices in range, a moon only with its planet in the list, the colony world first.
+	 * - Body: kept only at a colony without a flight, when it is a planet or a moon of a surveyed planet. The colony world is null.
+	 * - Trip: kept only where a body is kept, leaving from the ship's body for another body that is surveyed or open.
+	 * A kept flight or trip keeps its times as saved: a shortened one is not repaired here. A piece starting in the future is re-anchored by `tick`.
+	 * A load never sets `landed` and never pays.
 	 */
 	loadState(state: GalaxyState) {
 		const charts = Array.isArray(state.charts) ? state.charts : [];
 		this.charts = [...new Set(charts.filter(id => STAR_CHART_TARGETS.includes(id)))];
-		this.location = state.location === 'sol' || this.charts.includes(state.location) ? state.location : 'sol';
+		const colonies: GalaxyColony[] = [];
+		for (const colony of Array.isArray(state.colonies) ? state.colonies : []) {
+			if (!Number.isFinite(colony?.at) || !this.reachable.includes(colony.star) || colonies.some(({ star }) => star === colony.star)) continue;
+			const pieces: GalaxyColonyPiece[] = [];
+			for (const piece of Array.isArray(colony.pieces) ? colony.pieces : []) {
+				if (!(Number.isFinite(piece?.at) && Number.isFinite(piece.ms) && piece.ms > 0) || pieces.length === COLONY_PIECES.length) break;
+				pieces.push({ at: piece.at, ms: piece.ms });
+			}
+			colonies.push({ at: colony.at, pieces, settled: colony.settled === true && pieces.length === COLONY_PIECES.length, star: colony.star });
+		}
+		this.colonies = colonies;
+		this.location = state.location === 'sol' || this.reachable.includes(state.location) ? state.location : 'sol';
 		const flight = state.flight;
 		this.flight =
 			flight &&
@@ -131,6 +275,30 @@ class GalaxyManager {
 			(flight.to === 'sol' || this.reachable.includes(flight.to))
 				? { arrivesAt: flight.arrivesAt, departedAt: flight.departedAt, from: flight.from, to: flight.to }
 				: null;
+		this.surveyed = Object.fromEntries(
+			colonies.map(({ star }) => {
+				const { bodies, colony } = generateSystem(STARS_BY_ID[star]);
+				const saved: unknown[] = Array.isArray(state.surveyed?.[star]) ? state.surveyed[star] : [];
+				const indices = [...new Set(saved.filter((index): index is number => typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < bodies.length))];
+				const list = indices.includes(colony) ? indices : [colony, ...indices];
+				return [star, list.filter(index => index === colony || bodies[index].parent === null || list.includes(bodies[index].parent))];
+			}),
+		);
+		const here = this.flight === null && this.colonyAt(this.location) ? this.currentSystem : null;
+		const done = this.surveyed[this.location] ?? [];
+		this.body = here !== null && state.body !== null && state.body !== here.colony && isOpen(here, done, state.body) ? state.body : null;
+		const trip = state.trip;
+		this.trip =
+			here !== null &&
+			trip &&
+			Number.isFinite(trip.arrivesAt) &&
+			Number.isFinite(trip.departedAt) &&
+			trip.arrivesAt >= trip.departedAt &&
+			trip.from === (this.body ?? here.colony) &&
+			trip.to !== trip.from &&
+			(done.includes(trip.to) || isOpen(here, done, trip.to))
+				? { arrivesAt: trip.arrivesAt, departedAt: trip.departedAt, from: trip.from, to: trip.to }
+				: null;
 		this.landed = null;
 		this.introSeen = state.introSeen === true;
 		this.parts = Object.fromEntries(
@@ -139,6 +307,16 @@ class GalaxyManager {
 				return typeof paid === 'number' && Number.isFinite(paid) && paid > 0 ? [[id, Math.min(paid, PAID_PARTS[id].price.amount)]] : [];
 			}),
 		);
+	}
+
+	private colonyAt(star: string) {
+		return this.colonies.find(colony => colony.star === star);
+	}
+
+	/** Whether the colony the ship is at, with no flight under way, has its station ready. */
+	private signalsOpen(now: number) {
+		const station = this.colonyAt(this.location)?.pieces[0];
+		return this.flight === null && station !== undefined && now >= station.at + station.ms;
 	}
 }
 
