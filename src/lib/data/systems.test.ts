@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { STAT_LABELS } from '#data/elements.js';
 import { type NearbyStar, NEARBY_STARS, SOL, STARS_BY_ID } from '#data/stars.js';
 import { BOOST_STATS, generateSystem, PLANET_COUNT, SPACING, type WorldArchetype } from '#data/systems.js';
 import type { EffectStat } from '#lib/types/game.js';
@@ -178,4 +179,8 @@ describe('frozen systems', () => {
 		);
 		expect({ bodies, colony: world.colony }).toEqual(frozen);
 	});
+});
+
+test('every stat a world can boost has a label for the body card', () => {
+	for (const stat of BOOST_STATS) expect(STAT_LABELS[stat], stat).toBeString();
 });

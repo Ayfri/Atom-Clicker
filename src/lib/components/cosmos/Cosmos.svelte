@@ -10,6 +10,7 @@
 	import { AmbientField } from '#helpers/canvas/AmbientField.js';
 	import { particlesEnabled } from '#helpers/canvas/CanvasLoop.js';
 	import { cosmosFx } from '#helpers/cosmosFx.js';
+	import { reportError } from '#helpers/errorReporting.js';
 	import { tierIconStack } from '#helpers/iconStacks.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -79,7 +80,10 @@
 	let caughtKey = 0;
 	/** A chart observation started from the shipyard, which comes back once the view is home, measured or given up on. */
 	let charting = $state(false);
-	let failure = $state('');
+	/** Bumped by "Try again": it is part of the canvas key, so the scene is built again on a fresh canvas. */
+	let attempt = $state(0);
+	let copied = $state(false);
+	let failure = $state.raw<Error | null>(null);
 	let fx = $state.raw<AmbientField>();
 	let popups = $state.raw<Popup[]>([]);
 	let progressRing = $state<HTMLElement>();
@@ -99,8 +103,10 @@
 			const star = galaxyManager.visiting;
 			if (!star) return null;
 			const { colony } = generateSystem(STARS_BY_ID[star]);
-			const paid = galaxyManager.colonies.find(entry => entry.star === star)?.pieces.length ?? 0;
+			const founded = galaxyManager.colonies.find(entry => entry.star === star);
+			const paid = founded?.pieces.length ?? 0;
 			return {
+				pieces: founded ? galaxyManager.pieceFractions(star, gameManager.tickTime) : null,
 				shipBody: galaxyManager.body ?? colony,
 				shipFocus: paid === 0,
 				signals: galaxyManager.signals(gameManager.tickTime),
@@ -160,7 +166,12 @@
 				realmManager.cosmosPanel = null;
 				tick().then(zoomToMap);
 			});
-		})().catch((error: unknown) => (failure = error instanceof Error ? error.message : String(error)));
+		})().catch((error: unknown) => {
+			if (disposed) return;
+			failure = error instanceof Error ? error : new Error(String(error));
+			console.error('The 3D view failed to start', error);
+			void reportError(failure);
+		});
 		return () => {
 			disposed = true;
 			uninstall?.();
@@ -419,7 +430,7 @@
 	out:lookUp|global={{ duration: 600, easing: cubicIn }}
 >
 	<div class="absolute inset-0 overflow-hidden">
-		{#key galaxyManager.visiting ?? 'sol'}
+		{#key `${galaxyManager.visiting ?? 'sol'}:${attempt}`}
 			<canvas
 				bind:this={canvas}
 				class={['pointer-events-auto z-0 h-full w-full touch-none', (hovered || (scene?.shipHovered && !shipOpen) || system?.hovered) && 'cursor-pointer']}
@@ -745,7 +756,38 @@
 		</div>
 
 		{#if failure}
-			<p class="absolute inset-x-0 top-1/2 px-6 text-center text-sm text-red-300">The 3D view failed to start: {failure}</p>
+			<div
+				class="absolute top-1/2 left-1/2 flex w-[min(28rem,calc(100%-2rem))] -translate-1/2 flex-col gap-3 rounded-xl bg-[#0b1430]/95 p-4 text-sm select-text"
+				role="alert"
+			>
+				<p class="font-semibold text-red-300">The 3D view failed to start.</p>
+				<p class="break-words text-white/80">{failure.message}</p>
+				{#if dev && failure.stack}
+					<pre class="max-h-48 overflow-auto rounded bg-black/40 p-2 font-mono text-[11px] whitespace-pre-wrap text-white/60">{failure.stack}</pre>
+				{/if}
+				<div class="flex gap-2">
+					<button
+						class="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15"
+						onclick={() => {
+							failure = null;
+							attempt++;
+						}}
+					>
+						Try again
+					</button>
+					{#if dev}
+						<button
+							class="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15"
+							onclick={() => {
+								void navigator.clipboard.writeText(failure?.stack ?? failure?.message ?? '').then(() => (copied = true));
+								setTimeout(() => (copied = false), 1500);
+							}}
+						>
+							{copied ? 'Copied' : 'Copy error'}
+						</button>
+					{/if}
+				</div>
+			</div>
 		{:else if system}
 			<SystemHud scene={system} />
 			{#if shipOpen}

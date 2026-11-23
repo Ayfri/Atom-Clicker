@@ -4,7 +4,7 @@ import { AU_PER_EARTH_RADIUS, type GeneratedBody, type GeneratedSystem, type Wor
 import { createRandom } from '#helpers/random.js';
 import { type BodyLook, globe, type GlobeOptions, JOVIAN_SPREAD } from '../bodies.js';
 import { EARTH_DAY, EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, SUN_RADIUS, TURN } from '../space.js';
-import { type Palette, worldParams } from './worlds.js';
+import { type Palette, worldParams } from './palettes.js';
 
 /** Seconds per day of a moon's orbit: the pace of Io, whose 1.769 days last 24 s in the scene. */
 const MOON_SECONDS_PER_DAY = 24 / 1.769;

@@ -164,6 +164,8 @@ export interface Look {
 	crinkle?: number;
 	/** 0 for matt paint to 1 for polished metal: strength and tightness of the sun's glint and of the reflection of the Earth. */
 	gloss?: number;
+	/** `false` for a model other than the ship: the ship's occlusion volume covers its own space, so anything else reads it at random places. */
+	occlusion?: false;
 	/** Radius of the soot burnt onto the faces that look backward, darkest at the axis. */
 	scorch?: number;
 	/** The few lines drawn on the paint: rings around the part at x positions (3 at most), circles at radii on its flat faces (2) and seams along it at angles of the yz plane (2). */
@@ -191,7 +193,7 @@ export class Buildable {
 	readonly mesh: Mesh<BufferGeometry, MeshBasicNodeMaterial>;
 	readonly progress = uniform(0).setName('shipProgress');
 
-	constructor(geometries: BufferGeometry[], axis: 'x' | 'y', { accent, band = [1, -1], base, cells, crinkle: ripple = 0, gloss = 0.1, scorch = 0, seams = {}, windows }: Look) {
+	constructor(geometries: BufferGeometry[], axis: 'x' | 'y', { accent, band = [1, -1], base, cells, crinkle: ripple = 0, gloss = 0.1, occlusion: sampled, scorch = 0, seams = {}, windows }: Look) {
 		for (const geometry of geometries) if (!geometry.hasAttribute('accent')) geometry.setAttribute('accent', new Float32BufferAttribute(new Float32Array(geometry.attributes.position.count), 1));
 		const merged = mergeGeometries(geometries);
 		merged.computeBoundingBox();
@@ -268,13 +270,14 @@ export class Buildable {
 		const sheen = mix(vec3(1), surface.mul(1.3), shine);
 		const earthLight = saturate(dot(normal, toEarth).mul(0.5).add(0.5)).pow(2);
 		/** Half the paint colour as the albedo of the bounce: at full value white paint gets back nearly all the light a crease loses (0.6 reads 0.87), and the occlusion stops showing on the pale parts. */
-		const shade = multiBounce(occlusion, saturate(surface).mul(0.5));
+		const open = mix(1, occlusion, uniform(sampled === false ? 0 : 1));
+		const shade = multiBounce(open, saturate(surface).mul(0.5));
 		/** The light of the Sun is blocked less than the light of the sky, so the creases of the sunlit side keep most of their brightness. */
 		const directShade = mix(vec3(1), shade, 0.6);
 		const lit = surface.mul(sunlit.mul(directShade).add(EARTHSHINE.mul(earthLight).mul(0.22).add(AMBIENT).mul(shade)));
 
 		const metal = new MeshBasicNodeMaterial();
-		metal.colorNode = mix(mix(lit.add(sheen.mul(sunGlint).mul(directShade)).add(sheen.mul(mirrored).mul(reflectivity).mul(occlusion)).add(rim), glass, pane), color(CYAN).mul(1.5), glow);
+		metal.colorNode = mix(mix(lit.add(sheen.mul(sunGlint).mul(directShade)).add(sheen.mul(mirrored).mul(reflectivity).mul(open)).add(rim), glass, pane), color(CYAN).mul(1.5), glow);
 		metal.maskNode = progressAlong.lessThanEqual(front);
 		const wire = new LineBasicNodeMaterial({ color: CYAN, depthWrite: false, transparent: true });
 		wire.opacityNode = mix(WIRE_FAR, WIRE_NEAR, smoothstep(0.3, 1.2, apparent));

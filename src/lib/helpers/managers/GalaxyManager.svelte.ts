@@ -248,6 +248,15 @@ class GalaxyManager {
 		return piece === undefined ? 0 : Math.min(Math.max((now - piece.at) / piece.ms, 0), 1);
 	}
 
+	/** Build share from 0 to 1 of every piece of the colony at `star`, in `COLONY_PIECES` order: 1 once ready, the running share while it builds, 0 while unpaid. */
+	pieceFractions(star: string, now: number): number[] {
+		const pieces = this.colonyAt(star)?.pieces ?? [];
+		return COLONY_PIECES.map((_, index) => {
+			const piece = pieces[index];
+			return piece === undefined ? 0 : Math.min(Math.max((now - piece.at) / piece.ms, 0), 1);
+		});
+	}
+
 	/** Bodies of the system the ship is at that show a signal to follow, ascending: they open when the station of the colony is ready. */
 	signals(now: number): number[] {
 		const system = this.currentSystem;

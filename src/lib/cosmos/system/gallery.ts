@@ -7,7 +7,8 @@ import type { CosmosQuality, CosmosScene } from '../CosmosScene.svelte.js';
 import { loadSurface } from '../maps.js';
 import { Sun } from '../sun.js';
 import { finishOf, starLook } from './looks.js';
-import { PALETTES, WORLD_WIDTH, WorldBaker, type WorldParams, worldParams } from './worlds.js';
+import { PALETTES, type WorldParams, worldParams } from './palettes.js';
+import { WORLD_WIDTH, WorldBaker } from './worlds.js';
 
 interface WorldReport {
 	backend: 'WebGPU' | 'WebGL 2';

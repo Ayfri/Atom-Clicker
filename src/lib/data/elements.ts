@@ -62,6 +62,8 @@ export const STAT_LABELS: Partial<Record<EffectStat, string>> = {
 	generator: 'Generator output',
 	global: 'Production',
 	green_light_gain: 'Green Light gain',
+	photon_value: 'Photon value',
+	power_up_duration: 'Power-up duration',
 	power_up_multiplier: 'Power-up strength',
 	proton_gain: 'Proton gain',
 	red_light_gain: 'Red Light gain',

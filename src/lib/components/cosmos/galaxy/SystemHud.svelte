@@ -1,16 +1,20 @@
 <script lang="ts">
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { starColor, STARS_BY_ID } from '#data/stars.js';
+	import { COLONY_PIECES, flightLabel, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
 	import { generateSystem } from '#data/systems.js';
+	import { WORKSHOP } from '#helpers/cosmosFx.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import type { SystemScene } from '#lib/cosmos/system/SystemScene.svelte.js';
-	import { formatNumber } from '#lib/utils.js';
+	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
+	import FillLine from '#components/cosmos/FillLine.svelte';
+	import BodyCard from '#components/cosmos/galaxy/BodyCard.svelte';
 	import Currency from '#components/ui/Currency.svelte';
-	import { Flag, Orbit } from '@lucide/svelte';
+	import { Crosshair, Flag, Hammer, Orbit, Rocket, X } from '@lucide/svelte';
 
 	interface Props {
 		scene: SystemScene;
@@ -18,21 +22,97 @@
 
 	let { scene }: Props = $props();
 
+	const CARD = 'flex w-full max-w-sm shrink-0 flex-col gap-3 rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10';
+	const ROW = 'relative flex h-14 w-full max-w-sm shrink-0 items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 px-4 ring-1 ring-cosmos-workshop/40';
+
 	const star = $derived(STARS_BY_ID[scene.star]);
 	const system = $derived(generateSystem(star));
 	const world = $derived(system.bodies[system.colony]);
-	const colony = $derived(galaxyManager.colonies.some(({ star: id }) => id === scene.star));
+	const entry = $derived(galaxyManager.colonies.find(({ star: id }) => id === scene.star));
+	const colony = $derived(entry !== undefined);
 	const surveyed = $derived(galaxyManager.surveyed[scene.star] ?? []);
+	/** The clock the game reads once a second: a countdown or a build share never moves faster than the game updates it. */
+	const now = $derived(gameManager.tickTime);
 	/** A string so the once-a-second clock only reruns the effect when a signal appears. */
-	const signalKey = $derived(galaxyManager.signals(gameManager.tickTime).join(' '));
+	const signalKey = $derived(galaxyManager.signals(now).join(' '));
+	const signals = $derived(signalKey ? signalKey.split(' ').map(Number) : []);
+	const paid = $derived(entry?.pieces.length ?? 0);
+	const fractions = $derived(galaxyManager.pieceFractions(scene.star, now));
+	const last = $derived(entry?.pieces.at(-1));
+	const building = $derived(last !== undefined && last.at + last.ms > now ? last : null);
+	const nextPiece = $derived(building === null && paid < COLONY_PIECES.length ? COLONY_PIECES[paid] : null);
+	const stationReady = $derived(galaxyManager.colonyBuilt(scene.star, now) > 0);
+	const trip = $derived(galaxyManager.trip);
+	const here = $derived(galaxyManager.body);
+	/** The body the ship is at, the colony world while it waits there. */
+	const from = $derived(here ?? system.colony);
+	const selected = $derived(scene.selected === null ? undefined : system.bodies[scene.selected]);
 
-	$effect(() => scene.setBodies(signalKey ? signalKey.split(' ').map(Number) : [], surveyed));
-	$effect(() => scene.setShip(galaxyManager.body ?? system.colony, galaxyManager.trip));
+	let holding = $state(false);
+	let holdTimer: ReturnType<typeof setTimeout> | undefined;
+
+	$effect(() => scene.setBodies(signals, surveyed));
+	$effect(() => scene.setPieces(colony ? fractions : null));
+	$effect(() => scene.setShip(from, trip));
+	/** A survey held while the ship leaves, or the body is surveyed some other way, ends with the button. */
+	$effect(() => {
+		if (here === null || trip !== null || surveyed.includes(here)) holdEnd();
+	});
+	$effect(() => holdEnd);
 
 	function found() {
 		if (galaxyManager.foundColony(gameManager.clock())) scene.focusShip();
 	}
+
+	/** Pays the next piece and flies to what it builds: the colony world for the station, the base for the others. */
+	function build() {
+		const index = paid;
+		if (galaxyManager.buildPiece(now)) scene.focusColony(index > 0);
+	}
+
+	function holdStart(index: number) {
+		if (holding) return;
+		holding = true;
+		holdTimer = setTimeout(() => {
+			holding = false;
+			if (galaxyManager.survey(index)) scene.selected = index;
+		}, SURVEY_HOLD_MS);
+	}
+
+	function holdEnd() {
+		clearTimeout(holdTimer);
+		holding = false;
+	}
+
+	function pressKey(event: KeyboardEvent, index: number) {
+		if (event.key !== ' ' && event.key !== 'Enter') return;
+		event.preventDefault();
+		if (!event.repeat) holdStart(index);
+	}
+
+	/** A label's own place is written by the scene after each render, the button only registers itself. */
+	function label(node: HTMLElement, index: number) {
+		scene.labels.set(index, node);
+		return () => scene.labels.delete(index);
+	}
+
+	function pick(index: number) {
+		scene.selected = index;
+		scene.focus(index);
+	}
 </script>
+
+{#snippet send(index: number)}
+	<p class="text-xs text-white/55 tabular-nums">{flightLabel(tripMs(system, from, index))} away</p>
+	<ActionButton
+		class="w-full"
+		disabled={trip !== null}
+		icon={Rocket}
+		label="Send the ship"
+		onclick={() => galaxyManager.sendShip(index, now)}
+		title={trip !== null ? 'The ship is already on a trip.' : undefined}
+	/>
+{/snippet}
 
 <!-- Under the header's Starlight on a phone, where it takes a row of its own. -->
 <div class="pointer-events-none absolute top-40 left-3 z-10 flex flex-col gap-0.5 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:top-8 sm:left-4">
@@ -48,7 +128,8 @@
 			aria-hidden="true"
 			size={13}
 		/>
-		{galaxyManager.systems} Systems
+		{galaxyManager.systems}
+		{galaxyManager.systems === 1 ? 'System' : 'Systems'}
 	</p>
 	<p class="flex items-center gap-1.5 font-mono text-xs text-[#ff9e7a] tabular-nums">
 		<Currency
@@ -59,15 +140,155 @@
 	</p>
 </div>
 
-<div class={['pointer-events-none absolute inset-x-3 bottom-(--cosmos-dock-height) z-10 flex flex-col items-center gap-2 pt-6 pb-3 *:pointer-events-auto md:inset-x-6 lg:pb-6', realmManager.cosmosPanel === 'ship' && 'max-md:hidden']}>
+<!-- Signal labels sit on this layer only through the transform the scene writes, so they never cause a layout. -->
+<div class="pointer-events-none absolute inset-0 z-5 overflow-hidden">
+	{#each signals as index, position (index)}
+		<button
+			class="pointer-events-none absolute top-0 left-0 flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-cosmos-hud/80 px-3 text-xs font-semibold whitespace-nowrap text-cosmos-reticle tabular-nums opacity-0 ring-1 ring-cosmos-reticle/40 will-change-transform"
+			{@attach node => label(node, index)}
+			data-hint={position === 0 ? 'system-signal' : undefined}
+			onclick={() => pick(index)}
+			type="button"
+		>
+			Signal · {flightLabel(tripMs(system, from, index))}
+		</button>
+	{/each}
+</div>
+
+<div
+	class={[
+		'pointer-events-none absolute inset-x-3 bottom-(--cosmos-dock-height) z-10 flex max-h-[45%] min-h-0 flex-col items-center gap-2 pt-6 pb-3 *:pointer-events-auto md:inset-x-6 lg:pb-6',
+		realmManager.cosmosPanel === 'ship' && 'max-md:hidden',
+	]}
+>
 	{#if !colony}
 		<ActionButton
+			class="shrink-0"
 			hint="system-colony"
 			icon={Flag}
 			label="Found colony"
 			onclick={found}
 			sub="+{formatNumber(world.colonists)} Colonists"
 		/>
-		<p class="max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{world.name} can hold a colony. Founding it is free.</p>
+		<p class="max-w-md shrink-0 text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{world.name} can hold a colony. Founding it is free.</p>
+	{:else}
+		{#if building}
+			<div
+				class={ROW}
+				role="status"
+			>
+				{#key building.at}
+					<FillLine
+						color={WORKSHOP}
+						duration={building.ms}
+						elapsed={Math.max(0, now - building.at)}
+					/>
+				{/key}
+				<Hammer
+					class="shrink-0 text-cosmos-workshop"
+					aria-hidden="true"
+					size={18}
+				/>
+				<span class="min-w-0 flex-1 truncate text-sm font-semibold">{COLONY_PIECES[paid - 1].name} · building</span>
+				<span class="shrink-0 font-mono text-sm tabular-nums text-cosmos-workshop">{formatDuration(building.at + building.ms - now)}</span>
+			</div>
+		{:else if nextPiece}
+			{@const affordable = currenciesManager.getAmount(nextPiece.price.currency) >= nextPiece.price.amount}
+			<ActionButton
+				class="shrink-0"
+				cost={{ affordable, amount: nextPiece.price.amount, currency: nextPiece.price.currency }}
+				disabled={!affordable}
+				icon={Hammer}
+				label={'Build ' + nextPiece.name}
+				onclick={build}
+			/>
+		{/if}
+		{#if !stationReady}
+			<p class="max-w-md shrink-0 text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">Signals appear once the Orbital station is ready.</p>
+		{/if}
+		{#if trip}
+			<div
+				class={ROW}
+				role="status"
+			>
+				{#key trip.departedAt}
+					<FillLine
+						color={WORKSHOP}
+						duration={trip.arrivesAt - trip.departedAt}
+						elapsed={Math.max(0, now - trip.departedAt)}
+					/>
+				{/key}
+				<Rocket
+					class="shrink-0 text-cosmos-workshop"
+					aria-hidden="true"
+					size={18}
+				/>
+				<span class="min-w-0 flex-1 truncate text-sm font-semibold">On the way to {system.bodies[trip.to].name}</span>
+				<span class="shrink-0 font-mono text-sm tabular-nums text-cosmos-workshop">{formatDuration(Math.max(0, trip.arrivesAt - now))} left</span>
+			</div>
+		{:else if here !== null && !surveyed.includes(here)}
+			<button
+				class="group relative flex h-14 w-full max-w-sm shrink-0 cursor-pointer touch-none items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 pr-4 pl-2 text-left ring-1 ring-accent-400/45 shadow-[0_0_20px_rgb(74_144_226/0.35)] select-none hover:ring-accent-400 motion-safe:active:scale-[0.98]"
+				onblur={holdEnd}
+				oncontextmenu={event => event.preventDefault()}
+				onkeydown={event => pressKey(event, here)}
+				onkeyup={event => (event.key === ' ' || event.key === 'Enter') && holdEnd()}
+				onlostpointercapture={holdEnd}
+				onpointercancel={holdEnd}
+				onpointerdown={event => {
+					if (event.button !== 0) return;
+					event.currentTarget.setPointerCapture(event.pointerId);
+					holdStart(here);
+				}}
+				onpointerup={holdEnd}
+				type="button"
+			>
+				{#if holding}
+					<FillLine duration={SURVEY_HOLD_MS} />
+				{/if}
+				<span class="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-500 text-white">
+					<Crosshair size={20} />
+				</span>
+				<span class="flex min-w-0 flex-col">
+					<span class="truncate text-sm font-semibold text-white">{holding ? 'Surveying…' : 'Hold to survey'}</span>
+					<span class="flex items-center gap-1.5 font-mono text-xs tabular-nums text-[#ff9e7a]">
+						<Currency
+							name={CurrenciesTypes.COLONISTS}
+							size={13}
+						/>
+						+{formatNumber(system.bodies[here].colonists)} Colonists
+					</span>
+				</span>
+			</button>
+		{/if}
+		{#if selected && surveyed.includes(selected.index)}
+			<BodyCard
+				body={selected}
+				onClose={() => (scene.selected = null)}
+				{system}
+			>
+				{#if selected.index !== from}
+					{@render send(selected.index)}
+				{/if}
+			</BodyCard>
+		{:else if selected && signals.includes(selected.index)}
+			<article class={CARD}>
+				<header class="flex items-start gap-1">
+					<div class="min-w-0 flex-1">
+						<p class="text-[10px] font-semibold tracking-widest text-cosmos-signal uppercase">Signal</p>
+						<h2 class="text-xl font-bold">{selected.name}</h2>
+					</div>
+					<button
+						class="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+						aria-label="Close"
+						onclick={() => (scene.selected = null)}
+						type="button"
+					>
+						<X size={18} />
+					</button>
+				</header>
+				{@render send(selected.index)}
+			</article>
+		{/if}
 	{/if}
 </div>

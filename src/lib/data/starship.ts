@@ -116,6 +116,8 @@ export const COLONY_PIECE_MS = 5 * 60_000;
  */
 export const MOON_TRIP_MS = 60_000;
 export const TRIP_MAX_MS = 15 * 60_000;
+/** How long the press that surveys a body is held. It only paces the gesture: the audit bounds surveys by the trips. */
+export const SURVEY_HOLD_MS = 3_000;
 const TRIP_BASE_MS = 2 * 60_000;
 const TRIP_MS_PER_AU = 60_000;
 

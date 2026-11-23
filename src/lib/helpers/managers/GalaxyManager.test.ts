@@ -620,6 +620,28 @@ describe('colonies', () => {
 		expect(galaxyManager.pieceProgress('epsilon_indi', T + DAY)).toBe(0);
 	});
 
+	test('pieceFractions gives 1 for a ready piece, the running share for the one building and 0 for the unpaid ones', () => {
+		expect(galaxyManager.pieceFractions('tau_ceti', T)).toEqual([0, 0, 0, 0]);
+		landAndFound('tau_ceti', T);
+		starlight();
+		expect(galaxyManager.pieceFractions('tau_ceti', T)).toEqual([0, 0, 0, 0]);
+		galaxyManager.buildPiece(T);
+		expect(galaxyManager.pieceFractions('tau_ceti', T + PIECE / 2)).toEqual([0.5, 0, 0, 0]);
+		expect(galaxyManager.pieceFractions('tau_ceti', T + PIECE)).toEqual([1, 0, 0, 0]);
+		for (let i = 1; i < LAST_PIECE; i++) expect(galaxyManager.buildPiece(T + i * PIECE)).toBe(true);
+		expect(galaxyManager.pieceFractions('tau_ceti', T + 3 * PIECE + PIECE / 2)).toEqual([1, 1, 1, 0.5]);
+		expect(galaxyManager.pieceFractions('tau_ceti', T + 4 * PIECE)).toEqual([1, 1, 1, 1]);
+		expect(galaxyManager.pieceFractions('epsilon_indi', T + DAY)).toEqual([0, 0, 0, 0]);
+	});
+
+	test('pieceFractions stays within 0 and 1 when the clock is set back', () => {
+		landAndFound('tau_ceti', T);
+		starlight();
+		galaxyManager.buildPiece(T);
+		expect(galaxyManager.pieceFractions('tau_ceti', T - YEAR)).toEqual([0, 0, 0, 0]);
+		expect(galaxyManager.pieceFractions('tau_ceti', T + YEAR)).toEqual([1, 0, 0, 0]);
+	});
+
 	test('signals are empty until the station is ready, then every planet but the colony world', () => {
 		landAndFound('tau_ceti', T);
 		expect(galaxyManager.signals(T + DAY)).toEqual([]);

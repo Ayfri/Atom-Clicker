@@ -39,18 +39,22 @@ import { loadSurface } from '../maps.js';
 import { DAY_MS, J2000, orbitFade } from '../orbits.js';
 import { centerOf, detail, exposure, glare, realism, releaseCenter } from '../shading.js';
 import { Sky } from '../sky.js';
-import { EARTH_ORBIT, ORIGIN, SKY_DISTANCE, STAR_DISTANCE, UP } from '../space.js';
-import { PlanetMarkers, signalSprite } from '../sprites.js';
+import { EARTH_ORBIT, ORIGIN, SKY_DISTANCE, STAR_DISTANCE, TURN, UP } from '../space.js';
+import { glowSprite, PlanetMarkers, signalSprite } from '../sprites.js';
 import { SHIP_LENGTH, Starship } from '../starship.js';
 import { Sun } from '../sun.js';
 import { lookOf, starLook } from './looks.js';
-import { WORLD_WIDTH, WorldBaker, worldParams } from './worlds.js';
+import { Base, siteOf, Station } from './outpost.js';
+import { tintOf, worldParams } from './palettes.js';
+import { WORLD_WIDTH, WorldBaker } from './worlds.js';
 
 export type SystemMode = 'intro' | 'overview';
 
 interface SystemOptions {
 	onZoomOut: () => void;
 	orbits: boolean;
+	/** Build share of every colony piece, null while the star has no colony. */
+	pieces: readonly number[] | null;
 	quality?: CosmosQuality;
 	/** Index of the body the ship is at. */
 	shipBody: number;
@@ -112,13 +116,22 @@ const INTRO_SECONDS = 2.5;
 const FLY_SECONDS = 2.2;
 /** On a phone (under `breakpoint` px) the followed body sits at `height` of the screen's height, clear of the cards on the bottom half. */
 const FOCUS_SHIFT = { breakpoint: 768, height: 0.3 };
+/** The base shows within this many radii of the colony world, farther out one dot marks it. */
+const BASE_RANGE = 6;
+/** Size of the dot that marks the base, in CSS px. */
+const BASE_DOT = 10;
+/** Closest the camera gets to the colony world, in its radii: the base stands on the surface. Other worlds keep `BODY_CLOSEST`. */
+const COLONY_CLOSEST = 1.15;
+const BODY_CLOSEST = 1.6;
+/** Distance, in radii of the colony world, of the camera that looks down on the base. */
+const BASE_VIEW = 2.4;
+/** The station circles the colony world at this many of its radii. */
+const STATION_RADII = 1.6;
+const STATION_SECONDS = 90;
+/** Widest view around a body, in its radii, or in the reach of its moons' orbits: past it the camera pulls out to the whole system. */
+const WIDEST_RADII = 40;
+const WIDEST_MOONS = 3;
 const easeInOut = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
-
-/** The body's own palette color for its orbit line and its dot, the lava palettes start on black crust so theirs is the glow. */
-const tintOf = ({ archetype, seed }: GeneratedBody) => {
-	const [first, , third] = worldParams(archetype, seed).colors;
-	return archetype === 'lava' ? third : first;
-};
 
 /**
  * The view of a star system the ship is parked at: the star, the bodies the player surveyed drawn from textures baked on the GPU, a
@@ -148,6 +161,11 @@ export class SystemScene {
 	/** The albedo reads of every body, a bake swaps their texture. */
 	readonly #albedo = new Map<number, TextureNode>();
 	readonly #baker: WorldBaker;
+	/** The surface base of the colony, a child of the colony world's mesh. */
+	readonly #base = new Base();
+	/** Marks the base from beyond `BASE_RANGE`. */
+	readonly #dot = glowSprite('#8ff5ff', 2, 1.6);
+	readonly #site: Vector3;
 	/** Bodies whose texture is baked. */
 	readonly #baked = new Set<number>();
 	readonly #blank = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
@@ -181,6 +199,7 @@ export class SystemScene {
 	readonly #shipFrame = { back: new Vector3(), basis: new Matrix4(), from: new Vector3(), nose: new Vector3(), to: new Vector3(), toStar: new Vector3(), up: new Vector3() };
 	readonly #signalSprites: Sprite[];
 	readonly #sky: Sky;
+	readonly #station = new Station();
 	readonly #sun: Sun;
 	readonly #targets = new Map<number, RenderTarget>();
 	readonly #touches = new Map<number, { x: number; y: number }>();
@@ -197,6 +216,8 @@ export class SystemScene {
 	#flight: Flight | null = null;
 	#fpsFrames = 0;
 	#fpsTime = 0;
+	/** Build share of every colony piece, null while there is no colony: the station and the base only exist with one. */
+	#fractions: readonly number[] | null;
 	#lastFocus = new Vector3();
 	#lastInput = 0;
 	#lastRender = 0;
@@ -227,7 +248,7 @@ export class SystemScene {
 	private constructor(
 		canvas: HTMLCanvasElement,
 		renderer: WebGPURenderer,
-		{ onZoomOut, orbits, quality, shipBody, shipFocus, signals, star, surveyed, trip }: SystemOptions,
+		{ onZoomOut, orbits, pieces, quality, shipBody, shipFocus, signals, star, surveyed, trip }: SystemOptions,
 		sunMasks: Texture | null,
 		milkyWay: Texture | null,
 	) {
@@ -237,6 +258,7 @@ export class SystemScene {
 		this.backend = 'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL 2';
 		this.star = star;
 		this.#shipBody = shipBody;
+		this.#fractions = pieces;
 		this.#signals = signals;
 		this.#surveyed = surveyed;
 		this.#trip = trip;
@@ -290,7 +312,12 @@ export class SystemScene {
 		this.#tripLine = new Line(route, dashed);
 		this.#tripLine.frustumCulled = false;
 		this.#tripLine.visible = false;
-		this.#scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, this.#tripLine, ...this.#signalSprites);
+		this.#scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, this.#station.group, this.#dot, this.#tripLine, ...this.#signalSprites);
+		/** The base is a child of the world's mesh, so it turns with the surface. */
+		this.#site = siteOf(system.bodies[system.colony].seed);
+		this.#base.place(this.#site, this.#looks[system.colony].radius);
+		this.#bodies[system.colony].mesh.add(this.#base.group);
+		this.setPieces(pieces);
 
 		const sceneColor = pass(this.#scene, this.#camera).getTextureNode('output');
 		this.#bloom = bloom(sceneColor, BLOOM_STRENGTH, 0.3, 1);
@@ -319,10 +346,10 @@ export class SystemScene {
 		window.addEventListener('pointercancel', this.#onPointerUp);
 		document.addEventListener('visibilitychange', this.#onVisibility);
 
-		/** The colony world first, then the rest of the surveyed bodies, then the signals so a survey finds its texture ready. */
-		const colony = system.colony;
-		for (const index of surveyed) this.#wanted.set(index, false);
-		this.#queue = [...new Set([...surveyed.filter(index => index === colony), ...surveyed, ...signals])];
+		/** The colony world is known from Earth, so it is drawn from the start, surveyed or not. Then the surveyed bodies, then the signals so a survey finds its texture ready. */
+		const drawn = [...new Set([system.colony, ...surveyed])];
+		for (const index of drawn) this.#wanted.set(index, false);
+		this.#queue = [...new Set([...drawn, ...signals])];
 		this.#playIntro(shipFocus);
 		this.#applyGlare();
 		if (quality) this.setQuality(quality);
@@ -385,6 +412,17 @@ export class SystemScene {
 		this.#flyToShip(FLY_SECONDS);
 	}
 
+	/** Flies to the colony world and orbits it: down on its base once that is `onBase`, the lit-side view of the whole world otherwise. */
+	focusColony(onBase = false) {
+		const index = this.#colony;
+		this.#flyTo(
+			() => (onBase ? this.#overBase() : this.#viewpoint(index)),
+			() => this.#bodies[index].group.position,
+			FLY_SECONDS,
+			() => this.#enterOverview(index),
+		);
+	}
+
 	/** Flies to a body and orbits it from then on. */
 	focus(index: number) {
 		if (!this.#bodies[index]) return;
@@ -424,12 +462,17 @@ export class SystemScene {
 		);
 	}
 
-	/** Which bodies show a signal and which are surveyed. A body surveyed since the last call grows in once its texture is baked. */
+	/**
+	 * Which bodies show a signal and which are surveyed. A body surveyed since the last call grows in once its texture is baked, one that is
+	 * no longer surveyed (a save loaded at the same star) goes away. The colony world is drawn either way, a survey adds nothing to its look.
+	 */
 	setBodies(signals: readonly number[], surveyed: readonly number[]) {
-		const added = surveyed.filter(index => !this.#surveyed.includes(index));
+		const before = this.#surveyed;
 		this.#signals = signals;
 		this.#surveyed = surveyed;
-		for (const index of added) {
+		for (const index of before) if (index !== this.#colony && !surveyed.includes(index)) this.#close(index);
+		for (const index of surveyed) {
+			if (index === this.#colony || before.includes(index)) continue;
 			if (this.#baked.has(index)) this.#open(index, true);
 			else {
 				this.#wanted.set(index, true);
@@ -437,6 +480,14 @@ export class SystemScene {
 			}
 		}
 		for (const index of signals) if (!this.#baked.has(index) && !this.#queue.includes(index)) this.#queue.push(index);
+	}
+
+	/** Shows the station and the base with the build share of each piece of the colony, or nothing for null. */
+	setPieces(fractions: readonly number[] | null) {
+		this.#fractions = fractions;
+		if (!fractions) return;
+		this.#station.set(fractions[0]);
+		this.#base.set([fractions[1], fractions[2], fractions[3]]);
 	}
 
 	/** Fades the orbit lines in or out over `ORBIT_FADE`, the dots of the planets stay. */
@@ -474,11 +525,14 @@ export class SystemScene {
 		for (const index of this.#baked) if (!this.#queue.includes(index)) this.#queue.push(index);
 	}
 
-	/** Moves the ship to a body, or along a trip between two. */
+	/** Moves the ship to a body, or along a trip between two. A camera that follows it takes the zoom range of where the ship is. */
 	setShip(body: number, trip: GalaxyTrip | null) {
 		this.#shipBody = body;
 		this.#trip = trip;
 		this.#placeShip();
+		if (!this.#shipView) return;
+		this.focused = body;
+		this.#controls.maxDistance = this.#shipWidest();
 	}
 
 	/** Bloom and the corona, off in low quality. */
@@ -514,6 +568,22 @@ export class SystemScene {
 		const projected = this.#projected.copy(direction).multiplyScalar(STAR_DISTANCE).add(this.#camera.position).project(this.#camera);
 		if (projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) return null;
 		return { id: star.id, x: rect.left + ((1 + projected.x) * rect.width) / 2, y: rect.top + ((1 - projected.y) * rect.height) / 2 };
+	}
+
+	/** Takes a body that is no longer surveyed out of the view. Its baked texture stays, a later survey shows it without baking again. */
+	#close(index: number) {
+		const body = this.#bodies[index];
+		this.#wanted.delete(index);
+		this.#revealing = this.#revealing.filter(other => other !== body);
+		body.revealTime = -1;
+		body.discovered = false;
+		body.group.visible = false;
+		body.flash.scale.setScalar(0);
+		body.mesh.scale.setScalar(0.001);
+		body.reveal.value = 0;
+		body.showOrbit(false);
+		if (this.selected === index) this.selected = null;
+		if (this.focused === index && !this.#shipView) this.overview();
 	}
 
 	#enterOverview(index: number | null) {
@@ -588,6 +658,7 @@ export class SystemScene {
 		this.#bakeNext();
 
 		this.#lastRender = now;
+		this.#placeOutposts();
 		this.#placeSignals();
 		this.#render();
 		this.#placeLabels();
@@ -601,7 +672,7 @@ export class SystemScene {
 	 * stalls on compiling a shader. The bodies still carry the blank texture, a bake swaps it without a recompile.
 	 */
 	#compileHidden() {
-		const hidden: Object3D[] = [...this.#bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#signalSprites, this.#tripLine];
+		const hidden: Object3D[] = [...this.#bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#signalSprites, this.#station.group, this.#dot, this.#tripLine];
 		const states: [Object3D, boolean, boolean][] = [];
 		/** The ship is fully built, so its wireframe stays out: it would compile a shader that is never drawn. */
 		for (const root of [...hidden, this.#ship.group])
@@ -747,8 +818,8 @@ export class SystemScene {
 		this.focused = index;
 		this.#lastFocus.copy(position);
 		this.#controls.target.copy(position);
-		this.#controls.minDistance = this.#radiusOf(index) * 1.6;
-		this.#controls.maxDistance = this.#reach;
+		this.#controls.minDistance = this.#radiusOf(index) * (index === this.#colony ? COLONY_CLOSEST : BODY_CLOSEST);
+		this.#controls.maxDistance = this.#widest(index);
 		this.#controls.enabled = true;
 		this.#controls.update();
 	}
@@ -761,9 +832,20 @@ export class SystemScene {
 		this.#lastFocus.copy(group.position);
 		this.#controls.target.copy(group.position);
 		this.#controls.minDistance = radius * SHIP_CLOSEST;
-		this.#controls.maxDistance = this.#reach;
+		this.#controls.maxDistance = this.#shipWidest();
 		this.#controls.enabled = true;
 		this.#controls.update();
+	}
+
+	/** Above the base, tilted toward the star so the base is lit, looking down on the world. */
+	#overBase() {
+		const center = this.#bodies[this.#colony].group.position;
+		const out = this.#base.group.getWorldPosition(new Vector3()).sub(center).normalize();
+		return out
+			.addScaledVector(center.clone().negate().normalize(), 0.5)
+			.normalize()
+			.multiplyScalar(BASE_VIEW * this.#looks[this.#colony].radius)
+			.add(center);
 	}
 
 	/** Wide view from above the ecliptic, looking at the star. */
@@ -796,6 +878,28 @@ export class SystemScene {
 		}
 		/** The reflection of the ship's paint reads the Earth's place, here the colony world. */
 		centerOf('earth').value.copy(this.#bodies[this.#colony].group.position);
+	}
+
+	/** The station circles the colony world. The base shows within `BASE_RANGE` radii, farther out a dot of constant size on the screen marks where it stands. */
+	#placeOutposts() {
+		const colony = this.#fractions !== null;
+		this.#station.group.visible = colony;
+		const center = this.#bodies[this.#colony].group.position;
+		const radius = this.#looks[this.#colony].radius;
+		const distance = center.distanceTo(this.#camera.position);
+		const near = colony && distance < BASE_RANGE * radius;
+		this.#base.group.visible = near;
+		this.#dot.visible = colony && !near;
+		if (!colony) return;
+		const angle = (this.#simTime / STATION_SECONDS) * TURN;
+		const reach = STATION_RADII * radius;
+		this.#station.group.position.set(Math.cos(angle) * reach, Math.sin(angle) * reach * 0.3, Math.sin(angle) * reach * 0.95).add(center);
+		this.#station.group.rotation.x = angle * 8;
+		if (near) return;
+		/** Lifted off the surface so the world's own depth doesn't hide it. */
+		const { position } = this.#dot;
+		this.#base.group.getWorldPosition(position).sub(center).setLength(radius * 1.02).add(center);
+		this.#dot.scale.setScalar((2 * Math.tan(MathUtils.degToRad(this.#camera.fov) / 2) * position.distanceTo(this.#camera.position) * BASE_DOT) / this.#canvas.clientHeight);
 	}
 
 	/** Signal buttons follow their sprites, and take no input while their body is off screen. */
@@ -851,6 +955,11 @@ export class SystemScene {
 		return index === null ? this.#sun.radius : this.#looks[index].radius;
 	}
 
+	/** Where the zoom out of the ship ends: around the body it is at, the whole system during a trip. */
+	#shipWidest() {
+		return this.#trip ? this.#reach : this.#widest(this.#shipBody);
+	}
+
 	/** Intro: from a wide shot of the star to the ship, or to the body it is at. */
 	#playIntro(shipFocus: boolean) {
 		this.#camera.position.copy(this.#overviewPosition());
@@ -874,7 +983,9 @@ export class SystemScene {
 		this.#pull.amount += Math.max(0, amount);
 		if (this.#pull.amount < ZOOM_OUT_PULL) return;
 		this.#pull.amount = 0;
-		this.#onZoomOut();
+		/** Each pull leaves for the next wider view: a body's or the ship's for the whole system, the system's for the star map. */
+		if (this.focused === null && !this.#shipView) this.#onZoomOut();
+		else this.overview();
 	}
 
 	#render() {
@@ -892,7 +1003,7 @@ export class SystemScene {
 		const viewHeight = 2 * Math.tan(MathUtils.degToRad(this.#camera.fov) / 2);
 		for (const [index, sprite] of this.#signalSprites.entries()) {
 			const body = this.#bodies[index];
-			sprite.visible = !body.group.visible && (this.#signals.includes(index) || this.#surveyed.includes(index));
+			sprite.visible = !body.group.visible && (index === this.#colony || this.#signals.includes(index) || this.#surveyed.includes(index));
 			if (!sprite.visible) continue;
 			sprite.position.copy(body.group.position);
 			sprite.scale.setScalar((viewHeight * sprite.position.distanceTo(this.#camera.position) * SIGNAL_SIZE) / this.#canvas.clientHeight);
@@ -956,6 +1067,14 @@ export class SystemScene {
 			if (Math.abs(this.#distanceGoal - next) < 1e-3) this.#distanceGoal = null;
 		}
 		this.#controls.update();
+	}
+
+	/** The widest view around a body, its planet and the orbits of that planet's moons, or around the star the whole system. Pulling out past it leaves for the next wider view. */
+	#widest(index: number | null) {
+		if (index === null) return this.#reach;
+		const planet = this.#generated[index].parent ?? index;
+		const moons = this.#generated.flatMap(body => (body.parent === planet ? [this.#looks[body.index].distance + this.#looks[body.index].radius] : []));
+		return Math.min(this.#reach, Math.max(this.#looks[planet].radius * WIDEST_RADII, WIDEST_MOONS * Math.max(0, ...moons)));
 	}
 
 	/** Lit-side close-up of a body. */
