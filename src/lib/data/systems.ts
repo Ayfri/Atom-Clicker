@@ -77,7 +77,7 @@ const VALUES: Record<WorldArchetype | 'moon', { colonists: number; starlight: nu
 };
 
 const ROMAN = ['I', 'II'];
-const AU_PER_EARTH_RADIUS = 4.2635e-5;
+export const AU_PER_EARTH_RADIUS = 4.2635e-5;
 const SOLAR_MASSES_PER_EARTH_MASS = 3.003e-6;
 /** In Earth masses, the mass of a generated giant. */
 const GIANT_MASS = 100;

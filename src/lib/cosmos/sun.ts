@@ -22,6 +22,8 @@ import {
 } from 'three/tsl';
 import {
 	AdditiveBlending,
+	Color,
+	type ColorRepresentation,
 	Group,
 	MathUtils,
 	Mesh,
@@ -40,7 +42,7 @@ import { SUN_RADIUS } from './space.js';
 const CORONA_REACH = 2.8;
 
 /** `masks` reads the baked flow and cells, two reads drifting apart in longitude stand in for the live noise moving through the surface. */
-function sunMaterial(masks: Texture | null, gain: Node<'float'>) {
+function sunMaterial(masks: Texture | null, gain: Node<'float'>, tint: Node<'color'>) {
 	const [flow, blobs] = masks
 		? [texture(masks, uv().add(vec2(time.mul(0.0015), 0))).r, texture(masks, uv().add(vec2(time.mul(-0.002), 0))).g]
 		: [
@@ -50,12 +52,12 @@ function sunMaterial(masks: Texture | null, gain: Node<'float'>) {
 	const surface = mix(mix(color('#fff4dc'), color('#fffdf6'), flow), color('#ffe4ad'), blobs.mul(0.35));
 	const material = new MeshBasicNodeMaterial();
 	/** Near white with a warm limb, past ~2x the neutral tone mapping washes the disc out, the glow comes from the corona and bloom. */
-	material.colorNode = mix(surface, color('#ffc88a'), smoothstep(0.6, 0.98, fresnel)).mul(gain);
+	material.colorNode = mix(surface, color('#ffc88a'), smoothstep(0.6, 0.98, fresnel)).mul(gain).mul(tint);
 	return material;
 }
 
 /** Cartoon corona on one camera-facing sprite: an inner corona hugging the limb, drifting solar wind streamers and a thin halo ring. */
-function coronaSprite(right: Node<'vec3'>, up: Node<'vec3'>, rays: Node<'float'>) {
+function coronaSprite(right: Node<'vec3'>, up: Node<'vec3'>, rays: Node<'float'>, tint: Node<'color'>) {
 	const offset = uv().sub(0.5).mul(2);
 	const radius = length(offset).mul(CORONA_REACH);
 	const above = max(radius.sub(1), 0);
@@ -77,38 +79,50 @@ function coronaSprite(right: Node<'vec3'>, up: Node<'vec3'>, rays: Node<'float'>
 	material.colorNode = mix(color('#ffe6bd'), color('#fff8ec'), inner)
 		.mul(inner.mul(0.55).add(streamers.mul(0.22)).add(ring))
 		.mul(fade)
-		.mul(oneMinus(realism));
+		.mul(oneMinus(realism))
+		.mul(tint);
 	const sprite = new Sprite(material);
 	sprite.scale.setScalar(SUN_RADIUS * CORONA_REACH * 2);
 	return sprite;
 }
 
 /** Stands in for bloom around the Sun: a bright halo hugging the disc and a faint warm wash spreading far past it. */
-function sunGlowSprite(strength: Node<'float'>) {
+function sunGlowSprite(strength: Node<'float'>, tint: Node<'color'>) {
 	const fade = saturate(oneMinus(length(uv().sub(0.5)).mul(2)));
 	const material = new SpriteNodeMaterial({ blending: AdditiveBlending, depthWrite: false, transparent: true });
-	material.colorNode = color('#ffe4b8').mul(pow(fade, 7).mul(0.9)).add(color('#ffc890').mul(pow(fade, 2).mul(0.07))).mul(strength);
+	material.colorNode = color('#ffe4b8').mul(pow(fade, 7).mul(0.9)).add(color('#ffc890').mul(pow(fade, 2).mul(0.07))).mul(strength).mul(tint);
 	const sprite = new Sprite(material);
 	sprite.scale.setScalar(SUN_RADIUS * 12);
 	return sprite;
 }
 
+interface SunOptions {
+	radius?: number;
+	/** Multiplies the disc, the corona and the glow: the color of another star. */
+	tint?: ColorRepresentation;
+}
+
 export class Sun {
 	readonly group = new Group();
+	readonly radius: number;
 	/** The camera's right and up axes in the world, the corona's rays are laid out with them. */
 	readonly #cameraRight = uniform(new Vector3(1, 0, 0));
 	readonly #cameraUp = uniform(new Vector3(0, 1, 0));
 	/** The corona's rays, faded out on a far Sun where they are thinner than a pixel and flickered as the camera moved. */
 	readonly #rays = uniform(1);
-	readonly #corona = coronaSprite(this.#cameraRight, this.#cameraUp, this.#rays);
+	readonly #tint = uniform(new Color());
+	readonly #corona = coronaSprite(this.#cameraRight, this.#cameraUp, this.#rays, this.#tint);
 	readonly #gain = uniform(1.7);
 	readonly #glowStrength = uniform(1);
-	readonly #glow = sunGlowSprite(this.#glowStrength);
+	readonly #glow = sunGlowSprite(this.#glowStrength, this.#tint);
 	/** The Sun's radius on screen at the last frame, in CSS pixels. */
 	#pixels = 0;
 
-	constructor(masks: Texture | null) {
-		this.group.add(new Mesh(new SphereGeometry(SUN_RADIUS, 96, 64), sunMaterial(masks, this.#gain)), this.#corona, this.#glow);
+	constructor(masks: Texture | null, { radius = SUN_RADIUS, tint = 0xffffff }: SunOptions = {}) {
+		this.radius = radius;
+		this.#tint.value.set(tint);
+		this.group.scale.setScalar(radius / SUN_RADIUS);
+		this.group.add(new Mesh(new SphereGeometry(SUN_RADIUS, 96, 64), sunMaterial(masks, this.#gain, this.#tint)), this.#corona, this.#glow);
 	}
 
 	set corona(shown: boolean) {
@@ -124,7 +138,7 @@ export class Sun {
 		this.#cameraRight.value.setFromMatrixColumn(camera.matrixWorld, 0);
 		this.#cameraUp.value.setFromMatrixColumn(camera.matrixWorld, 1);
 		const distance = camera.position.length();
-		const angle = Math.asin(Math.min(1, SUN_RADIUS / distance));
+		const angle = Math.asin(Math.min(1, this.radius / distance));
 		sunView.direction.value.copy(camera.position).negate().divideScalar(distance);
 		sunView.inner.value = Math.cos(angle);
 		sunView.outer.value = Math.cos(angle * 1.04);
@@ -132,7 +146,7 @@ export class Sun {
 		sunView.haloInner.value = Math.cos(Math.min(Math.PI * 0.95, angle * 6));
 		sunView.haloOuter.value = Math.cos(Math.min(Math.PI, angle * 45));
 		const halfHeight = distance * Math.tan(MathUtils.degToRad(camera.fov) / 2);
-		const pixels = (SUN_RADIUS / halfHeight) * (height / 2);
+		const pixels = (this.radius / halfHeight) * (height / 2);
 		const resized = Math.abs(pixels - this.#pixels) > this.#pixels * 0.002;
 		this.#pixels = pixels;
 		this.#rays.value = MathUtils.smoothstep(pixels, 8, 24);

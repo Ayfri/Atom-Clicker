@@ -275,6 +275,8 @@ export class CosmosScene {
 	#lastTime = 0;
 	#paused = false;
 	#pitch = 0;
+	/** A dev viewer draws over the scene: apart from `#paused`, which the Cosmos view owns and resets on its own. */
+	#covered = false;
 	/** Where a pointer went down outside observation, a release close to it is a click. */
 	#press: { x: number; y: number } | null = null;
 	#progress = 0;
@@ -341,7 +343,7 @@ export class CosmosScene {
 			if (!look) continue;
 			const known = discovered.includes(object.id);
 			const shown = known || (look.shownWith !== undefined && discovered.includes(look.shownWith));
-			const body = new Body(object, look, known, shown, look.surface ? albedo(object.id) : vec3(0), sinceJ2000);
+			const body = new Body(object, look, BODY_LOOKS[object.orbits ?? 'sun'], known, shown, look.surface ? albedo(object.id) : vec3(0), sinceJ2000);
 			this.#bodies.set(object.id, body);
 			this.#scene.add(body.group);
 			if (body.orbit) this.#scene.add(body.orbit);
@@ -617,6 +619,12 @@ export class CosmosScene {
 		/** A view coming back from the star map is still at its widest: one more notch must not open the map again. */
 		this.#pull.amount = 0;
 		if (paused) this.#setChartLabel(null);
+		this.#onVisibility();
+	}
+
+	/** Stops the render loop while a dev viewer covers the scene, independent of `setPaused`. */
+	hold(on: boolean) {
+		this.#covered = on;
 		this.#onVisibility();
 	}
 
@@ -1135,7 +1143,7 @@ export class CosmosScene {
 
 	#onVisibility = () => {
 		if (this.#held) return;
-		if (document.hidden || this.#paused) this.#stop();
+		if (document.hidden || this.#paused || this.#covered) this.#stop();
 		else this.#start();
 	};
 

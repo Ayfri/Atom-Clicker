@@ -76,7 +76,7 @@ const URANUS_POLE = ecliptic(77.65, -7.72);
 const RING_INNER = RADII.saturn * 1.24;
 const RING_OUTER = RADII.saturn * 2.27;
 /** The Galilean moons at their real spacing, 0.41 times their real distance in Jupiter radii. */
-const JOVIAN_SPREAD = 0.41;
+export const JOVIAN_SPREAD = 0.41;
 const NOWHERE = new Vector3(1e7, 1e7, 1e7);
 
 /** Opacity of Saturn's rings at `radius` (in Saturn radii), with the Cassini Division and Encke Gap. While `resolved` is 0 they are one soft band, as Galileo saw them. */
@@ -240,7 +240,7 @@ class CometTail extends Group {
 	}
 }
 
-interface BodyLook extends Orbit {
+export interface BodyLook extends Orbit {
 	/** `albedo` is the baked texture or the live `surface`, `radius` the look's own. */
 	build: (reveal: Node<'float'>, albedo: Node<'vec3'>, radius: number) => Mesh;
 	comet?: boolean;
@@ -258,7 +258,7 @@ interface BodyLook extends Orbit {
 	surface?: () => Node<'vec3'>;
 }
 
-interface GlobeOptions extends Finish {
+export interface GlobeOptions extends Finish {
 	/** Fast spinning giants bulge at the equator. */
 	flattening?: number;
 	/** A thin haze `thickness` radii above the surface, drawn in high quality only. */
@@ -266,7 +266,7 @@ interface GlobeOptions extends Finish {
 	segments?: number;
 }
 
-const globe =
+export const globe =
 	({ flattening, haze, segments = 64, ...finish }: GlobeOptions = {}): BodyLook['build'] =>
 	(reveal, albedo, radius) => {
 		const body = sphere(radius, bodyMaterial(reveal, albedo, finish), segments);
@@ -550,8 +550,11 @@ const PRECISE_BEYOND = EARTH_ORBIT * 12;
 
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
+/** What a body reads of its object, a generated world has no `CosmosObject`. */
+export type BodyObject = Pick<CosmosObject, 'color' | 'id' | 'orbits'>;
+
 /** One discoverable object: hidden until discovered, then grown out of the signal's flash. */
-export class Body {
+export class Body<T extends BodyObject = CosmosObject> {
 	/** `sun`, `earth` or the id of the body it orbits. */
 	readonly around: string;
 	readonly flash = glowSprite('#8ff5ff', 3, 2.5);
@@ -573,8 +576,10 @@ export class Body {
 	readonly #unturn: Quaternion;
 
 	constructor(
-		readonly object: CosmosObject,
+		readonly object: T,
 		readonly look: BodyLook,
+		/** The body it orbits, whose pole is its moons' orbit plane and whose distance picks the precise matrices. */
+		parent: Pick<BodyLook, 'distance' | 'pole'> | undefined,
 		public discovered: boolean,
 		shown: boolean,
 		albedo: Node<'vec3'>,
@@ -582,7 +587,6 @@ export class Body {
 	) {
 		this.around = object.orbits ?? 'sun';
 		this.mesh = look.build(this.reveal, albedo, look.radius);
-		const parent = BODY_LOOKS[this.around];
 		if (parent?.pole) this.#frame.setFromUnitVectors(UP, parent.pole);
 		this.#start = startLongitude(look, sinceJ2000);
 		/** A locked moon spins around its orbit's axis, anything else around its pole. */

@@ -134,6 +134,8 @@ export function bodyMaterial(reveal: Node<'float'>, albedo: Node<'vec3'>, { glow
 const newCenter = () => uniform(new Vector3());
 const centers = new Map<string, ReturnType<typeof newCenter>>();
 export const centerOf = (id: string) => centers.get(id) ?? centers.set(id, newCenter()).get(id)!;
+/** Shaders already built keep their uniform, this only stops the map from growing with every visited system. */
+export const releaseCenter = (id: string) => void centers.delete(id);
 
 /**
  * Sunlight left once the shadows of `occluders` are cast: 0 in the umbra, softening toward a penumbra that widens with the shadow's

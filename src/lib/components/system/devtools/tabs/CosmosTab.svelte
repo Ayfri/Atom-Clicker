@@ -14,7 +14,19 @@
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { statsConfig } from '#helpers/stats.js';
 	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
-	import { backToSol, bakeCosmos, cosmosDev, landNow, launchShip, readyShip, replayChart, setIdentified, startCosmosStartupBench, unlockShipyard } from '#lib/cosmos/devTools.svelte.js';
+	import {
+		backToSol,
+		bakeCosmos,
+		cosmosDev,
+		landNow,
+		launchShip,
+		readyShip,
+		replayChart,
+		setIdentified,
+		showWorlds,
+		startCosmosStartupBench,
+		unlockShipyard,
+	} from '#lib/cosmos/devTools.svelte.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import { neutrino } from '#stores/neutrino.svelte.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
@@ -270,6 +282,9 @@
 				{benching ? 'Benching…' : 'Render bench'}
 			</button>
 			<button class={btn} onclick={() => bakeCosmos(scene)} title="Writes every surface map to static/cosmos/, then reloads">Bake maps</button>
+			<button class={btn} onclick={() => showWorlds(scene)} title="Bakes one world per archetype in a viewer of its own, Escape closes it. cosmosWorlds() in the console takes a star id and a quality">
+				Generated worlds
+			</button>
 		</div>
 		<div class="flex items-center gap-1.5">
 			<NumberInput class="w-16" label="Startup bench runs" onCommit={value => (benchRuns = Math.max(2, Math.round(value)))} value={benchRuns} />

@@ -7,6 +7,7 @@ import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import type { CosmosScene } from './CosmosScene.svelte.js';
 import type { ShipParts } from './starship.js';
+import type { WorldOptions } from './system/gallery.js';
 
 const STARTUP_BENCH_KEY = 'cosmos-startup-bench';
 /** `cosmosShip()` builds the parts in the order of `PART_IDS`, each over this long. */
@@ -108,6 +109,9 @@ export async function bakeCosmos(scene: CosmosScene) {
 	location.reload();
 }
 
+/** Loaded on demand, the gallery pulls in Three.js and the world shaders. */
+export const showWorlds = (scene: CosmosScene, options?: WorldOptions) => import('./system/gallery.js').then(gallery => gallery.showWorlds(scene, options));
+
 /** Reloads `runs` times alternating variants and tables the mean of each `cosmos:*` startup measure, the first, cold run left out. */
 export function startCosmosStartupBench(runs = 10, variants: Record<string, string[]> = { current: [] }) {
 	sessionStorage.setItem(STARTUP_BENCH_KEY, JSON.stringify({ left: runs, runs: [], variants } satisfies StartupBench));
@@ -128,9 +132,12 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
  * - `cosmosLaunch(starId?)` launches to Tau Ceti by default, see `launchShip`
  * - `cosmosLand()` lands the flight now, see `landNow`
  * - `cosmosHome()` parks the ship by the Earth, see `backToSol`
+ * - `cosmosWorlds(options?)` bakes the generated worlds in a full-screen viewer of its own, one per archetype or those of `options.star`, and
+ *   returns the timings and a `close()` that frees them (also Escape), see `showWorlds`. The Cosmos stops drawing meanwhile.
  * `chart` is the Cosmos view's own start of a chart observation, `zoomOut` replays the star map opened by zooming out of the system.
  * Returns the uninstall to call when the scene is disposed.
  * @example cosmosStartupBench(21, { baked: [], live: ['sky', 'sun'] })
+ * @example await cosmosWorlds({ star: 'epsilon_indi', quality: 'low' })
  */
 export function installDevTools(scene: CosmosScene, chart: () => void, zoomOut: () => void): () => void {
 	const pending = pendingStartupBench();
@@ -179,6 +186,7 @@ export function installDevTools(scene: CosmosScene, chart: () => void, zoomOut: 
 		cosmosShip,
 		cosmosShipyard: unlockShipyard,
 		cosmosStartupBench: startCosmosStartupBench,
+		cosmosWorlds: (options?: WorldOptions) => showWorlds(scene, options),
 	});
 	cosmosDev.chart = chart;
 	cosmosDev.scene = scene;

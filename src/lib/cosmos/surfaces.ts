@@ -61,22 +61,29 @@ export function cloudCover() {
 	return smoothstep(0.06, 0.45, cover).mul(smoothstep(-0.35, 0.2, mx_fractal_noise_float(surfacePoint.mul(1.2).add(31), 2, 2, 0.5)));
 }
 
+/** A color as a CSS string for the baked surfaces, or a uniform for the generated worlds that share one shader. */
+export type ColorInput = string | Node<'color'>;
+export type FloatInput = number | Node<'float'>;
+
+const tint = (input: ColorInput) => (typeof input === 'string' ? color(input) : input);
+
 /** Moons and small rocky planets: two flat color areas and worley craters, `craters` sets how many. */
-export function rockySurface(light: string, dark: string, craters: number, seed: number) {
+export function rockySurface(light: ColorInput, dark: ColorInput, craters: FloatInput, seed: FloatInput | Node<'vec3'>) {
 	const patches = edge(0.12, mx_fractal_noise_float(surfacePoint.mul(1.6).add(seed), 3, 2, 0.5), 0.1);
 	const crater = mx_worley_noise_float(surfacePoint.mul(craters).add(seed));
 	const floor = oneMinus(edge(0.16, crater, 0.03));
 	const lip = edge(0.16, crater, 0.03).mul(oneMinus(edge(0.22, crater, 0.03)));
-	return mix(mix(color(light), color(dark), patches), color(dark), floor.mul(0.45)).add(lip.mul(0.06));
+	return mix(mix(tint(light), tint(dark), patches), tint(dark), floor.mul(0.45)).add(lip.mul(0.06));
 }
 
-/** Thick atmospheres: latitude bands bent by turbulence. */
-export function bandedSurface([light, dark, pale]: readonly [string, string, string], bands: number, turbulence: number) {
-	const swirl = mx_fractal_noise_float(surfacePoint.mul(vec3(2, 7, 2)), 3, 2, 0.5).mul(turbulence);
+/** Thick atmospheres: latitude bands bent by turbulence. `offset` moves the swirl's noise, the generated worlds use it as their seed. */
+export function bandedSurface([light, dark, pale]: readonly [ColorInput, ColorInput, ColorInput], bands: FloatInput, turbulence: FloatInput, offset?: Node<'vec3'>) {
+	const swirlPoint = surfacePoint.mul(vec3(2, 7, 2));
+	const swirl = mx_fractal_noise_float(offset ? swirlPoint.add(offset) : swirlPoint, 3, 2, 0.5).mul(turbulence);
 	const latitude = surfacePoint.y.add(swirl);
 	const wide = sin(latitude.mul(bands)).mul(0.5).add(0.5);
-	const thin = sin(latitude.mul(bands * 2.7).add(1.3)).mul(0.5).add(0.5);
-	return mix(mix(color(light), color(dark), edge(0.55, wide, 0.12)), color(pale), edge(0.7, thin, 0.1).mul(0.5));
+	const thin = sin(latitude.mul(typeof bands === 'number' ? bands * 2.7 : bands.mul(2.7)).add(1.3)).mul(0.5).add(0.5);
+	return mix(mix(tint(light), tint(dark), edge(0.55, wide, 0.12)), tint(pale), edge(0.7, thin, 0.1).mul(0.5));
 }
 
 /** Unit vector at a latitude and east longitude in degrees. East runs toward -z, the way the bodies spin. */
