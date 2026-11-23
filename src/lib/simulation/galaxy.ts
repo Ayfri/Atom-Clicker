@@ -1,7 +1,9 @@
-import { studyCost } from '#data/cosmos.js';
+import { bodyStudyCost } from '#data/cosmos.js';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { bestTuning, ELEMENTS, lightCost } from '#data/elements.js';
+import { STARS_BY_ID } from '#data/stars.js';
 import { CHARTS_PART, COLONY_PIECES, flightMs, HOP_MS, PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIELDS, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
+import { generateSystem } from '#data/systems.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -9,8 +11,17 @@ import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 
+interface Study {
+	cost: number;
+	id: string;
+	level: number;
+}
+
 /** Active time at the reticle per star chart. The game needs the reticle on the target, the bot pays the time without aiming. */
 export const CHART_OBSERVE_MS = 60_000;
+
+/** Levels of the cheapest study the Starlight must cover before the ship leaves for a colony, so a round trip of 90 s is never made for one. */
+const STUDY_TRIP_LEVELS = 3;
 
 const LIGHTS = [
 	['red', CurrenciesTypes.RED_LIGHT],
@@ -30,6 +41,8 @@ const payable = (id: PaidPartId) =>
  */
 export class GalaxyBot {
 	private chartMs = 0;
+	/** The colony with a study to buy, as the last `bodyStudy` saw it. */
+	private studyStar: string | null = null;
 	private surveyMs = 0;
 
 	/**
@@ -93,20 +106,41 @@ export class GalaxyBot {
 	/**
 	 * The surveyed body of the visited system whose next level is the cheapest, kept only when it costs no more than `rival`, the Cosmos study
 	 * the bot would buy. The study button is on the body card of the system view, so it exists only while the ship is parked at that star.
+	 * Each call also picks `studyStar`, the colony the ship goes to for a study: the visited one while it has a study to buy, else the colony
+	 * with the cheapest one. The launch reads it on the next tick.
 	 */
 	bodyStudy(reserve: number, rival: number | null): string | null {
-		const system = galaxyManager.currentSystem;
-		if (galaxyManager.visiting === null || system === null || galaxyManager.studying !== null) return null;
-		const starlight = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
-		let best: { cost: number; id: string; level: number } | null = null;
-		for (const index of galaxyManager.surveyed[galaxyManager.location] ?? []) {
-			const body = system.bodies[index];
-			const level = galaxyManager.level(body.id);
-			const cost = studyCost(body, level);
-			if (starlight - cost < reserve) continue;
-			if (!best || level < best.level || (level === best.level && cost < best.cost)) best = { cost, id: body.id, level };
+		const { colonies, visiting } = galaxyManager;
+		const here = visiting === null ? null : this.cheapestStudy(visiting, reserve, rival, 1);
+		this.studyStar = here ? visiting : null;
+		if (!here) {
+			let best: Study | null = null;
+			for (const { star } of colonies) {
+				const study = this.cheapestStudy(star, reserve, rival, STUDY_TRIP_LEVELS);
+				if (study && (!best || study.level < best.level || (study.level === best.level && study.cost < best.cost))) {
+					best = study;
+					this.studyStar = star;
+				}
+			}
 		}
-		return best && (rival === null || best.cost <= rival) ? best.id : null;
+		return here && galaxyManager.studying === null ? here.id : null;
+	}
+
+	/**
+	 * The surveyed body of `star` whose next level is the cheapest above `reserve`, null when it costs more than `rival` or nothing is
+	 * affordable. The Starlight must cover `levels` times its cost.
+	 */
+	private cheapestStudy(star: string, reserve: number, rival: number | null, levels: number): Study | null {
+		const { bodies } = generateSystem(STARS_BY_ID[star]);
+		const starlight = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
+		let best: Study | null = null;
+		for (const index of galaxyManager.surveyed[star] ?? []) {
+			const level = galaxyManager.level(bodies[index].id);
+			const cost = bodyStudyCost(bodies[index], level);
+			if (starlight - levels * cost < reserve) continue;
+			if (!best || level < best.level || (level === best.level && cost < best.cost)) best = { cost, id: bodies[index].id, level };
+		}
+		return best && (rival === null || best.cost <= rival) ? best : null;
 	}
 
 	/** The CPM the rods hold: the shield under test when the core can reach it, the ionization line otherwise. */
@@ -155,8 +189,10 @@ export class GalaxyBot {
 	}
 
 	/**
-	 * The star that gets the ship there first, or the home to hop to when that is quicker. A finished system with no star left to reach sends the
-	 * ship back to Sol, where the Cosmos is. Null while the ship can't leave or has nowhere to go.
+	 * The star that gets the ship there first, or the home to hop to when that is quicker. With no star left to reach, a colony with a study to
+	 * buy (`studyStar`) gets the ship, which stays there while it has one, except while an observation waits at Sol or a study runs, since the
+	 * button only exists at its own star. Otherwise a finished system sends the ship back to Sol, where the Cosmos is. Null while the ship can't
+	 * leave or has nowhere to go.
 	 */
 	private launchTarget(): string | null {
 		const { flight, homes, location, reachable, shipReady } = galaxyManager;
@@ -175,7 +211,11 @@ export class GalaxyBot {
 			}
 			if (!best || arrival < best.arrival) best = { arrival, leg };
 		}
-		return best?.leg ?? (location === 'sol' ? null : 'sol');
+		if (best) return best.leg;
+		const study = cosmosManager.unlocked && cosmosManager.canObserve ? null : this.studyStar;
+		if (study === location) return null;
+		if (study !== null && galaxyManager.studying === null) return study;
+		return location === 'sol' ? null : 'sol';
 	}
 
 	/** All four pieces are paid and every body of the system is surveyed. */

@@ -809,5 +809,11 @@ export const ionizeStarlightMultiplier = (ionizes: number): number => 1 + IONIZE
 
 export const studyCost = (object: Pick<CosmosObject, 'starlight'>, level: number): number => object.starlight * STUDY_COST_SECONDS * STUDY_COST_GROWTH ** level;
 
+/**
+ * A surveyed world's level costs twice an object's with the same Starlight, so the studies of worlds, which are bought by the dozen once
+ * the colonies stand, don't outrun the Starlight of the sky. The leaderboard audit prices them through it, so it never goes down.
+ */
+export const bodyStudyCost = (body: Pick<CosmosObject, 'starlight'>, level: number): number => 2 * studyCost(body, level);
+
 /** Discovery counts as the first step, so a freshly discovered object already boosts its stat. */
 export const cosmosEffects = (object: CosmosObject, level: number): Effect[] => [mul(object.boost.stat, 1 + object.boost.amount * (level + 1))];

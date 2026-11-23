@@ -1,4 +1,4 @@
-import { STUDY_MS, studyCost } from '#data/cosmos.js';
+import { bodyStudyCost, STUDY_MS } from '#data/cosmos.js';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { starDistance, STARS_BY_ID } from '#data/stars.js';
 import {
@@ -127,7 +127,7 @@ export function galaxySpending({ colonies, parts, studies }: AuditedGalaxy, star
 	for (const { pieces } of colonies) for (const { price } of COLONY_PIECES.slice(0, pieces.length)) add(price.currency, price.amount);
 	for (const [id, level] of Object.entries(studies)) {
 		const body = bodyOf(id);
-		if (body) add(CurrenciesTypes.STARLIGHT, priced(next => studyCost(body, next), level, starlightLimit - (spent[CurrenciesTypes.STARLIGHT] ?? 0)));
+		if (body) add(CurrenciesTypes.STARLIGHT, priced(next => bodyStudyCost(body, next), level, starlightLimit - (spent[CurrenciesTypes.STARLIGHT] ?? 0)));
 	}
 	return spent;
 }

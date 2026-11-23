@@ -1,4 +1,4 @@
-import { STUDY_MS, studyCost } from '#data/cosmos.js';
+import { bodyStudyCost, STUDY_MS } from '#data/cosmos.js';
 import { CurrenciesTypes } from '#data/currencies.js';
 import { NEARBY_STARS, starDistance, STARS_BY_ID } from '#data/stars.js';
 import {
@@ -163,7 +163,7 @@ class GalaxyManager {
 	study(bodyId: string, now: number): boolean {
 		const body = this.surveyedBodies.find(({ id }) => id === bodyId);
 		if (!body || this.studying !== null) return false;
-		const cost = studyCost(body, this.level(bodyId));
+		const cost = bodyStudyCost(body, this.level(bodyId));
 		if (currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) < cost) return false;
 		currenciesManager.remove(CurrenciesTypes.STARLIGHT, cost);
 		this.studying = { at: now, id: bodyId };

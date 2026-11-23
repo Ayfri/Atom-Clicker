@@ -65,15 +65,19 @@ export const PLANET_COUNT = 4;
 /** A generated planet keeps this ratio from every other planet. */
 export const SPACING = 1.35;
 
-/** Colonists, and Starlight per second in millions, of a body at rarity 1. */
+/**
+ * Colonists, and Starlight per second in millions, of a body at rarity 1. A balanced run measured over 30 days goes from 93 billion
+ * Starlight per second before the first colony to 1.2 trillion at day 30 (about 12.5 times), and a study costs a share of its body's
+ * Starlight, so scaling these also scales the studies and the payback stays the same.
+ */
 const VALUES: Record<WorldArchetype | 'moon', { colonists: number; starlight: number }> = {
-	desert: { colonists: 30, starlight: 60 },
-	gas: { colonists: 60, starlight: 110 },
-	ice: { colonists: 40, starlight: 75 },
-	lava: { colonists: 30, starlight: 60 },
-	moon: { colonists: 15, starlight: 50 },
-	ocean: { colonists: 40, starlight: 75 },
-	rocky: { colonists: 30, starlight: 60 },
+	desert: { colonists: 30, starlight: 300 },
+	gas: { colonists: 60, starlight: 550 },
+	ice: { colonists: 40, starlight: 375 },
+	lava: { colonists: 30, starlight: 300 },
+	moon: { colonists: 15, starlight: 250 },
+	ocean: { colonists: 40, starlight: 375 },
+	rocky: { colonists: 30, starlight: 300 },
 };
 
 const ROMAN = ['I', 'II'];

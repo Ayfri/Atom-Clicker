@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { ACHIEVEMENTS } from '#data/achievements.js';
-import { COSMOS_OBJECTS_BY_ID, STUDY_MS, studyCost } from '#data/cosmos.js';
+import { bodyStudyCost, COSMOS_OBJECTS_BY_ID, STUDY_MS, studyCost } from '#data/cosmos.js';
 import { CurrenciesTypes } from '#data/currencies.js';
 import { HINTS } from '#data/hints.js';
 import { NEARBY_STARS, starDistance, STARS_BY_ID } from '#data/stars.js';
@@ -486,13 +486,13 @@ function stationed(star = 'tau_ceti', at = T) {
 const FLARE = SHIELDS.flare_1;
 const HOLD = SHIELD_HOLD_MS / 1000;
 
-/** A flooded core on a fully upgraded reactor, which sits at its 126,000 CPM cap. */
+/** A flooded core on a fully upgraded reactor, which sits at its 126,000 CPM cap, the CPM the shield test asks for. */
 const flood = () => {
 	radiationManager.upgradeLevels = { coolant_pumps: 20, fusion_ignition: 10 };
 	chromaticManager.upgradeLevels = { blue_coolant: 50 };
 	radiationManager.setControlRodLevel(1);
 	radiationManager.mass = 1e6;
-	expect(radiationManager.currentCpm).toBeGreaterThan(FLARE.cpm);
+	expect(radiationManager.currentCpm).toBeGreaterThanOrEqual(FLARE.cpm);
 };
 /** One game second per tick, the clock stays put because the hold only counts tick time. */
 const hold = (seconds: number) => {
@@ -1081,7 +1081,7 @@ describe('worlds', () => {
 		expect(galaxyManager.effectSources[0].id).toBe('galaxy_bodies');
 		expect(galaxyManager.effectSources[0].effects).toHaveLength(3);
 
-		grantStarlight(studyCost(body, 0));
+		grantStarlight(bodyStudyCost(body, 0));
 		expect(galaxyManager.study(BODY, T)).toBe(true);
 		galaxyManager.tick(T + STUDY_MS);
 		expect(clickValue() / base).toBeCloseTo(1.06, 10);
@@ -1113,7 +1113,7 @@ describe('worlds', () => {
 	});
 
 	describe('study', () => {
-		const cost = studyCost(body, 0);
+		const cost = bodyStudyCost(body, 0);
 
 		test('pays exactly its cost and holds the slot until STUDY_MS has passed', () => {
 			load();
@@ -1131,7 +1131,7 @@ describe('worlds', () => {
 
 		test('a second study waits for the first one, and the next level costs more', () => {
 			load();
-			grantStarlight(cost + studyCost(body, 1));
+			grantStarlight(cost + bodyStudyCost(body, 1));
 			const before = starlight();
 			expect(galaxyManager.study(BODY, T)).toBe(true);
 			expect(before - starlight()).toBeCloseTo(cost, 3);
@@ -1141,8 +1141,8 @@ describe('worlds', () => {
 			expect(starlight()).toBe(left);
 			galaxyManager.tick(T + STUDY_MS);
 			expect(galaxyManager.study(BODY, T + STUDY_MS)).toBe(true);
-			expect(left - starlight()).toBeCloseTo(studyCost(body, 1), 3);
-			expect(studyCost(body, 1)).toBeGreaterThan(cost);
+			expect(left - starlight()).toBeCloseTo(bodyStudyCost(body, 1), 3);
+			expect(bodyStudyCost(body, 1)).toBeGreaterThan(cost);
 		});
 
 		test.each(['tau_ceti:0', 'tau_ceti:99', 'sol:0', 'nope'])('refuses %s, with the Starlight and the slot untouched', id => {
@@ -1200,7 +1200,7 @@ describe('worlds', () => {
 	});
 
 	describe('save', () => {
-		const cost = studyCost(body, 0);
+		const cost = bodyStudyCost(body, 0);
 
 		test('a study under way is saved as done and has no field of its own, a reload pays it once', () => {
 			load();
@@ -1266,7 +1266,7 @@ describe('worlds', () => {
 			galaxyManager.loadState(old as GalaxyState);
 			expect(galaxyManager.getState().studies).toEqual({});
 			load();
-			grantStarlight(studyCost(body, 0));
+			grantStarlight(bodyStudyCost(body, 0));
 			galaxyManager.study(BODY, T);
 			load();
 			expect(galaxyManager.studying).toBeNull();

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { studyCost } from '#data/cosmos.js';
+import { bodyStudyCost } from '#data/cosmos.js';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { decayCost, ELEMENTS, lightCost } from '#data/elements.js';
 import { CHAINS, SITE_IDS } from '#data/sites.js';
@@ -7,7 +7,9 @@ import { STARS_BY_ID } from '#data/stars.js';
 import {
 	CHARTS_PART,
 	COLONY_COLONISTS,
+	COLONY_PIECES,
 	flightMs,
+	HOP_MS,
 	PAID_PART_IDS,
 	PAID_PARTS,
 	type PaidPartId,
@@ -82,7 +84,7 @@ const readyElement = (withLines: boolean) => {
 describe('the path to two colonies', () => {
 	test('the bot fills the ship, measures the charts, flies, builds and surveys each colony in order', () => {
 		for (const id of PAID_PART_IDS) grant(id);
-		currenciesManager.add(STARLIGHT, 1.2e16);
+		currenciesManager.add(STARLIGHT, 5.2e16);
 		const bot = new GalaxyBot();
 		const landings: { at: number; star: string }[] = [];
 		const flights: GalaxyFlight[] = [];
@@ -191,9 +193,9 @@ describe('the reserves', () => {
 describe('the shield test', () => {
 	const core = (mass: number) => {
 		radiationManager.unlocked = true;
-		radiationManager.upgradeLevels = { coolant_pumps: 120 };
+		radiationManager.upgradeLevels = { coolant_pumps: 300 };
 		radiationManager.mass = mass;
-		radiationManager.setControlRodLevel((SHIELDS.flare_1.cpm * 1.01) / (mass * 10 * radiationManager.enrichmentBonus));
+		radiationManager.setControlRodLevel((SHIELDS.flare_1.cpm * 1.05) / (mass * 10 * radiationManager.enrichmentBonus));
 	};
 
 	test('a core that can reach the line holds it for the test, which passes after a minute and is then bought', () => {
@@ -244,9 +246,11 @@ describe('the engine', () => {
 		const engine = engineOf();
 		const step = stepOf(engine);
 		const stepMs = engine['config'].tickRate;
+		/** A core at the shield's CPM multiplies atoms enough for the bot to protonise twice within the minute, which uses up its prestiges of the window. */
+		engine['config'].prestigeStrategy.autoProtonise = false;
 		gameManager.totalIonizesAllTime = 1;
 		radiationManager.unlocked = true;
-		radiationManager.upgradeLevels = { coolant_pumps: 120 };
+		radiationManager.upgradeLevels = { coolant_pumps: 300 };
 		radiationManager.mass = 100_000;
 		radiationManager.ionizeHold = IONIZE_HOLD_SECONDS;
 
@@ -292,7 +296,7 @@ describe('body studies', () => {
 		gameManager.tick(galaxyManager.flight!.arrivesAt, true);
 		expect(galaxyManager.foundColony(gameManager.clock())).toBe(true);
 		const [body] = galaxyManager.surveyedBodies;
-		const cost = studyCost(body, 0);
+		const cost = bodyStudyCost(body, 0);
 		currenciesManager.add(STARLIGHT, cost * 2);
 		const bot = new GalaxyBot();
 
@@ -319,5 +323,41 @@ describe('body studies', () => {
 		gameManager.tick(galaxyManager.flight!.arrivesAt, true);
 		expect(galaxyManager.home).toBe(true);
 		expect(bot.bodyStudy(0, null)).toBeNull();
+	});
+
+	test('a ship at Sol hops to the finished colony with the cheapest study, never during a study, stays while one is left and returns when none is', () => {
+		readyShip();
+		const stars = ['epsilon_indi', 'tau_ceti'];
+		galaxyManager.colonies = stars.map(star => ({ at: 0, pieces: COLONY_PIECES.map(() => ({ at: 0, ms: 1 })), settled: true, star }));
+		galaxyManager.surveyed = Object.fromEntries(stars.map(star => [star, generateSystem(STARS_BY_ID[star]).bodies.map(({ index }) => index)]));
+		currenciesManager.add(STARLIGHT, 1e30);
+		const cheapest = galaxyManager.surveyedBodies.reduce((best, body) => (body.starlight < best.starlight ? body : best));
+		const bot = new GalaxyBot();
+
+		galaxyManager.studying = { at: 0, id: cheapest.id };
+		expect(bot.bodyStudy(0, null)).toBeNull();
+		bot.act(STEP_MS, () => true, 0);
+		expect(galaxyManager.flight).toBeNull();
+
+		galaxyManager.studying = null;
+		bot.bodyStudy(1e31, null);
+		bot.act(STEP_MS, () => true, 0);
+		expect(galaxyManager.flight).toBeNull();
+
+		expect(bot.bodyStudy(0, null)).toBeNull();
+		bot.act(STEP_MS, () => true, 0);
+		expect(galaxyManager.flight?.to).toBe(cheapest.id.split(':')[0]);
+		expect(galaxyManager.flight!.arrivesAt).toBe(HOP_MS);
+		gameManager.tick(HOP_MS, true);
+
+		expect(bot.bodyStudy(0, null)).toBe(cheapest.id);
+		expect(galaxyManager.study(cheapest.id, gameManager.clock())).toBe(true);
+		bot.bodyStudy(0, null);
+		bot.act(STEP_MS, () => true, 0);
+		expect(galaxyManager.flight).toBeNull();
+
+		bot.bodyStudy(1e31, null);
+		bot.act(STEP_MS, () => true, 0);
+		expect(galaxyManager.flight?.to).toBe('sol');
 	});
 });

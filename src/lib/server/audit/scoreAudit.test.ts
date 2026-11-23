@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { ACHIEVEMENTS } from '#data/achievements.js';
 import { CHROMATIC_UPGRADES } from '#data/chromatic.js';
-import { apertureCost, COSMOS_INSTRUMENTS, COSMOS_OBJECTS_BY_ID, SPECTROSCOPE_ID, STUDY_MS, studyCost } from '#data/cosmos.js';
+import { apertureCost, bodyStudyCost, COSMOS_INSTRUMENTS, COSMOS_OBJECTS_BY_ID, SPECTROSCOPE_ID, STUDY_MS, studyCost } from '#data/cosmos.js';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { decayCost, ELEMENTS, lightCost, TUNING, type LightColor, zs } from '#data/elements.js';
 import { GENERATOR_TYPES, GENERATORS } from '#data/generators.js';
@@ -780,7 +780,7 @@ describe('galaxy', () => {
 			});
 			surveyAll();
 			const studied = TAU_CETI.bodies[3];
-			grant(CurrenciesTypes.STARLIGHT, studyCost(studied, 0));
+			grant(CurrenciesTypes.STARLIGHT, bodyStudyCost(studied, 0));
 			expect(galaxyManager.study(studied.id, now)).toBe(true);
 			now += STUDY_MS;
 			galaxyManager.tick(now);

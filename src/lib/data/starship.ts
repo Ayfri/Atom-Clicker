@@ -58,11 +58,12 @@ interface Shield {
 /**
  * The CPM must be held `SHIELD_HOLD_MS` in a row, because a peak can be touched for a second by pushing the control rods, which proves
  * nothing. Holding it is a gesture the player knows from Ionize only until the reactor settles above the line on its own: a late reactor
- * then passes the test in the background, which is accepted. 60,000 CPM is under what the late-game reactor holds (the cap is 126,000), so
- * a fully upgraded reactor always passes.
+ * then passes the test in the background, which is accepted. 126,000 CPM is the reactor's own ceiling (20 Coolant Pumps levels, 10 Fusion
+ * Ignition levels and 50 Blue Coolant levels), so only a fully upgraded core passes. A balanced run measured over 30 days reaches Lead with
+ * the line at 120,000 CPM and the cap one Fusion Ignition level short, so the test waits for the core to get there instead of passing at once.
  */
 export const SHIELDS = {
-	flare_1: { colonists: 450, cpm: 60_000, element: zs('Pb')[0], kind: 'active', name: 'Flare shield I' },
+	flare_1: { colonists: 450, cpm: 126_000, element: zs('Pb')[0], kind: 'active', name: 'Flare shield I' },
 } as const satisfies Record<string, Shield>;
 export type ShieldId = keyof typeof SHIELDS;
 export const SHIELD_IDS = Object.keys(SHIELDS) as ShieldId[];
@@ -101,12 +102,14 @@ export const COLONY_COLONISTS = 100;
  * The pieces of a colony in build order, each paid in Starlight once the one before is ready. The signals of the system open with the station.
  * A save stores the paid pieces by position, so the list never reorders, and a new piece needs a migration of `settled`: without it
  * settled colonies reopen and pay their Colonists again.
+ * The four prices total 2.5e16 Starlight, the same for every colony. A balanced run measured over 30 days pays one in 36 to 56 hours, so
+ * the three colonies a ship reaches are all done by day 24, and the next one is a choice of where the Starlight goes.
  */
 export const COLONY_PIECES = [
-	{ id: 'station', name: 'Orbital station', price: { amount: 5e14, currency: CurrenciesTypes.STARLIGHT } },
-	{ id: 'pad', name: 'Landing pad', price: { amount: 1e15, currency: CurrenciesTypes.STARLIGHT } },
-	{ id: 'habitat', name: 'Habitat dome', price: { amount: 1.5e15, currency: CurrenciesTypes.STARLIGHT } },
-	{ id: 'mast', name: 'Comms mast', price: { amount: 2e15, currency: CurrenciesTypes.STARLIGHT } },
+	{ id: 'station', name: 'Orbital station', price: { amount: 2.5e15, currency: CurrenciesTypes.STARLIGHT } },
+	{ id: 'pad', name: 'Landing pad', price: { amount: 5e15, currency: CurrenciesTypes.STARLIGHT } },
+	{ id: 'habitat', name: 'Habitat dome', price: { amount: 7.5e15, currency: CurrenciesTypes.STARLIGHT } },
+	{ id: 'mast', name: 'Comms mast', price: { amount: 1e16, currency: CurrenciesTypes.STARLIGHT } },
 ] as const satisfies readonly { id: string; name: string; price: Price }[];
 /** The audit keeps its own floor for a piece time (`PIECE_MS_FLOOR`), so a change here doesn't move what it accepts. */
 export const COLONY_PIECE_MS = 5 * 60_000;

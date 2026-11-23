@@ -528,6 +528,7 @@ export class SimulationEngine {
 			/**
 			 * Body studies run in their own slot next to the Cosmos one and only from the system HUD, so while the ship is parked there. They only
 			 * take Starlight when they cost no more than the Cosmos study, which the bot can't buy from there but would buy back home.
+				 * The call also tells the shipyard which colony to hop to for a study, like a player who visits a finished colony now and then.
 			 */
 			const body = canAct() ? this.galaxy.bodyStudy(this.cosmosReserve() + starlightNeeded, study?.cost ?? null) : null;
 			if (body && galaxyManager.study(body, gameManager.clock())) {

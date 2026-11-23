@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { STUDY_MS, studyCost } from '#data/cosmos.js';
+	import { bodyStudyCost, STUDY_MS } from '#data/cosmos.js';
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { STAT_LABELS } from '#data/elements.js';
 	import type { GeneratedBody, GeneratedSystem, WorldArchetype } from '#data/systems.js';
@@ -34,7 +34,7 @@
 	};
 
 	const level = $derived(galaxyManager.level(body.id));
-	const cost = $derived(studyCost(body, level));
+	const cost = $derived(bodyStudyCost(body, level));
 	const affordable = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) >= cost);
 	const studying = $derived(galaxyManager.studying?.id === body.id);
 	const otherStudying = $derived(galaxyManager.studying !== null && !studying);
