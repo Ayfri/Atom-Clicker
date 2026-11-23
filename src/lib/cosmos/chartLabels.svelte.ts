@@ -16,6 +16,7 @@ export class ChartLabels {
 	/** The chart star whose name is up, with its screen position in client px: hovered by a mouse or tapped on a touch screen. */
 	label = $state<ChartSpot | null>(null);
 
+	readonly #byId: ReadonlyMap<string, ChartStar>;
 	readonly #camera: PerspectiveCamera;
 	/**
 	 * Where the pointer or finger is that raised `label`, how far the star may drift from it, the seconds left and the canvas's place when it
@@ -28,6 +29,7 @@ export class ChartLabels {
 		readonly stars: readonly ChartStar[],
 		camera: PerspectiveCamera,
 	) {
+		this.#byId = new Map(stars.map(chart => [chart.star.id, chart]));
 		this.#camera = camera;
 	}
 
@@ -36,8 +38,7 @@ export class ChartLabels {
 		if (!this.label) return;
 		const hold = this.#hold;
 		hold.seconds -= dt;
-		const star = this.stars.find(({ star: { id } }) => id === this.label!.id)!;
-		const spot = active && hold.seconds > 0 ? this.#spotOf(star, hold.rect) : null;
+		const spot = active && hold.seconds > 0 ? this.#spotOf(this.#byId.get(this.label.id)!, hold.rect) : null;
 		this.set(spot && Math.hypot(spot.x - hold.x, spot.y - hold.y) <= hold.radius ? spot : null);
 	}
 

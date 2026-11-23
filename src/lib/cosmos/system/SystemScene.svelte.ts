@@ -701,9 +701,11 @@ export class SystemScene {
 
 	#updateFlight(dt: number) {
 		const t = this.#flight.step(dt, this.stage.camera);
-		if (!this.#warp) return;
-		this.#simTime = this.#warp.from + (this.#warp.to - this.#warp.from) * t;
-		if (t >= 1) this.#warp = null;
+		if (this.#warp) {
+			this.#simTime = this.#warp.from + (this.#warp.to - this.#warp.from) * t;
+			if (t >= 1) this.#warp = null;
+		}
+		this.#flight.finish();
 	}
 
 	/**

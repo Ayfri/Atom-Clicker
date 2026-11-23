@@ -24,6 +24,7 @@ export class CameraFlight {
 	#around: Vector3 | null = null;
 	#duration = 0;
 	#elapsed = 0;
+	#ended = false;
 	#fromFov = 0;
 	#onEnd!: () => void;
 	#toFov = 0;
@@ -37,6 +38,7 @@ export class CameraFlight {
 	/** Replaces the flight in progress, its `onEnd` never runs. */
 	start(camera: PerspectiveCamera, to: () => Vector3, look: () => Vector3, fov: number, duration: number, onEnd: () => void, pivot?: FlightPivot) {
 		this.#active = true;
+		this.#ended = false;
 		this.#duration = duration;
 		this.#elapsed = 0;
 		this.#fromFov = camera.fov;
@@ -54,7 +56,17 @@ export class CameraFlight {
 		}
 	}
 
-	/** Moves the camera along the flight and returns its eased progress, from 0 to 1. `onEnd` runs once, as the flight ends. */
+	/**
+	 * Runs `onEnd` once the last `step` is done. A separate call so the caller applies what depends on the final progress (the sky-clock warp)
+	 * before `onEnd`, which may start a new flight or warp.
+	 */
+	finish() {
+		if (!this.#ended) return;
+		this.#ended = false;
+		this.#onEnd();
+	}
+
+	/** Moves the camera along the flight and returns its eased progress, from 0 to 1. The last step turns `active` off and arms `finish`. */
 	step(dt: number, camera: PerspectiveCamera) {
 		this.#elapsed += dt;
 		const t = easeInOut(Math.min(1, this.#elapsed / this.#duration));
@@ -77,7 +89,7 @@ export class CameraFlight {
 		camera.lookAt(this.#look.lerpVectors(around ? this.#arc.look : this.#fromLook, this.#toLook(), t));
 		if (this.#elapsed >= this.#duration) {
 			this.#active = false;
-			this.#onEnd();
+			this.#ended = true;
 		}
 		return t;
 	}
