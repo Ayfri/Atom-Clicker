@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { dev } from '$app/env';
-	import { APERTURE_WIDEN_MS, COSMOS_INSTRUMENTS, COSMOS_OBJECTS_BY_ID, formatMagnitude } from '#data/cosmos.js';
+	import { COSMOS_OBJECTS_BY_ID } from '#data/cosmos.js';
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { GUEST_STARS } from '#data/guestStars.js';
 	import { SITE_IDS, SITES } from '#data/sites.js';
-	import { STAR_KINDS, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
-	import { CHARTS_NEEDED, DRIVE, flightLeft, flightProgress, SUPPORTED_BY_HULL } from '#data/starship.js';
+	import { STARS_BY_ID } from '#data/stars.js';
 	import { generateSystem } from '#data/systems.js';
 	import { AmbientField } from '#helpers/canvas/AmbientField.js';
 	import { particlesEnabled } from '#helpers/canvas/CanvasLoop.js';
@@ -13,48 +12,35 @@
 	import { reportError } from '#helpers/errorReporting.js';
 	import { tierIconStack } from '#helpers/iconStacks.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
-	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
-	import { reveal } from '#helpers/reveals.svelte.js';
 	import { getItem, getJSON, setItem } from '#helpers/safeLocalStorage.js';
 	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
 	import type { CosmosQuality } from '#lib/cosmos/sceneStage.svelte.js';
 	import type { SystemScene } from '#lib/cosmos/system/SystemScene.svelte.js';
-	import { formatDuration, formatNumber } from '#lib/utils.js';
+	import { formatNumber } from '#lib/utils.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
 	import { ui } from '#stores/ui.svelte.js';
-	import ActionButton from '#components/cosmos/ActionButton.svelte';
-	import Blueprint from '#components/cosmos/Blueprint.svelte';
+	import CosmosHeader from '#components/cosmos/CosmosHeader.svelte';
+	import DiscoveryCard from '#components/cosmos/DiscoveryCard.svelte';
 	import MapPanel from '#components/cosmos/galaxy/MapPanel.svelte';
 	import ShipPanel from '#components/cosmos/galaxy/ShipPanel.svelte';
 	import ShipyardIntro from '#components/cosmos/galaxy/ShipyardIntro.svelte';
+	import StarLabel from '#components/cosmos/galaxy/StarLabel.svelte';
 	import SystemHud from '#components/cosmos/galaxy/SystemHud.svelte';
-	import Iris from '#components/cosmos/Iris.svelte';
 	import ObjectPanel from '#components/cosmos/ObjectPanel.svelte';
-	import SiteLine from '#components/cosmos/SiteLine.svelte';
+	import Reticle from '#components/cosmos/Reticle.svelte';
+	import SceneFailure from '#components/cosmos/SceneFailure.svelte';
+	import SkyActions from '#components/cosmos/SkyActions.svelte';
 	import SkyPanel from '#components/cosmos/SkyPanel.svelte';
-	import TableLink from '#components/cosmos/TableLink.svelte';
-	import { horizon, lookUp, rateFlash } from '#components/cosmos/transitions.js';
+	import { horizon, lookUp } from '#components/cosmos/transitions.js';
 	import Currency from '#components/ui/Currency.svelte';
-	import Switch from '#components/ui/Switch.svelte';
-	import { ChevronRight, Contrast, FlaskRound, Gauge, List, Map as MapIcon, Orbit, Rocket, Settings2, Telescope, X } from '@lucide/svelte';
-	import { type Component, onMount, tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { cubicIn } from 'svelte/easing';
-	import type { HTMLButtonAttributes } from 'svelte/elements';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { fly } from 'svelte/transition';
-
-	interface HudButtonProps extends HTMLButtonAttributes {
-		active?: boolean;
-		badge?: number;
-		icon: Component<{ class?: string; size?: number }>;
-		label: string;
-		labelled?: 'always' | 'md';
-	}
 
 	interface Popup {
 		key: number;
@@ -71,7 +57,6 @@
 
 	const FOCUS_KEY = 'cosmos-focus';
 	const VIEW_KEY = 'cosmos-view';
-	const TABLE_LINK = 'max-w-md justify-center text-center [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]';
 	const wide = new MediaQuery('(min-width: 768px)');
 
 	let arrow = $state<HTMLElement>();
@@ -83,7 +68,6 @@
 	let charting = $state(false);
 	/** Bumped by "Try again": it is part of the canvas key, so the scene is built again on a fresh canvas. */
 	let attempt = $state(0);
-	let copied = $state(false);
 	let failure = $state.raw<Error | null>(null);
 	let fx = $state.raw<AmbientField>();
 	let popups = $state.raw<Popup[]>([]);
@@ -238,12 +222,7 @@
 	const mode = $derived(scene?.mode);
 	/** The reticle is up for an observation of the Solar System's sky, or while the colony's sky hunts for the Sun. */
 	const observing = $derived(mode === 'observe' || system?.mode === 'sky');
-	const next = $derived(cosmosManager.nextDiscovery);
-	const instrument = $derived(cosmosManager.nextInstrument);
-	const atoms = $derived(currenciesManager.getAmount(CurrenciesTypes.ATOMS));
 	const research = $derived(cosmosManager.research);
-	const starlight = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT));
-	const revealed = $derived(scene?.revealed ? COSMOS_OBJECTS_BY_ID[scene.revealed] : null);
 	const selected = $derived(mode === 'overview' ? scene?.selected : null);
 	const mapOpen = $derived(realmManager.cosmosPanel === 'map');
 	/** The open map, so the dock's Map button closes it through its own fade instead of cutting it. */
@@ -253,7 +232,6 @@
 	function zoomToMap() {
 		if (galaxyManager.charts.length > 0 && !realmManager.shipIntroPlaying) realmManager.openMap();
 	}
-	const chartedStar = $derived(scene?.revealed ? STARS_BY_ID[scene.revealed] : undefined);
 
 	/** Closed on phones, the sheet would cover the main action. */
 	let skyOpen = $state(wide.current);
@@ -387,45 +365,6 @@
 	onpointermove={event => (pointer = { x: event.clientX, y: event.clientY })}
 />
 
-{#snippet hudButton({ active = false, badge = 0, class: className, icon: Icon, label, labelled, ...rest }: HudButtonProps)}
-	<button
-		class={[
-			'relative flex h-11 min-w-11 items-center justify-center gap-2 rounded-lg text-xs font-semibold ring-1 transition-colors disabled:cursor-not-allowed disabled:opacity-40 md:h-10 md:min-w-10',
-			!labelled && 'w-11 md:w-10',
-			labelled === 'md' && 'px-3 max-md:w-11 max-md:px-0',
-			labelled === 'always' && 'px-3',
-			active ? 'bg-accent-600 text-white ring-accent-400/60' : 'bg-accent-900/80 text-accent-300 ring-accent-500/30 enabled:hover:bg-accent-800',
-			className,
-		]}
-		aria-label={label}
-		type="button"
-		{...rest}
-	>
-		<Icon size={18} />
-		{#if labelled}
-			<span class={labelled === 'md' ? 'max-md:hidden' : undefined}>{label}</span>
-		{/if}
-		{#if badge > 0}
-			<span class="absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-amber-300 px-1 text-[10px] font-black text-cosmos-sky">{badge}</span>
-		{/if}
-	</button>
-{/snippet}
-
-{#snippet setting(Icon: HudButtonProps['icon'], label: string, checked: boolean, onchange: (on: boolean) => void)}
-	<label class="flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-white/5">
-		<Icon
-			class="text-white/50"
-			size={16}
-		/>
-		<span class="flex-1 text-sm">{label}</span>
-		<Switch
-			{checked}
-			{label}
-			{onchange}
-		/>
-	</label>
-{/snippet}
-
 {#snippet shipSheet()}
 	<!-- On desktop the sheet takes the Sky list's column on the left: the realm switcher owns the bottom right corner. -->
 	<div
@@ -492,46 +431,10 @@
 		{/if}
 
 		{#if chartLabel && !realmManager.shipIntroPlaying}
-			{@const star = chartLabel.star}
-			{@const flight = galaxyManager.flight?.to === star.id ? galaxyManager.flight : null}
-			<div
-				class="pointer-events-none fixed z-10 flex -translate-x-1/2 flex-col gap-0.5 rounded-md bg-cosmos-hud/95 px-2.5 py-1.5 text-xs whitespace-nowrap shadow-lg ring-1 ring-white/10"
-				style:left="clamp(6rem, {chartLabel.x}px, 100vw - 6rem)"
-				style:top="{chartLabel.y + 18}px"
-			>
-				<span
-					class="font-semibold"
-					style:color={starColor(star)}>{star.name}</span
-				>
-				<span class="text-[11px] text-white/50 tabular-nums">{starDistance(system?.star ?? 'sol', star.id).toFixed(1)} ly · {star.spectral}</span>
-				{#if flight}
-					<span class="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-cosmos-workshop tabular-nums">
-						<Rocket
-							aria-hidden="true"
-							size={11}
-						/>
-						{DRIVE.name} on the way, {formatDuration(flightLeft(flight, gameManager.tickTime))} left
-					</span>
-					<span class="h-0.5 overflow-hidden rounded-full bg-white/10">
-						<span
-							class="block h-full origin-left bg-cosmos-workshop"
-							style:transform="scaleX({flightProgress(flight, gameManager.tickTime)})"
-						></span>
-					</span>
-				{:else if galaxyManager.flight === null && galaxyManager.location === star.id}
-					<span class="text-[11px] font-medium text-cosmos-reticle">The ship is here</span>
-				{:else if star.id === 'sol'}
-					<span class="text-[11px] text-white/50">Home</span>
-				{:else if !galaxyManager.charts.includes(star.id)}
-					<span class="text-[11px] text-white/40">Not measured yet</span>
-				{:else if SUPPORTED_BY_HULL.includes(star.kind)}
-					<span class="text-[11px] text-[#ffe9c4]/80">Calm, the hull holds</span>
-				{:else if galaxyManager.supportedKinds.includes(star.kind)}
-					<span class="text-[11px] text-[#ffe9c4]/80">{STAR_KINDS[star.kind].label}, the shield holds</span>
-				{:else}
-					<span class="text-[11px] text-white/50">{STAR_KINDS[star.kind].label}, too harsh for the hull</span>
-				{/if}
-			</div>
+			<StarLabel
+				from={system?.star ?? 'sol'}
+				label={chartLabel}
+			/>
 		{/if}
 
 		{#each popups as popup (popup.key)}
@@ -573,237 +476,34 @@
 			</button>
 		{/if}
 
-		<header
-			class={[
-				'pointer-events-none absolute inset-x-0 top-0 z-25 flex flex-wrap items-start justify-between gap-x-3 gap-y-1 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-[opacity,visibility] duration-500 sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]',
-				realmManager.shipIntroPlaying && 'invisible opacity-0',
-			]}
-			in:fly|global={{ delay: 450, duration: 400, y: -12 }}
-		>
-			{#if dev && view}
-				<p class="font-mono text-[10px] text-white/35 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{view.stage.backend} · {view.stage.fps} fps</p>
-			{/if}
-			<div
-				class="order-last flex w-full flex-col items-center text-center [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:absolute sm:inset-x-0 sm:top-0 sm:order-none sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]"
-			>
-				<p class="flex items-center gap-2.5 text-3xl font-black tabular-nums text-cosmos-starlight sm:text-4xl [text-shadow:0_1px_3px_rgb(0_0_0/0.8),0_0_24px_rgb(207_232_255/0.35)]">
-					<Currency
-						class="shrink-0 max-sm:size-7"
-						name={CurrenciesTypes.STARLIGHT}
-						size={32}
-					/>
-					{formatNumber(starlight)}
-				</p>
-				<span class="text-[11px] font-bold uppercase tracking-[0.3em] text-white/50">Starlight</span>
-				{#key cosmosManager.starlightPerSecond}
-					<p
-						class="font-mono text-lg font-bold tabular-nums text-white/50"
-						in:rateFlash
-					>
-						+{formatNumber(cosmosManager.starlightPerSecond)}<span class="text-sm">/s</span>
-					</p>
-				{/key}
-			</div>
-			{#if view}
-				<div class="pointer-events-auto relative ml-auto flex items-start gap-2">
-					{#if scene}
-						{@render hudButton({
-							active: skyOpen,
-							'aria-pressed': skyOpen,
-							'data-hint': 'cosmos-sky',
-							disabled: mode !== 'overview' || shipOpen,
-							icon: List,
-							label: 'Sky',
-							labelled: 'md',
-							onclick: () => {
-								skyOpen = !skyOpen;
-								settingsOpen = false;
-							},
-						})}
-					{/if}
-					{#if galaxyManager.unlocked && galaxyManager.introSeen}
-						<span
-							class="relative inline-flex rounded-lg"
-							in:reveal
-						>
-							{@render hudButton({
-								active: shipOpen,
-								'aria-pressed': shipOpen,
-								'data-hint': 'cosmos-ship',
-								disabled: view.mode !== 'overview',
-								icon: Rocket,
-								label: 'Starship',
-								labelled: 'md',
-								onclick: () => {
-									realmManager.cosmosPanel = shipOpen ? null : 'ship';
-									settingsOpen = false;
-								},
-								title: 'Starship',
-							})}
-						</span>
-					{/if}
-					{#if galaxyManager.charts.length > 0}
-						<span
-							class="relative inline-flex rounded-lg"
-							in:reveal
-						>
-							{@render hudButton({
-								active: mapOpen,
-								'aria-pressed': mapOpen,
-								'data-hint': 'cosmos-map',
-								disabled: view.mode !== 'overview',
-								icon: MapIcon,
-								label: 'Map',
-								labelled: 'md',
-								onclick: () => {
-									if (mapOpen) mapPanel?.close();
-									else realmManager.openMap();
-									settingsOpen = false;
-								},
-								title: 'Star map',
-							})}
-						</span>
-					{/if}
-					{#if periodicManager.unlocked}
-						<span
-							class="relative inline-flex rounded-lg"
-							in:reveal
-						>
-							{@render hudButton({
-								badge: periodicManager.ready.length,
-								'data-hint': 'cosmos-table',
-								icon: FlaskRound,
-								label: 'Table',
-								labelled: 'md',
-								onclick: () => {
-									realmManager.openTable();
-									settingsOpen = false;
-								},
-							})}
-						</span>
-					{/if}
-					{@render hudButton({
-						active: settingsOpen,
-						'aria-expanded': settingsOpen,
-						icon: Settings2,
-						label: 'View settings',
-						onclick: () => (settingsOpen = !settingsOpen),
-					})}
-					{#if settingsOpen}
-						<div
-							class="absolute right-0 top-full mt-2 flex w-60 flex-col rounded-xl bg-cosmos-hud/95 p-1.5 shadow-2xl ring-1 ring-white/10"
-							transition:fly={{ duration: 150, y: -6 }}
-						>
-							{@render setting(Orbit, 'Orbits', view.orbits, on => view?.setOrbits(on))}
-							{@render setting(Contrast, 'Realistic lighting', view.realistic, on => view?.setRealistic(on))}
-							{@render setting(Gauge, 'High quality', view.quality === 'high', on => {
-								quality = on ? 'high' : 'low';
-								view?.setQuality(quality);
-							})}
-						</div>
-					{/if}
-				</div>
-			{/if}
-		</header>
+		<CosmosHeader
+			{mapOpen}
+			onMap={() => (mapOpen ? mapPanel?.close() : realmManager.openMap())}
+			bind:quality
+			{scene}
+			bind:settingsOpen
+			{shipOpen}
+			bind:skyOpen
+			{view}
+		/>
 
-		<div class={['pointer-events-none absolute inset-0', !observing && 'hidden']}>
-			<div
-				class="absolute left-1/2 top-1/2 size-28 -translate-1/2 rounded-full border border-cosmos-reticle/40"
-				data-hint="cosmos-reticle"
-			>
-				<span class="absolute left-1/2 top-0 h-3 w-px -translate-x-1/2 bg-cosmos-reticle/60"></span>
-				<span class="absolute bottom-0 left-1/2 h-3 w-px -translate-x-1/2 bg-cosmos-reticle/60"></span>
-				<span class="absolute left-0 top-1/2 h-px w-3 -translate-y-1/2 bg-cosmos-reticle/60"></span>
-				<span class="absolute right-0 top-1/2 h-px w-3 -translate-y-1/2 bg-cosmos-reticle/60"></span>
-			</div>
-			<div
-				bind:this={progressRing}
-				class="absolute left-1/2 top-1/2 -ml-9 -mt-9 size-18 opacity-0"
-			>
-				<svg
-					class="size-full -rotate-90"
-					viewBox="0 0 72 72"
-				>
-					<circle
-						class="stroke-white/10"
-						cx="36"
-						cy="36"
-						fill="none"
-						r="32"
-						stroke-width="1.5"
-					/>
-					<circle
-						class="stroke-cosmos-reticle [stroke-dashoffset:calc(1-var(--progress,0))]"
-						cx="36"
-						cy="36"
-						fill="none"
-						pathLength="1"
-						r="32"
-						stroke-dasharray="1"
-						stroke-linecap="round"
-						stroke-width="2"
-					/>
-				</svg>
-			</div>
-			<div
-				bind:this={arrow}
-				class="absolute left-1/2 top-1/2 -ml-4 -mt-4 text-cosmos-reticle opacity-0 transition-opacity"
-			>
-				<ChevronRight size={32} />
-			</div>
-			<div class="absolute inset-x-0 bottom-(--cosmos-dock-height) flex flex-col items-center gap-3 px-16 pt-6 pb-3 md:px-6 lg:pb-6">
-				<p class={['max-w-sm text-center text-xs [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]', view?.faint ? 'text-cosmos-reticle' : 'text-white/70']}>
-					{#if view?.faint}
-						Too faint at this zoom, pinch or scroll to zoom in on it.
-					{:else if system}
-						Find the Sun and keep it inside the reticle until the ring fills. Pinch or scroll to zoom.
-					{:else}
-						Keep the signal inside the reticle until the ring fills. Pinch or scroll to zoom.
-					{/if}
-				</p>
-				{@render hudButton({
-					class: 'pointer-events-auto',
-					icon: X,
-					label: 'Stop observing',
-					labelled: 'always',
-					onclick: () => view?.stopObserving(),
-				})}
-			</div>
-		</div>
+		<Reticle
+			bind:arrow
+			colonySky={system !== null}
+			faint={view?.faint ?? false}
+			{observing}
+			onStop={() => view?.stopObserving()}
+			bind:progress={progressRing}
+		/>
 
 		{#if failure}
-			<div
-				class="absolute top-1/2 left-1/2 flex w-[min(28rem,calc(100%-2rem))] -translate-1/2 flex-col gap-3 rounded-xl bg-[#0b1430]/95 p-4 text-sm select-text"
-				role="alert"
-			>
-				<p class="font-semibold text-red-300">The 3D view failed to start.</p>
-				<p class="break-words text-white/80">{failure.message}</p>
-				{#if dev && failure.stack}
-					<pre class="max-h-48 overflow-auto rounded bg-black/40 p-2 font-mono text-[11px] whitespace-pre-wrap text-white/60">{failure.stack}</pre>
-				{/if}
-				<div class="flex gap-2">
-					<button
-						class="min-h-11 rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15"
-						onclick={() => {
-							failure = null;
-							attempt++;
-						}}
-					>
-						Try again
-					</button>
-					{#if dev}
-						<button
-							class="min-h-11 rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15"
-							onclick={() => {
-								void navigator.clipboard.writeText(failure?.stack ?? failure?.message ?? '').then(() => (copied = true));
-								setTimeout(() => (copied = false), 1500);
-							}}
-						>
-							{copied ? 'Copied' : 'Copy error'}
-						</button>
-					{/if}
-				</div>
-			</div>
+			<SceneFailure
+				{failure}
+				onRetry={() => {
+					failure = null;
+					attempt++;
+				}}
+			/>
 		{:else if system}
 			<SystemHud scene={system} />
 			{#if shipOpen}
@@ -840,168 +540,15 @@
 					/>
 				</div>
 			{/if}
-			<div
-				class={[
-					'pointer-events-none absolute inset-x-0 bottom-(--cosmos-dock-height) flex-col items-center gap-2 px-16 pt-6 pb-3 md:px-6 lg:pb-6 *:pointer-events-auto',
-					shipOpen ? 'hidden' : selected || skyOpen ? 'hidden md:flex' : 'flex',
-				]}
-			>
-				{#if next && cosmosManager.canObserve}
-					{const observable = $derived(atoms >= gameManager.observationCost)}
-					<ActionButton
-						cost={{ affordable: observable, amount: gameManager.observationCost, currency: CurrenciesTypes.ATOMS }}
-						disabled={!observable}
-						icon={Telescope}
-						label="Observe the sky"
-						onclick={() => scene?.observe(next.id, () => gameManager.startObservation())}
-						pulse={actionable && observable}
-					/>
-					<p class="max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">A faint signal waits somewhere in the night sky. Tap an object to study it.</p>
-				{:else if next || (instrument && !research && !cosmosManager.apertureMaxed)}
-					{const widening = $derived(cosmosManager.wideningMs > 0)}
-					{const widenable = $derived(starlight >= cosmosManager.nextApertureCost)}
-					<ActionButton
-						busyMs={widening ? APERTURE_WIDEN_MS : 0}
-						cost={widening ? undefined : { affordable: widenable, amount: cosmosManager.nextApertureCost, currency: CurrenciesTypes.STARLIGHT }}
-						disabled={widening || !widenable}
-						label={widening ? 'Widening the aperture…' : 'Widen the aperture'}
-						onclick={event => cosmosManager.purchaseAperture() && cosmosFx.aperture(event)}
-						pulse={actionable && !widening && widenable}
-					>
-						{#snippet tile()}
-							<Iris
-								durationMs={widening ? APERTURE_WIDEN_MS : 0}
-								progress={1 - cosmosManager.wideningMs / APERTURE_WIDEN_MS}
-								size={28}
-							/>
-						{/snippet}
-					</ActionButton>
-					<p class="max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">
-						{#if next}
-							The next signal shines at magnitude {formatMagnitude(next.magnitude)}, your sight reaches {formatMagnitude(cosmosManager.limit)}.
-						{:else}
-							{instrument?.name} needs your sight at magnitude {formatMagnitude(cosmosManager.instrument.reach)}, it reaches {formatMagnitude(cosmosManager.limit)}.
-						{/if}
-					</p>
-					{#if !next && instrument}
-						<TableLink
-							class={TABLE_LINK}
-							instrumentId={instrument.id}
-						/>
-					{/if}
-				{:else if research}
-					{const researched = $derived(COSMOS_INSTRUMENTS.find(item => item.id === research.id)!)}
-					{const progress = $derived(1 - research.leftMs / researched.researchMs)}
-					<div
-						class="relative flex h-16 w-full max-w-sm items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 pl-2 pr-4 ring-1 ring-cosmos-workshop/40"
-						role="status"
-					>
-						<Blueprint
-							class="size-12"
-							id={researched.id}
-							{progress}
-						/>
-						<span class="flex min-w-0 flex-1 flex-col">
-							<span class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Building · {Math.floor(progress * 100)}%</span>
-							<span class="truncate text-sm font-semibold">{researched.name}</span>
-						</span>
-						<span class="shrink-0 whitespace-nowrap font-mono text-sm tabular-nums text-cosmos-workshop">{formatDuration(research.leftMs)}</span>
-						<span
-							class="absolute inset-x-0 top-0 h-0.5 origin-left bg-cosmos-workshop transition-transform duration-1000 ease-linear"
-							style:transform="scaleX({progress})"
-						></span>
-					</div>
-					<p class="max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">The workshop lights up on the Earth while it works. {researched.description}</p>
-					<TableLink
-						class={TABLE_LINK}
-						instrumentId={researched.id}
-					/>
-				{:else if instrument}
-					{const buildable = $derived(starlight >= instrument.cost)}
-					<ActionButton
-						cost={{ affordable: buildable, amount: instrument.cost, currency: CurrenciesTypes.STARLIGHT }}
-						disabled={!buildable}
-						hint="cosmos-instrument"
-						icon={Telescope}
-						label={instrument.name}
-						onclick={event => cosmosManager.purchaseInstrument(instrument.id) && cosmosFx.instrument(event)}
-						pulse={actionable && buildable}
-					/>
-					<p class="max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{instrument.tool ? '' : 'Your instruments have found everything they can. '}{instrument.description}</p>
-					<TableLink
-						class={TABLE_LINK}
-						instrumentId={instrument.id}
-					/>
-				{:else}
-					<p class="max-w-md text-center text-sm text-white/70 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">Every object your instruments can see is in your sky.</p>
-				{/if}
-			</div>
-		{:else if mode === 'discovery' && revealed}
-			<div class="absolute inset-x-0 bottom-(--cosmos-dock-height) flex justify-center p-3 sm:p-4">
-				<article
-					class="discovery-card flex w-full max-w-sm flex-col gap-3 rounded-xl bg-cosmos-hud/95 p-5 shadow-2xl ring-1 ring-white/10"
-					onanimationstart={event => cosmosFx.discovery(event.currentTarget, revealed.color)}
-				>
-					<div>
-						<p class="text-[10px] font-semibold uppercase tracking-widest text-cosmos-signal">New discovery</p>
-						<h2
-							class="text-2xl font-bold"
-							style:color={revealed.color}
-						>
-							{revealed.name}
-						</h2>
-						<p class="text-xs text-white/50">{revealed.year} · {revealed.discoverer}</p>
-					</div>
-					<p class="text-sm text-white/75">{revealed.fact}</p>
-					<p class="flex items-center justify-between gap-2 text-sm">
-						<span class="font-semibold text-white">+{Math.round(revealed.boost.amount * 100)}% {revealed.boost.label}</span>
-						<span class="flex items-center gap-1 font-mono tabular-nums text-cosmos-starlight">
-							<Currency
-								name={CurrenciesTypes.STARLIGHT}
-								size={14}
-							/>
-							+{formatNumber(cosmosManager.starlightOf(revealed.id))}/s
-						</span>
-					</p>
-					<SiteLine objectId={revealed.id} />
-					<ActionButton
-						class="w-full"
-						icon={ChevronRight}
-						label="Continue"
-						onclick={() => scene?.continue()}
-					/>
-				</article>
-			</div>
-		{:else if mode === 'discovery' && chartedStar}
-			{@const kind = STAR_KINDS[chartedStar.kind]}
-			{@const supported = SUPPORTED_BY_HULL.includes(chartedStar.kind)}
-			<div class="absolute inset-x-0 bottom-(--cosmos-dock-height) flex justify-center p-3 sm:p-4">
-				<article
-					class="discovery-card flex w-full max-w-sm flex-col gap-3 rounded-xl bg-cosmos-hud/95 p-5 shadow-2xl ring-1 ring-white/10 [--card-delay:0.3s]"
-					onanimationstart={event => cosmosFx.discovery(event.currentTarget, starColor(chartedStar))}
-				>
-					<div>
-						<p class="text-[10px] font-semibold uppercase tracking-widest text-cosmos-signal">Star measured · {galaxyManager.charts.length} / {CHARTS_NEEDED}</p>
-						<h2
-							class="text-2xl font-bold"
-							style:color={starColor(chartedStar)}
-						>
-							{chartedStar.name}
-						</h2>
-						<p class="text-xs text-white/50">{chartedStar.spectral} · {kind.label} · {chartedStar.distance.toFixed(1)} light-years</p>
-					</div>
-					<p class="text-sm text-white/75">{kind.text}</p>
-					<p class={['text-sm font-semibold', supported ? 'text-cosmos-reticle' : 'text-white/50']}>
-						{supported ? 'Calm enough for the Orion hull.' : 'Too harsh for this hull.'}
-					</p>
-					<ActionButton
-						class="w-full"
-						icon={Rocket}
-						label="Back to the shipyard"
-						onclick={() => scene?.continue()}
-					/>
-				</article>
-			</div>
+			<SkyActions
+				{actionable}
+				{scene}
+				selected={!!selected}
+				{shipOpen}
+				{skyOpen}
+			/>
+		{:else if mode === 'discovery'}
+			<DiscoveryCard {scene} />
 		{/if}
 
 		{#if mapOpen}
@@ -1014,19 +561,8 @@
 </div>
 
 <style>
-	.discovery-card {
-		animation: card-in 0.7s var(--card-delay, 1.8s) cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
-	}
-
 	.starlight-popup {
 		animation: starlight-rise 1.2s ease-out both;
-	}
-
-	@keyframes card-in {
-		from {
-			opacity: 0;
-			transform: translateY(24px) scale(0.96);
-		}
 	}
 
 	@keyframes starlight-rise {
