@@ -1,16 +1,13 @@
-import { Box3, BoxGeometry, BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, Matrix4, Quaternion, SphereGeometry, Vector3 } from 'three/webgpu';
+import { Box3, BoxGeometry, type BufferGeometry, CylinderGeometry, Group, SphereGeometry, Vector3 } from 'three/webgpu';
 import { PART_IDS, type PartId } from '#data/starship.js';
 import { accented, Buildable } from './buildable.js';
+import { cone, panel, QUARTER_TURN, RADIAL, revolve, rod, strut } from './shapes.js';
 import { loadShipOcclusion } from './shipOcclusion.js';
-import { UP } from './space.js';
 
 export type ShipParts = Readonly<Record<PartId, number>>;
 
 /** Over half an Earth radius, far out of scale on purpose so the ship can be seen next to the Earth. */
 export const SHIP_LENGTH = 0.75;
-const QUARTER_TURN = Math.PI / 2;
-/** Sides of a round part, each one a line of its wireframe: more of them fill the cage in. */
-const RADIAL = 24;
 /** Angles around the ship's axis (0 is +Y, a quarter turn is +Z) of the parts that sit between the axes. */
 const DIAGONALS = [1, 3, 5, 7].map(i => (i * Math.PI) / 4);
 const AXES = [0, 1, 2, 3].map(i => i * QUARTER_TURN);
@@ -20,53 +17,6 @@ const AXES = [0, 1, 2, 3].map(i => i * QUARTER_TURN);
  * (`SINK`) or stops short of it, because two coplanar faces flicker against each other, the wireframe lines included.
  */
 const SINK = 0.01;
-
-/** Cylinder along the ship's +X axis from `from` to `to`. Three's cylinders stand along Y, so the geometry is turned, not the mesh. */
-const rod = (radius: number, from: number, to: number, radial = RADIAL) =>
-	new CylinderGeometry(radius, radius, to - from, radial).rotateZ(-QUARTER_TURN).translate((from + to) / 2, 0, 0);
-
-/** Cone along +X from `from` to `to`, `rear` wide at the back and `front` at the nose end. */
-const cone = (rear: number, front: number, from: number, to: number, radial = RADIAL) =>
-	new CylinderGeometry(front, rear, to - from, radial).rotateZ(-QUARTER_TURN).translate((from + to) / 2, 0, 0);
-
-type Profile = readonly (readonly [x: number, radius: number])[];
-
-/**
- * Solid of revolution around the ship's X axis, from `[x, radius]` points going from the axis out and back (counterclockwise seen with x
- * to the right and the radius up). Every segment is shaded along its own slope with a hard edge to the next, so a short segment at a rim is
- * a chamfer that catches the light, and a round part still has smooth normals around the axis.
- */
-const revolve = (profile: Profile, radial = RADIAL) => {
-	const [positions, normals, uvs, indices]: [number[], number[], number[], number[]] = [[], [], [], []];
-	for (let i = 0; i + 1 < profile.length; i++) {
-		const [x0, r0] = profile[i];
-		const [x1, r1] = profile[i + 1];
-		const size = Math.hypot(x1 - x0, r1 - r0);
-		const [nx, nr] = [-(r1 - r0) / size, (x1 - x0) / size];
-		const first = positions.length / 3;
-		for (let k = 0; k <= radial; k++) {
-			const [cos, sin] = [Math.cos((k / radial) * Math.PI * 2), Math.sin((k / radial) * Math.PI * 2)];
-			positions.push(x0, r0 * cos, r0 * sin, x1, r1 * cos, r1 * sin);
-			normals.push(nx, nr * cos, nr * sin, nx, nr * cos, nr * sin);
-			uvs.push(k / radial, 0, k / radial, 1);
-			if (k < radial) indices.push(first + 2 * k, first + 2 * k + 2, first + 2 * k + 1, first + 2 * k + 1, first + 2 * k + 2, first + 2 * k + 3);
-		}
-	}
-	return new BufferGeometry()
-		.setAttribute('position', new Float32BufferAttribute(positions, 3))
-		.setAttribute('normal', new Float32BufferAttribute(normals, 3))
-		.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
-		.setIndex(indices);
-};
-
-/** Box of `length` along X, `radial` outward and `across` sideways, its center `radius` out from the axis at `angle`. */
-const panel = (length: number, radial: number, across: number, x: number, radius: number, angle: number) =>
-	new BoxGeometry(length, radial, across).rotateX(angle).translate(x, radius * Math.cos(angle), radius * Math.sin(angle));
-
-const strut = (from: Vector3, to: Vector3, radius = 0.012) =>
-	new CylinderGeometry(radius, radius, from.distanceTo(to), 6).applyMatrix4(
-		new Matrix4().compose(new Vector3().lerpVectors(from, to, 0.5), new Quaternion().setFromUnitVectors(UP, to.clone().sub(from).normalize()), new Vector3(1, 1, 1)),
-	);
 
 /** Shock absorbers from inside the pusher plate to inside the pulse unit magazine. */
 const absorbers = () =>

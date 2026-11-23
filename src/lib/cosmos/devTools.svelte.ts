@@ -135,7 +135,7 @@ export function cosmosWebGL(on = true) {
 
 /**
  * The tools that read and write game state only, so they work over any scene: the Solar System's or a star system's. They stay installed
- * until the page closes, `cosmosSky` drives the star system in `cosmosDev.system`. Returns the call that lets go of that system when it is disposed.
+ * until the page closes, `cosmosOutposts` and `cosmosSky` drive the star system in `cosmosDev.system`. Returns the call that lets go of that system when it is disposed.
  */
 export function installStateTools(system?: SystemScene) {
 	if (system) cosmosDev.system = system;
@@ -146,6 +146,7 @@ export function installStateTools(system?: SystemScene) {
 		cosmosPiece: finishPiece,
 		cosmosReady: readyShip,
 		cosmosShipyard: unlockShipyard,
+		cosmosOutposts: (fraction = 1) => cosmosDev.system?.setPieces([fraction, fraction, fraction, fraction]),
 		cosmosSky: () => cosmosDev.system?.observeSun() ?? false,
 		cosmosTrip: finishTrip,
 		cosmosWebGL,
@@ -188,13 +189,15 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
  * - `cosmosHome()` parks the ship by the Earth, see `backToSol`
  * - `cosmosTrip()` ends the trip between two bodies now, see `finishTrip`
  * - `cosmosPiece()` ends the colony piece under way now, see `finishPiece`
+ * - `cosmosOutposts(fraction?)` shows the station and the base of the star system on screen with every piece built to `fraction` (1 by default),
+ *   see `SystemScene.setPieces`
  * - `cosmosSky()` flies to the colony world of the star system on screen and looks for the Sun, false anywhere else, see `SystemScene.observeSun`
  * - `cosmosWorlds(options?)` bakes the generated worlds in a full-screen viewer of its own, one per archetype or those of `options.star`, and
  *   returns the timings and a `close()` that frees them (also Escape), see `showWorlds`. The Cosmos stops drawing meanwhile.
  * - `cosmosWebGL(on?)` draws the star systems with WebGL 2 from the next reload, which a screenshot captures, see `cosmosWebGL`
  * `chart` is the Cosmos view's own start of a chart observation, `zoomOut` replays the star map opened by zooming out of the system.
  * The ones that only touch game state (`cosmosHome`, `cosmosLand`, `cosmosLaunch`, `cosmosPiece`, `cosmosReady`, `cosmosShipyard`, `cosmosTrip`, `cosmosWebGL`) also exist
- * over a star system, see `installStateTools`, which also gives `cosmosSky` the scene it drives. Returns the uninstall to call when the scene is disposed.
+ * over a star system, see `installStateTools`, which also gives `cosmosOutposts` and `cosmosSky` the scene they drive. Returns the uninstall to call when the scene is disposed.
  * @example cosmosStartupBench(21, { baked: [], live: ['sky', 'sun'] })
  * @example await cosmosWorlds({ star: 'epsilon_indi', quality: 'low' })
  */

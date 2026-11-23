@@ -153,8 +153,11 @@ const COLONY_CLOSEST = 1.15;
 const BODY_CLOSEST = 1.6;
 /** Distance, in radii of the colony world, of the camera that looks down on the base. */
 const BASE_VIEW = 2.4;
-/** The station circles the colony world at this many of its radii. */
+/** How far the camera over the base leans toward the star, in units of its distance from the world's center. It looks at the center, so the larger the lean the farther the base sits off the view axis: 0.2 keeps it within 8 degrees, on a portrait phone the frame is 12 wide. */
+const BASE_TILT = 0.2;
+/** The station circles the colony world at this many of its radii, and never nearer than `STATION_CLEARANCE` above it: the station is 0.4 across, a small moon's radii would put it inside the surface. */
 const STATION_RADII = 1.6;
+const STATION_CLEARANCE = 0.55;
 const STATION_SECONDS = 90;
 /** Widest view around a body, in its radii, or in the reach of its moons' orbits: past it the camera pulls out to the whole system. */
 const WIDEST_RADII = 40;
@@ -1038,14 +1041,14 @@ export class SystemScene {
 		this.#controls.update();
 	}
 
-	/** Above the base, tilted toward the star so the base is lit, looking down on the world. */
+	/** Above the base, leaning toward the star by `BASE_TILT` for a view of its sides, looking down on the world. */
 	#overBase() {
 		const { out, toStar } = this.#baseView;
 		const center = this.#bodies[this.#colony].group.position;
 		this.#base.group.getWorldPosition(out).sub(center).normalize();
 		toStar.copy(center).negate().normalize();
 		return out
-			.addScaledVector(toStar, 0.5)
+			.addScaledVector(toStar, BASE_TILT)
 			.normalize()
 			.multiplyScalar(BASE_VIEW * this.#looks[this.#colony].radius)
 			.add(center);
@@ -1099,9 +1102,9 @@ export class SystemScene {
 		this.#dot.visible = colony && !near;
 		if (!colony) return;
 		const angle = (this.#simTime / STATION_SECONDS) * TURN;
-		const reach = STATION_RADII * radius;
+		const reach = Math.max(STATION_RADII * radius, radius + STATION_CLEARANCE);
 		this.#station.group.position.set(Math.cos(angle) * reach, Math.sin(angle) * reach * 0.3, Math.sin(angle) * reach * 0.95).add(center);
-		this.#station.group.rotation.x = angle * 8;
+		this.#station.rotor.rotation.x = angle * 8;
 		if (near) return;
 		/** Lifted off the surface so the world's own depth doesn't hide it. */
 		const { position } = this.#dot;

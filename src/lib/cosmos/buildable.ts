@@ -164,6 +164,11 @@ export interface Look {
 	crinkle?: number;
 	/** 0 for matt paint to 1 for polished metal: strength and tightness of the sun's glint and of the reflection of the Earth. */
 	gloss?: number;
+	/**
+	 * For a part standing on a surface at local x = 0 with its up along +x (build axis `'x'`): faces darken toward that surface over this height,
+	 * which stands in for the occlusion of a model without a volume, and the build sweep starts there, its footing below is underground.
+	 */
+	ground?: number;
 	/** `false` for a model other than the ship: the ship's occlusion volume covers its own space, so anything else reads it at random places. */
 	occlusion?: false;
 	/** Radius of the soot burnt onto the faces that look backward, darkest at the axis. */
@@ -174,6 +179,17 @@ export interface Look {
 	windows?: { count: number; x: readonly [from: number, to: number] };
 }
 
+/** Smallest and largest distance from the x axis over the vertices of a geometry. */
+const reachOf = ({ attributes: { position } }: BufferGeometry) => {
+	let [near, far] = [Infinity, 0];
+	for (let i = 0; i < position.count; i++) {
+		const distance = Math.hypot(position.getY(i), position.getZ(i));
+		near = Math.min(near, distance);
+		far = Math.max(far, distance);
+	}
+	return [near, far] as const;
+};
+
 const padded = (values: readonly number[] = [], size: number) => Array.from({ length: size }, (_, i) => values[i] ?? FAR);
 
 /** Marks every vertex of a piece to be drawn in its part's accent color. */
@@ -181,7 +197,7 @@ export const accented = (geometry: BufferGeometry) => geometry.setAttribute('acc
 
 /**
  * One part of a model with three states: a cyan wireframe (not built), solid metal (built), or metal up to a front moving along the
- * `axis` with the wireframe beyond it. The geometries are merged once, the build is a shader mask driven by `progress`. The metal is
+ * `axis` (`'r'` is the distance from the x axis, a sweep from the hub out) with the wireframe beyond it. The geometries are merged once, the build is a shader mask driven by `progress`. The metal is
  * painted in the shader (clean paint, a few seams, light from the Sun and the Earth, no texture): everything that differs between
  * parts is a uniform, so the parts built along the same axis share one shader. The occlusion of the whole ship comes from one volume
  * (`useOcclusionVolume`), which darkens the light of the sky and, less, the Sun's, in the creases.
@@ -193,14 +209,20 @@ export class Buildable {
 	readonly mesh: Mesh<BufferGeometry, MeshBasicNodeMaterial>;
 	readonly progress = uniform(0).setName('shipProgress');
 
-	constructor(geometries: BufferGeometry[], axis: 'x' | 'y', { accent, band = [1, -1], base, cells, crinkle: ripple = 0, gloss = 0.1, occlusion: sampled, scorch = 0, seams = {}, windows }: Look) {
+	constructor(
+		geometries: BufferGeometry[],
+		axis: 'r' | 'x' | 'y',
+		{ accent, band = [1, -1], base, cells, crinkle: ripple = 0, gloss = 0.1, ground, occlusion: sampled, scorch = 0, seams = {}, windows }: Look,
+	) {
 		for (const geometry of geometries) if (!geometry.hasAttribute('accent')) geometry.setAttribute('accent', new Float32BufferAttribute(new Float32Array(geometry.attributes.position.count), 1));
 		const merged = mergeGeometries(geometries);
 		merged.computeBoundingBox();
 		const { max: top, min: bottom } = merged.boundingBox!;
-		const progressAlong = positionLocal[axis];
+		/** The `'r'` front is a cylinder around x, so it holds still while the part spins around x. */
+		const progressAlong = axis === 'r' ? radius : positionLocal[axis];
+		const [low, high] = axis === 'r' ? reachOf(merged) : [bottom[axis], top[axis]];
 		/** Uniforms, not constants: parts built along the same axis then share one shader and one pipeline instead of compiling their own. */
-		const [from, to] = [uniform(bottom[axis] - MARGIN), uniform(top[axis] + MARGIN)];
+		const [from, to] = [uniform((ground === undefined ? low : 0) - MARGIN), uniform(high + MARGIN)];
 		const front = mix(from, to, this.progress);
 		/** Zero at 0 and 1, where nothing is being built. */
 		const building = smoothstep(0, 0.02, this.progress).mul(oneMinus(smoothstep(0.98, 1, this.progress)));
@@ -270,7 +292,10 @@ export class Buildable {
 		const sheen = mix(vec3(1), surface.mul(1.3), shine);
 		const earthLight = saturate(dot(normal, toEarth).mul(0.5).add(0.5)).pow(2);
 		/** Half the paint colour as the albedo of the bounce: at full value white paint gets back nearly all the light a crease loses (0.6 reads 0.87), and the occlusion stops showing on the pale parts. */
-		const open = mix(1, occlusion, uniform(sampled === false ? 0 : 1));
+		const rise = uniform(ground ?? 0);
+		/** Faces darken toward the surface a grounded part stands on, 1 for a part without `ground`. */
+		const contact = mix(1, mix(0.5, 1, smoothstep(0, max(rise, 1e-4), p.x)), step(1e-6, rise));
+		const open = mix(1, occlusion, uniform(sampled === false ? 0 : 1)).mul(contact);
 		const shade = multiBounce(open, saturate(surface).mul(0.5));
 		/** The light of the Sun is blocked less than the light of the sky, so the creases of the sunlit side keep most of their brightness. */
 		const directShade = mix(vec3(1), shade, 0.6);

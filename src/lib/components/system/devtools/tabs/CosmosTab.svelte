@@ -283,6 +283,9 @@
 		<button class={btn} disabled={!cosmosDev.system} onclick={() => cosmosDev.system?.observeSun()} title="Flies to the colony world of the star system on screen and looks for the Sun, from a settled view">
 			Colony sky
 		</button>
+		<button class={btn} disabled={!cosmosDev.system} onclick={() => cosmosDev.system?.setPieces([1, 1, 1, 1])} title="Shows the station and the base of the star system on screen fully built">
+			Show outposts
+		</button>
 		<button class={btn} onclick={backToSol}>Back to Sol</button>
 		<button class={btn} onclick={() => galaxyManager.loadState(structuredClone(statsConfig.galaxy.defaultValue))}>Reset</button>
 	</div>
