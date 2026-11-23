@@ -5,7 +5,7 @@
 	import { GUEST_STARS } from '#data/guestStars.js';
 	import { SITE_IDS, SITES } from '#data/sites.js';
 	import { STAR_KINDS, starColor, STARS_BY_ID } from '#data/stars.js';
-	import { CHARTS_NEEDED, SUPPORTED_BY_HULL } from '#data/starship.js';
+	import { CHARTS_NEEDED, DRIVE, flightLeft, flightProgress, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { AmbientField } from '#helpers/canvas/AmbientField.js';
 	import { particlesEnabled } from '#helpers/canvas/CanvasLoop.js';
 	import { cosmosFx } from '#helpers/cosmosFx.js';
@@ -37,7 +37,7 @@
 	import Currency from '#components/ui/Currency.svelte';
 	import Switch from '#components/ui/Switch.svelte';
 	import { ChevronRight, Contrast, FlaskRound, Gauge, List, Map as MapIcon, Orbit, Rocket, Settings2, Telescope, X } from '@lucide/svelte';
-	import { type Component, onMount, untrack } from 'svelte';
+	import { type Component, onMount, tick, untrack } from 'svelte';
 	import { cubicIn } from 'svelte/easing';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -113,6 +113,7 @@
 				onShip: () => {
 					if (galaxyManager.unlocked && galaxyManager.introSeen && !realmManager.shipIntroPlaying) realmManager.cosmosPanel = 'ship';
 				},
+				onZoomOut: zoomToMap,
 				...getJSON<CosmosView>(VIEW_KEY, { orbits: true, realistic: false }),
 				ship,
 				timestamps: dev,
@@ -122,7 +123,10 @@
 			scene = instance;
 			cosmosFx.canvas = target;
 			cosmosFx.scene = instance;
-			uninstall = tools?.installDevTools(instance, startChart);
+			uninstall = tools?.installDevTools(instance, startChart, () => {
+				realmManager.cosmosPanel = null;
+				tick().then(zoomToMap);
+			});
 		})().catch((error: unknown) => (failure = error instanceof Error ? error.message : String(error)));
 		return () => {
 			disposed = true;
@@ -166,7 +170,7 @@
 
 	let pointer = $state({ x: 0, y: 0 });
 	const hovered = $derived(scene?.hovered ? COSMOS_OBJECTS_BY_ID[scene.hovered] : null);
-	const chartLabel = $derived(scene?.chartLabel ? { name: STARS_BY_ID[scene.chartLabel.id].name, x: scene.chartLabel.x, y: scene.chartLabel.y } : null);
+	const chartLabel = $derived(scene?.chartLabel ? { star: STARS_BY_ID[scene.chartLabel.id], x: scene.chartLabel.x, y: scene.chartLabel.y } : null);
 
 	const mode = $derived(scene?.mode);
 	const next = $derived(cosmosManager.nextDiscovery);
@@ -177,7 +181,13 @@
 	const revealed = $derived(scene?.revealed ? COSMOS_OBJECTS_BY_ID[scene.revealed] : null);
 	const selected = $derived(mode === 'overview' ? scene?.selected : null);
 	const mapOpen = $derived(realmManager.cosmosPanel === 'map');
+	/** The open map, so the dock's Map button closes it through its own fade instead of cutting it. */
+	let mapPanel = $state<ReturnType<typeof MapPanel>>();
 	const shipOpen = $derived(realmManager.cosmosPanel === 'ship');
+	/** Zooming out of the widest view leaves for the stars, once the map has a measured star to show. */
+	function zoomToMap() {
+		if (galaxyManager.charts.length > 0 && !realmManager.shipIntroPlaying) realmManager.openMap();
+	}
 	const chartedStar = $derived(scene?.revealed ? STARS_BY_ID[scene.revealed] : undefined);
 
 	/** Closed on phones, the sheet would cover the main action. */
@@ -352,7 +362,7 @@
 
 <!-- The desktop side nav stays reachable on the left. -->
 <div
-	class="fixed inset-x-0 bottom-[var(--mobile-dock-height,0px)] z-45 select-none bg-cosmos-sky text-white lg:left-18"
+	class="fixed inset-x-0 bottom-[var(--mobile-dock-height,0px)] z-45 select-none bg-black text-white lg:left-18"
 	style:top="var(--banner-height)"
 	in:lookUp|global
 	out:lookUp|global={{ duration: 600, easing: cubicIn }}
@@ -402,13 +412,42 @@
 		{/if}
 
 		{#if chartLabel && !realmManager.shipIntroPlaying}
-			<p
-				class="pointer-events-none fixed z-10 -translate-x-1/2 rounded-md bg-cosmos-hud/95 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shadow-lg ring-1 ring-white/10"
-				style:left="clamp(4.5rem, {chartLabel.x}px, 100vw - 4.5rem)"
+			{@const star = chartLabel.star}
+			{@const flight = galaxyManager.flight?.to === star.id ? galaxyManager.flight : null}
+			<div
+				class="pointer-events-none fixed z-10 flex -translate-x-1/2 flex-col gap-0.5 rounded-md bg-cosmos-hud/95 px-2.5 py-1.5 text-xs whitespace-nowrap shadow-lg ring-1 ring-white/10"
+				style:left="clamp(6rem, {chartLabel.x}px, 100vw - 6rem)"
 				style:top="{chartLabel.y + 18}px"
 			>
-				{chartLabel.name}
-			</p>
+				<span
+					class="font-semibold"
+					style:color={starColor(star)}>{star.name}</span
+				>
+				<span class="text-[11px] text-white/50 tabular-nums">{star.distance.toFixed(1)} ly · {star.spectral}</span>
+				{#if flight}
+					<span class="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-cosmos-workshop tabular-nums">
+						<Rocket
+							aria-hidden="true"
+							size={11}
+						/>
+						{DRIVE.name} on the way, {formatDuration(flightLeft(flight, gameManager.tickTime))} left
+					</span>
+					<span class="h-0.5 overflow-hidden rounded-full bg-white/10">
+						<span
+							class="block h-full origin-left bg-cosmos-workshop"
+							style:transform="scaleX({flightProgress(flight, gameManager.tickTime)})"
+						></span>
+					</span>
+				{:else if galaxyManager.flight === null && galaxyManager.location === star.id}
+					<span class="text-[11px] font-medium text-cosmos-reticle">The ship is here</span>
+				{:else if !galaxyManager.charts.includes(star.id)}
+					<span class="text-[11px] text-white/40">Not measured yet</span>
+				{:else if SUPPORTED_BY_HULL.includes(star.kind)}
+					<span class="text-[11px] text-[#ffe9c4]/80">Calm, the hull holds</span>
+				{:else}
+					<span class="text-[11px] text-white/50">{STAR_KINDS[star.kind].label}, too harsh for the hull</span>
+				{/if}
+			</div>
 		{/if}
 
 		{#each popups as popup (popup.key)}
@@ -531,7 +570,7 @@
 								label: 'Map',
 								labelled: 'md',
 								onclick: () => {
-									if (mapOpen) realmManager.cosmosPanel = null;
+									if (mapOpen) mapPanel?.close();
 									else realmManager.openMap();
 									settingsOpen = false;
 								},
@@ -850,7 +889,10 @@
 		{/if}
 
 		{#if mapOpen}
-			<MapPanel onClose={() => (realmManager.cosmosPanel = null)} />
+			<MapPanel
+				bind:this={mapPanel}
+				onClose={() => (realmManager.cosmosPanel = null)}
+			/>
 		{/if}
 	</div>
 </div>

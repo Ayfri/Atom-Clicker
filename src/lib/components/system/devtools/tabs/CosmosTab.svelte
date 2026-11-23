@@ -253,6 +253,7 @@
 		<button class={btn} disabled={!galaxyManager.flight} onclick={landNow} title="Ends the flight now, with the landing run and toast">Land now</button>
 		<button class={btn} disabled={!cosmosDev.hyperspace} onclick={() => cosmosDev.hyperspace?.('depart')} title="Open the star map first">Replay hyperspace</button>
 		<button class={btn} disabled={!cosmosDev.hyperspace} onclick={() => cosmosDev.hyperspace?.('arrive')} title="Open the star map first">Replay arrival</button>
+		<button class={btn} disabled={!cosmosDev.zoomOut || galaxyManager.charts.length === 0} onclick={() => cosmosDev.zoomOut?.()} title="Needs a measured star">Replay zoom to map</button>
 		<button class={btn} onclick={backToSol}>Back to Sol</button>
 		<button class={btn} onclick={() => galaxyManager.loadState(structuredClone(statsConfig.galaxy.defaultValue))}>Reset</button>
 	</div>

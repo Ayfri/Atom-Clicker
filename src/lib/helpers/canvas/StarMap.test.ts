@@ -6,60 +6,69 @@ const NO_PAN = { x: 0, y: 0 };
 
 const view = (tilt: number, yaw: number): MapView => ({ tilt, yaw, zoom: 1 });
 
-const point = (id: string, x: number, y: number, depth = 0): Projected => ({ depth, footY: y, id, x, y });
+const point = (id: string, x: number, y: number, depth = 0): Projected => ({ depth, footX: x, footY: y, id, scale: 1, x, y });
 
 const label = (x: number, y: number, always = false, gap = 0): Label => ({ align: 'left', always, gap, height: 12, hidden: false, textX: 0, textY: 0, width: 40, x, y });
 
+const SOL = [0, 0, 0] as const;
+
 describe('star map projection', () => {
-	test('the foot of a plane point at the reach lands on the reach ellipse whatever the view angles', () => {
+	test('a point on the plane through the focus is its own foot whatever the view angles', () => {
+		const focus = STARS_BY_ID.tau_ceti.position;
 		for (const yaw of [0, 1, 2.5, 4]) {
-			for (const tilt of [0.3, 0.55, 1.2]) {
-				const frame = mapFrame(view(tilt, yaw), 412, 800, { x: 17, y: -9 });
+			for (const tilt of [-1.2, 0.3, 0.55, 1.2]) {
+				const frame = mapFrame(view(tilt, yaw), 412, 800, { x: 17, y: -9 }, focus);
 				for (const angle of [0, 0.7, 2, 3.5, 5.5]) {
-					const projected = project([12 * Math.cos(angle), 0, 12 * Math.sin(angle)], frame);
-					const across = (projected.x - frame.cx) / (frame.scale * 12);
-					const down = (projected.footY - frame.cy) / (frame.scale * 12 * frame.sinTilt);
-					expect(across ** 2 + down ** 2).toBeCloseTo(1, 9);
+					const projected = project([12 * Math.cos(angle), focus[1], 12 * Math.sin(angle)], frame);
+					expect(projected.footX).toBeCloseTo(projected.x, 9);
+					expect(projected.footY).toBeCloseTo(projected.y, 9);
 				}
 			}
 		}
 	});
 
-	test('the foot of Tau Ceti lands on the ellipse of its distance to the Sun in the plane', () => {
-		const [x, , z] = STARS_BY_ID.tau_ceti.position;
-		const radius = Math.hypot(x, z);
-		for (const yaw of [0, 1, 2.5, 4]) {
-			const frame = mapFrame(view(0.55, yaw), 412, 800, NO_PAN);
-			const projected = project(STARS_BY_ID.tau_ceti.position, frame);
-			const across = (projected.x - frame.cx) / (frame.scale * radius);
-			const down = (projected.footY - frame.cy) / (frame.scale * radius * frame.sinTilt);
-			expect(across ** 2 + down ** 2).toBeCloseTo(1, 9);
-		}
+	test('the focus projects to the centre with depth 0, at the zoom-1 scale that fits the map', () => {
+		const focus = STARS_BY_ID.tau_ceti.position;
+		const frame = mapFrame(view(0.55, 2.5), 412, 800, { x: 30, y: -20 }, focus);
+		const projected = project(focus, frame);
+		expect(projected.x).toBeCloseTo(frame.cx, 9);
+		expect(projected.y).toBeCloseTo(frame.cy, 9);
+		expect(projected.depth).toBeCloseTo(0, 9);
+		expect(projected.scale).toBeCloseTo(412 / 27, 9);
 	});
 
-	test('the Sun projects to the centre with depth 0', () => {
-		const frame = mapFrame(view(0.55, 2.5), 412, 800, { x: 30, y: -20 });
-		const sun = project([0, 0, 0], frame);
-		expect(sun.x).toBeCloseTo(frame.cx, 9);
-		expect(sun.y).toBeCloseTo(frame.cy, 9);
-		expect(sun.depth).toBeCloseTo(0, 9);
+	test('a star nearer the camera than the focus draws with more pixels per light-year, and zooming in deepens the gap', () => {
+		const ratio = (zoom: number) => {
+			const frame = mapFrame({ tilt: 0.55, yaw: 0, zoom }, 412, 800, NO_PAN);
+			return project([0, 0, 6], frame).scale / project([0, 0, -6], frame).scale;
+		};
+		expect(ratio(1)).toBeGreaterThan(1.2);
+		expect(ratio(2.5)).toBeGreaterThan(ratio(1));
+	});
+
+	test('a point behind the camera has no scale and lands far off screen', () => {
+		const frame = mapFrame({ tilt: 0, yaw: 0, zoom: 4 }, 412, 800, NO_PAN);
+		const behind = project([0, 0, 30], frame);
+		expect(behind.scale).toBe(0);
+		expect(behind.x).toBeLessThan(-1000);
+		expect(behind.y).toBeLessThan(-1000);
 	});
 
 	test('seen from above, height barely lifts a star off its foot', () => {
 		const frame = mapFrame(view(1.4, 0.3), 412, 800, NO_PAN);
 		const projected = project([3, 3, -2], frame);
-		expect(Math.abs(projected.y - projected.footY)).toBeLessThan(frame.scale * 3 * 0.2);
+		expect(Math.abs(projected.y - projected.footY)).toBeLessThan(projected.scale * 3 * 0.2);
 	});
-
 });
 
 describe('keepInView', () => {
 	const sheet = 300;
 	const free = (angles: MapView, target: readonly [number, number, number], pan = NO_PAN) => project(target, mapFrame(angles, 412, 800, pan));
+	const keep = (target: readonly [number, number, number], angles: MapView) => keepInView(target, SOL, angles, 412, 800, sheet);
 
 	test('a star already in the free area leaves the pan at 0', () => {
 		for (const angles of [view(0.55, 0), view(0.8, 2), view(1.2, 4)]) {
-			expect(keepInView([0, 0, 0], angles, 412, 800, sheet)).toEqual(NO_PAN);
+			expect(keep([0, 0, 0], angles)).toEqual(NO_PAN);
 		}
 	});
 
@@ -67,7 +76,7 @@ describe('keepInView', () => {
 		const target = [0, 0, 14] as const;
 		const angles = view(0.55, 0);
 		expect(free(angles, target).y).toBeGreaterThan(800 - sheet);
-		const pan = keepInView(target, angles, 412, 800, sheet);
+		const pan = keep(target, angles);
 		expect(pan.x).toBe(0);
 		expect(free(angles, target, pan).y).toBeCloseTo(800 - sheet - 48, 9);
 	});
@@ -75,15 +84,15 @@ describe('keepInView', () => {
 	test('a star past the right or the left edge ends at the side margin', () => {
 		const angles = view(0.55, 0);
 		expect(free(angles, [13, 0, 0]).x).toBeGreaterThan(412 - 48);
-		expect(free(angles, [13, 0, 0], keepInView([13, 0, 0], angles, 412, 800, sheet)).x).toBeCloseTo(412 - 48, 9);
-		expect(free(angles, [-13, 0, 0], keepInView([-13, 0, 0], angles, 412, 800, sheet)).x).toBeCloseTo(48, 9);
+		expect(free(angles, [13, 0, 0], keep([13, 0, 0], angles)).x).toBeCloseTo(412 - 48, 9);
+		expect(free(angles, [-13, 0, 0], keep([-13, 0, 0], angles)).x).toBeCloseTo(48, 9);
 	});
 
 	test('whatever the view, a star ends inside the margins and a star already inside is not moved', () => {
 		for (const angles of [view(0.3, 0.5), view(0.8, 2), view(1.4, 3.5)]) {
 			for (const id of ['epsilon_indi', 'tau_ceti', 'sirius']) {
 				const target = STARS_BY_ID[id].position;
-				const pan = keepInView(target, angles, 412, 800, sheet);
+				const pan = keep(target, angles);
 				const before = free(angles, target);
 				const after = free(angles, target, pan);
 				expect(after.x).toBeGreaterThanOrEqual(48 - 1e-9);
@@ -255,6 +264,7 @@ let frames: Map<number, FrameRequestCallback>;
 let handlers: Map<string, (event: unknown) => void>;
 let listenerOptions: Map<string, AddEventListenerOptions>;
 let selections: (string | null)[];
+let zoomIns: number;
 let now: number;
 
 function observed(type: typeof FakeObserver) {
@@ -311,7 +321,11 @@ function createMap() {
 		getContext: () => context,
 		setPointerCapture: () => {},
 	};
-	return new CountingMap(canvas as unknown as HTMLCanvasElement, id => selections.push(id));
+	return new CountingMap(
+		canvas as unknown as HTMLCanvasElement,
+		id => selections.push(id),
+		() => zoomIns++,
+	);
 }
 
 beforeEach(() => {
@@ -320,6 +334,7 @@ beforeEach(() => {
 	handlers = new Map();
 	listenerOptions = new Map();
 	selections = [];
+	zoomIns = 0;
 	now = 1000;
 	let nextId = 0;
 	stub('document', {
@@ -447,6 +462,20 @@ describe('StarMap gestures', () => {
 		fire('pointerdown', { clientX: centre, clientY: centre, pointerId: 3, pointerType: 'touch' });
 		fire('pointerup', { clientX: centre, clientY: centre, pointerId: 3, pointerType: 'touch' });
 		expect(selections).toEqual(['sol']);
+	});
+
+	test('zooming in past the closest view leaves the map once the pull is long enough, and a pause starts it over', () => {
+		createMap();
+		show();
+		const wheel = (deltaY: number, timeStamp: number) => handlers.get('wheel')?.({ deltaY, preventDefault: () => {}, timeStamp });
+		for (let t = 0; t < 10; t++) wheel(-100, t * 50);
+		expect(zoomIns).toBe(0);
+		wheel(-100, 600);
+		wheel(-120, 2000);
+		wheel(-120, 2050);
+		expect(zoomIns).toBe(0);
+		wheel(-120, 2100);
+		expect(zoomIns).toBe(1);
 	});
 
 	test('destroy removes every listener', () => {

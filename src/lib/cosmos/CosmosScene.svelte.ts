@@ -71,6 +71,8 @@ interface CosmosOptions {
 	onGuestStar: (x: number, y: number) => void;
 	/** Called by a tap on the ship, near enough to its center or its outline, picked before the sky behind it. */
 	onShip: () => void;
+	/** Called when the player keeps zooming out past the widest view of the overview, see `ZOOM_OUT_PULL`. */
+	onZoomOut: () => void;
 	orbits: boolean;
 	/** The quality the player picked, without one the scene starts high and drops to low by itself if its first seconds run slow. */
 	quality?: CosmosQuality;
@@ -118,6 +120,12 @@ const RETICLE_RADIUS = 56;
 const SIGNAL_SIZE = 44;
 /** Rate of the exponential ease toward a wheel zoom goal, ~90% of the way in 0.25 s. */
 const ZOOM_EASE = 9;
+/**
+ * Zoom out asked past the widest view, as the natural log of the distance factor, that calls `onZoomOut`: about five wheel notches, or a
+ * pinch closing by a third. One notch too many never leaves the system, and a pull stopped for `ZOOM_OUT_RESET_MS` starts over.
+ */
+const ZOOM_OUT_PULL = 0.4;
+const ZOOM_OUT_RESET_MS = 600;
 /** OrbitControls' damping keeps the view moving for about this long after the last input. */
 const INPUT_SETTLE = 1500;
 const ORBIT_FADE = 0.2;
@@ -211,12 +219,15 @@ export class CosmosScene {
 	readonly #onDiscover: (id: string) => void;
 	readonly #onGuestStar: (x: number, y: number) => void;
 	readonly #onShip: () => void;
+	readonly #onZoomOut: () => void;
 	/** The follow step and the zoom offset of `#updateOverview`. */
 	readonly #overview = { delta: new Vector3(), offset: new Vector3() };
 	readonly #pipeline: RenderPipeline;
 	readonly #pointers = new Map<number, { x: number; y: number }>();
 	/** Screen projection of the object `#objectAt` is testing. */
 	readonly #projected = new Vector3();
+	/** Zoom out asked past the widest view so far and the time of its last step, see `ZOOM_OUT_PULL`. */
+	readonly #pull = { amount: 0, at: 0 };
 	readonly #renderer: WebGPURenderer;
 	readonly #resize: ResizeObserver;
 	readonly #scene = new Scene();
@@ -241,6 +252,8 @@ export class CosmosScene {
 	readonly #signal = signalSprite();
 	readonly #sky: Sky;
 	readonly #sun: Sun;
+	/** The touches of the overview: OrbitControls pinches and clamps the zoom by itself, these only measure a pinch past the widest view. */
+	readonly #touches = new Map<number, { x: number; y: number }>();
 	readonly #withBloom: Node;
 	readonly #withoutBloom: Node;
 
@@ -295,7 +308,7 @@ export class CosmosScene {
 	private constructor(
 		canvas: HTMLCanvasElement,
 		renderer: WebGPURenderer,
-		{ discovered, focus, hud, limit, onChart, onClick, onDiscover, onGuestStar, onShip, orbits, quality, realistic, ship }: CosmosOptions,
+		{ discovered, focus, hud, limit, onChart, onClick, onDiscover, onGuestStar, onShip, onZoomOut, orbits, quality, realistic, ship }: CosmosOptions,
 		maps: Map<string, Texture>,
 	) {
 		this.#canvas = canvas;
@@ -305,6 +318,7 @@ export class CosmosScene {
 		this.#onDiscover = onDiscover;
 		this.#onGuestStar = onGuestStar;
 		this.#onShip = onShip;
+		this.#onZoomOut = onZoomOut;
 		this.#renderer = renderer;
 		this.backend = 'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL 2';
 		const sinceJ2000 = (Date.now() - J2000) / DAY_MS;
@@ -600,6 +614,8 @@ export class CosmosScene {
 	setPaused(paused: boolean) {
 		if (paused === this.#paused) return;
 		this.#paused = paused;
+		/** A view coming back from the star map is still at its widest: one more notch must not open the map again. */
+		this.#pull.amount = 0;
 		if (paused) this.#setChartLabel(null);
 		this.#onVisibility();
 	}
@@ -1045,6 +1061,7 @@ export class CosmosScene {
 		this.#setChartLabel(null);
 		if (this.mode !== 'observe') this.#press = { x: event.clientX, y: event.clientY };
 		if (this.mode === 'observe' || this.#gaze) this.#pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+		else if (event.pointerType === 'touch') this.#touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
 	};
 
 	#onPointerMove = (event: PointerEvent) => {
@@ -1057,6 +1074,21 @@ export class CosmosScene {
 			if (onShip !== this.shipHovered) this.shipHovered = onShip;
 			if (pointing && !onShip && !hovered) this.#showChartLabel(event.clientX, event.clientY, CHART_PICK_RADIUS.mouse, Infinity);
 			else this.#setChartLabel(null);
+		}
+		const touch = this.#touches.get(event.pointerId);
+		if (touch) {
+			if (this.#touches.size === 2) {
+				let other = touch;
+				for (const [id, candidate] of this.#touches) if (id !== event.pointerId) other = candidate;
+				const before = Math.hypot(touch.x - other.x, touch.y - other.y);
+				const after = Math.hypot(event.clientX - other.x, event.clientY - other.y);
+				const widest = this.#camera.position.distanceTo(this.#controls.target) >= this.#controls.maxDistance * 0.98;
+				/** A finger trembling a pixel apart is no zoom in: only a clear spread, or leaving the widest view, starts the pull over. */
+				const step = Math.log(before / after);
+				if (before > 0 && after > 0 && (!widest || step < -0.02 || step > 0)) this.#pullOut(widest ? step : 0, event.timeStamp);
+			}
+			touch.x = event.clientX;
+			touch.y = event.clientY;
 		}
 		const previous = this.#pointers.get(event.pointerId);
 		if (!previous || (this.mode !== 'observe' && !this.#gaze)) return;
@@ -1077,6 +1109,7 @@ export class CosmosScene {
 
 	#onPointerUp = (event: PointerEvent) => {
 		this.#pointers.delete(event.pointerId);
+		this.#touches.delete(event.pointerId);
 		const press = this.#press;
 		this.#press = null;
 		if (!press || this.#flight || this.mode !== 'overview' || Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 6) return;
@@ -1114,9 +1147,21 @@ export class CosmosScene {
 		const factor = Math.exp(event.deltaY * 0.0008);
 		if (this.mode === 'observe' || this.#gaze) this.#zoom(factor);
 		if (this.mode !== 'overview' || this.#gaze) return;
-		const current = this.#distanceGoal ?? this.#camera.position.distanceTo(this.#controls.target);
-		this.#distanceGoal = MathUtils.clamp(current * factor, this.#controls.minDistance, this.#controls.maxDistance);
+		const wanted = (this.#distanceGoal ?? this.#camera.position.distanceTo(this.#controls.target)) * factor;
+		this.#distanceGoal = MathUtils.clamp(wanted, this.#controls.minDistance, this.#controls.maxDistance);
+		this.#pullOut(Math.log(wanted / this.#distanceGoal), event.timeStamp);
 	};
+
+	/** Adds a zoom out past the widest view to the pull toward `onZoomOut`, anything else (a zoom in, a zoom within range) starts it over. */
+	#pullOut(amount: number, time: number) {
+		if (this.#paused || this.mode !== 'overview' || this.#gaze || this.#shipView || this.#flight) return;
+		if (amount <= 0 || time - this.#pull.at > ZOOM_OUT_RESET_MS) this.#pull.amount = 0;
+		this.#pull.at = time;
+		this.#pull.amount += Math.max(0, amount);
+		if (this.#pull.amount < ZOOM_OUT_PULL) return;
+		this.#pull.amount = 0;
+		this.#onZoomOut();
+	}
 
 	/** Hands the camera to the orbit controls around an object, which then follow it along its orbit. */
 	#orbit(id: string) {

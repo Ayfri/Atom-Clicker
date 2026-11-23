@@ -4,6 +4,7 @@
 	import { DRIVE, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { Hyperspace } from '#helpers/canvas/Hyperspace.js';
 	import { type MapStar, StarMap } from '#helpers/canvas/StarMap.js';
+	import { cosmosFx } from '#helpers/cosmosFx.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
@@ -23,6 +24,14 @@
 
 	let { onClose }: Props = $props();
 
+	/** Fades between screens, so the map, the flight screen and the scene behind never cut into each other. */
+	const FADE_MS = 400;
+	/**
+	 * How the scene behind moves as the panel covers it: it shrinks to `map` around its Sun, which the map then opens from, or rushes
+	 * forward to `flight` into the screen when a flight is under way. It plays backwards over `exitMs` as the panel leaves.
+	 */
+	const SCENE_MOVE = { exitMs: 500, flight: 2.2, map: 0.15, openMs: 650 } as const;
+
 	const wide = new MediaQuery('(min-width: 768px)');
 
 	let arrival = $state<string | null>(null);
@@ -35,9 +44,28 @@
 	/** The flight a run started from and the landing it answered: a change from these is what starts an animation, a mount never does. */
 	let lastFlight = untrack(() => galaxyManager.flight);
 	let lastLanded = untrack(() => galaxyManager.landed);
-	let flightCanvas: HTMLCanvasElement | undefined;
-	/** Under reduced motion the arrival run is skipped, so the map that replaces it fades in instead. */
+	/** The map that replaces an arrival run fades in. */
 	let fadeMapIn = false;
+	/** The panel opened over the Cosmos overview, the view it moves away from and back to, and whether a flight was already under way. */
+	const overScene = untrack(() => cosmosFx.scene?.mode === 'overview');
+	const flying = untrack(() => galaxyManager.flight !== null);
+	/**
+	 * Where the scene showed the Sun when the map opened, in client px, null for a flight, without an overview to open from or with the Sun off
+	 * screen. A scene still growing back from the last panel is measured where it lands.
+	 */
+	const sun = untrack(() => {
+		if (!overScene || flying) return null;
+		for (const animation of cosmosFx.canvas?.getAnimations() ?? []) animation.finish();
+		return cosmosFx.spot('sun') ?? null;
+	});
+	/** Only the first map opens from the Sun and only the first flight screen surges in, not the screens that follow them. */
+	let openFromSun = sun !== null;
+	let surgeIn = overScene && flying;
+	/** The panel's fade out once `close` started it, cancelled if the panel goes another way first so it never closes a later one. */
+	let exit: Animation | null = null;
+	let panel: HTMLElement | undefined;
+	/** The scene's move under the panel, played backwards as the panel leaves. */
+	let sceneMove: Animation | null = null;
 
 	/** The map gives way to the flight screen for the whole flight, and for the arrival run that follows it. */
 	const showFlight = $derived(galaxyManager.flight !== null || phase !== null);
@@ -58,9 +86,18 @@
 	const pickable = $derived(stars.filter(star => star.look !== 'grey'));
 
 	const mount: Attachment<HTMLCanvasElement> = canvas => {
-		const instance = untrack(() => new StarMap(canvas, id => (selected = id)));
-		if (fadeMapIn) canvas.animate([{ opacity: 0 }, { opacity: 1 }], 400);
-		fadeMapIn = false;
+		/** Zooming in past the closest view goes back down into the Cosmos. */
+		const instance = untrack(
+			() =>
+				new StarMap(
+					canvas,
+					id => (selected = id),
+					() => close(),
+				),
+		);
+		if (fadeMapIn) canvas.animate([{ opacity: 0 }, { opacity: 1 }], FADE_MS);
+		if (openFromSun && sun) untrack(() => instance.openFrom(sun.x, sun.y));
+		fadeMapIn = openFromSun = false;
 		map = instance;
 		return () => {
 			instance.destroy();
@@ -70,14 +107,55 @@
 
 	const mountHyperspace: Attachment<HTMLCanvasElement> = canvas => {
 		const instance = untrack(() => new Hyperspace(canvas));
-		flightCanvas = canvas;
+		canvas.animate([{ opacity: 0 }, { opacity: 1 }], FADE_MS);
+		if (surgeIn) untrack(() => instance.surge());
+		surgeIn = false;
 		hyperspace = instance;
 		return () => {
 			instance.destroy();
-			flightCanvas = undefined;
 			hyperspace = undefined;
 		};
 	};
+
+	/**
+	 * The panel fades in while the scene behind moves away, see `SCENE_MOVE`. The scene is paused under the panel, so only its last frame
+	 * moves, on the compositor. A panel removed without `close` (the Cosmos closing) still brings the scene back.
+	 */
+	const openOverScene: Attachment<HTMLElement> = node =>
+		untrack(() => {
+			panel = node;
+			node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS, easing: 'ease-out' });
+			const scene = cosmosFx.canvas;
+			if (!scene || !overScene || prefersReducedMotion.current) return () => exit?.cancel();
+			const rect = scene.getBoundingClientRect();
+			const transformOrigin = sun ? `${sun.x - rect.left}px ${sun.y - rect.top}px` : '50% 50%';
+			const away = { opacity: 0, transform: `scale(${flying ? SCENE_MOVE.flight : SCENE_MOVE.map})`, transformOrigin };
+			const home = { opacity: 1, transform: 'scale(1)', transformOrigin };
+			const move = scene.animate([home, away], { duration: SCENE_MOVE.openMs, easing: 'cubic-bezier(0.55, 0, 0.75, 0.2)', fill: 'forwards' });
+			sceneMove = move;
+			return () => {
+				exit?.cancel();
+				move.cancel();
+				if (!exit) scene.animate([away, home], { duration: SCENE_MOVE.exitMs, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' });
+			};
+		});
+
+	/**
+	 * Every way out of the panel, the dock's Map button included: it fades while the scene plays its move backwards and a flight surges, then it
+	 * closes. It takes no input while it fades, a tap on Launch then would start a flight on a closing panel.
+	 */
+	export function close() {
+		if (exit) return;
+		if (!panel || prefersReducedMotion.current) return onClose();
+		panel.inert = true;
+		hyperspace?.surge();
+		if (sceneMove) {
+			sceneMove.playbackRate = SCENE_MOVE.openMs / SCENE_MOVE.exitMs;
+			sceneMove.reverse();
+		}
+		exit = panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: SCENE_MOVE.exitMs, easing: 'ease-in', fill: 'forwards' });
+		exit.onfinish = onClose;
+	}
 
 	$effect(() => map?.setState({ reach: DRIVE.reach, selected, ship: galaxyManager.location, stars }));
 	$effect(() => map?.setInset(wide.current || !selected ? 0 : sheetHeight + 12));
@@ -105,16 +183,16 @@
 		if (!instance) return;
 		untrack(() => {
 			const color = starColor(STARS_BY_ID[galaxyManager.flight?.to ?? arrival ?? galaxyManager.location]);
+			/** Without a flight, the end of a run hands back to the map, which unmounts this canvas: nothing is left to cruise. */
 			if (kind === null) {
-				instance.still(color);
+				if (galaxyManager.flight) instance.cruise(color);
 				return;
 			}
-			if (prefersReducedMotion.current) flightCanvas?.animate([{ opacity: 0 }, { opacity: 1 }], 400);
 			instance.play(kind, color, () => {
 				phase = null;
 				if (kind !== 'arrive') return;
 				selected = arrival;
-				fadeMapIn = prefersReducedMotion.current;
+				fadeMapIn = true;
 			});
 		});
 	});
@@ -143,16 +221,18 @@
 	onkeydowncapture={event => {
 		if (event.key !== 'Escape' || ui.activeModal !== null || realmManager.tableOpen) return;
 		if (selected && !showFlight) selected = null;
-		else onClose();
+		else close();
 	}}
 />
 
 <section
-	class="absolute inset-0 z-30 flex flex-col bg-cosmos-sky pb-(--cosmos-dock-height)"
+	class="absolute inset-0 z-30 flex flex-col bg-black pb-(--cosmos-dock-height)"
 	aria-label="Star map"
+	{@attach openOverScene}
 >
+	<!-- The header floats over the canvas, which fills the whole panel: a header in the flow cut the map off under a black band. -->
 	<header
-		class="flex items-start gap-2 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]"
+		class="pointer-events-none relative z-20 flex items-start gap-2 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]"
 	>
 		<div class="min-w-0 flex-1">
 			<h2 class="text-lg font-bold">Star map</h2>
@@ -166,19 +246,19 @@
 			{/if}
 		</div>
 		<button
-			class="-mt-1 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+			class="pointer-events-auto -mt-1 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-white/60 transition-colors hover:bg-white/10 hover:text-white"
 			aria-label="Close the map"
-			onclick={onClose}
+			onclick={close}
 			type="button"
 		>
 			<X size={20} />
 		</button>
 	</header>
 
-	<div class="relative min-h-0 flex-1">
+	<div class="absolute inset-x-0 top-0 bottom-(--cosmos-dock-height)">
 		{#if showFlight}
 			<canvas
-				class="size-full"
+				class="pointer-events-auto size-full touch-none"
 				aria-hidden="true"
 				{@attach mountHyperspace}
 			></canvas>
@@ -214,7 +294,7 @@
 				<FlightPanel
 					flight={galaxyManager.flight}
 					now={gameManager.tickTime}
-					{onClose}
+					onClose={close}
 				/>
 			{:else if phase === 'arrive'}
 				<p

@@ -29,11 +29,17 @@ export function liveSurfaces(focus: string | undefined): string[] {
 	return focus && focus !== 'earth' ? [focus] : [];
 }
 
-/** The open Cosmos scene, its star chart observation and the open star map's hyperspace run, so the DevTools panel can reach them. */
-export const cosmosDev = $state<{ chart: (() => void) | null; hyperspace: ((kind: 'arrive' | 'depart') => void) | null; scene: CosmosScene | null }>({
+/** The open Cosmos scene, its star chart observation, its zoom out to the star map and the open star map's hyperspace run, so the DevTools panel can reach them. */
+export const cosmosDev = $state<{
+	chart: (() => void) | null;
+	hyperspace: ((kind: 'arrive' | 'depart') => void) | null;
+	scene: CosmosScene | null;
+	zoomOut: (() => void) | null;
+}>({
 	chart: null,
 	hyperspace: null,
 	scene: null,
+	zoomOut: null,
 });
 
 /** Forgets the last measured star and observes it again the way the shipyard's row does. The observation only starts from the home or the ship view. */
@@ -120,10 +126,11 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
  * - `cosmosLaunch(starId?)` launches to Tau Ceti by default, see `launchShip`
  * - `cosmosLand()` lands the flight now, see `landNow`
  * - `cosmosHome()` parks the ship by the Earth, see `backToSol`
- * `chart` is the Cosmos view's own start of a chart observation. Returns the uninstall to call when the scene is disposed.
+ * `chart` is the Cosmos view's own start of a chart observation, `zoomOut` replays the star map opened by zooming out of the system.
+ * Returns the uninstall to call when the scene is disposed.
  * @example cosmosStartupBench(21, { baked: [], live: ['sky', 'sun'] })
  */
-export function installDevTools(scene: CosmosScene, chart: () => void): () => void {
+export function installDevTools(scene: CosmosScene, chart: () => void, zoomOut: () => void): () => void {
 	const pending = pendingStartupBench();
 	if (pending) {
 		const measures = Object.fromEntries(performance.getEntriesByType('measure').flatMap(({ duration, name }) => (name.startsWith('cosmos:') ? [[name.slice(7), duration]] : [])));
@@ -173,10 +180,12 @@ export function installDevTools(scene: CosmosScene, chart: () => void): () => vo
 	});
 	cosmosDev.chart = chart;
 	cosmosDev.scene = scene;
+	cosmosDev.zoomOut = zoomOut;
 	return () => {
 		clearInterval(shipTimer);
 		if (cosmosDev.scene !== scene) return;
 		cosmosDev.chart = null;
 		cosmosDev.scene = null;
+		cosmosDev.zoomOut = null;
 	};
 }
