@@ -91,7 +91,7 @@ class GalaxyManager {
 	 */
 	#heldMs = $state(0);
 	/** The shield the hold counts for, so a hold never carries over to another shield. */
-	#testing: ShieldId | undefined = undefined;
+	#testing = $state<ShieldId | undefined>(undefined);
 
 	unlocked = $derived(SHIPYARD_ELEMENTS.every(z => periodicManager.identifiedSet.has(z)));
 
@@ -148,6 +148,11 @@ class GalaxyManager {
 	/** How long the core has held the CPM of the shield under test, updated by each tick. */
 	get heldMs() {
 		return this.#heldMs;
+	}
+
+	/** The shield the hold counts for: the first one not tested whose element is identified, updated by each tick. */
+	get testing(): ShieldId | undefined {
+		return this.#testing;
 	}
 
 	level(bodyId: string): number {

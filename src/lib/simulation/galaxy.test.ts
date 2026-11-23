@@ -1,0 +1,323 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { studyCost } from '#data/cosmos.js';
+import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
+import { decayCost, ELEMENTS, lightCost } from '#data/elements.js';
+import { CHAINS, SITE_IDS } from '#data/sites.js';
+import { STARS_BY_ID } from '#data/stars.js';
+import {
+	CHARTS_PART,
+	COLONY_COLONISTS,
+	flightMs,
+	PAID_PART_IDS,
+	PAID_PARTS,
+	type PaidPartId,
+	SHIELD_HOLD_MS,
+	SHIELDS,
+	STAR_CHART_TARGETS,
+} from '#data/starship.js';
+import { generateSystem } from '#data/systems.js';
+import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
+import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
+import { IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+import { galaxyIssues, readGalaxy } from '#lib/server/audit/galaxyAudit.server.js';
+import type { GalaxyFlight, GameState } from '#lib/types/game.js';
+import { SimulationEngine } from './engine.js';
+import { CHART_OBSERVE_MS, GalaxyBot } from './galaxy.js';
+import { buildBenchmarkConfig, profileForm } from './presets.js';
+import type { SimulationActionType } from './types.js';
+
+const ALL_ELEMENTS = [...new Set(PAID_PART_IDS.flatMap(id => PAID_PARTS[id].elements))];
+/** Long enough for the engine to spend Starlight on the Cosmos whenever the sky is in reach. */
+const COSMOS_ACTION_MS = 60_000;
+const STEP_MS = 1000;
+const { COLONISTS, DECAY_EVENTS, STARLIGHT } = CurrenciesTypes;
+
+beforeEach(() => {
+	gameManager.resetAll();
+	gameManager.clock = () => gameManager.inGameTime;
+	gameManager.startDate = 0;
+	periodicManager.identified = ALL_ELEMENTS;
+});
+
+afterEach(() => {
+	gameManager.clock = () => Date.now();
+	periodicManager.sites = {};
+});
+
+const price = (id: PaidPartId) => PAID_PARTS[id].price;
+const grant = (id: PaidPartId) => currenciesManager.add(price(id).currency, price(id).amount);
+const held = (currency: CurrencyName) => currenciesManager.getAmount(currency);
+
+/** One game second per step, the bot acts after each tick like the engine does on an active tick. */
+const play = (bot: GalaxyBot, until: () => boolean, maxSteps: number, onStep?: () => void) => {
+	for (let step = 0; step < maxSteps && !until(); step++) {
+		gameManager.tick(STEP_MS, true);
+		bot.act(STEP_MS, () => true, 0);
+		onStep?.();
+	}
+	expect(until()).toBe(true);
+};
+
+/** A ship that can leave: every part paid, every chart measured. */
+const readyShip = () => {
+	for (const id of PAID_PART_IDS) {
+		grant(id);
+		galaxyManager.pourPart(id, 1);
+	}
+	STAR_CHART_TARGETS.forEach(id => galaxyManager.chart(id));
+};
+
+/** Makes the first element of a source ready to identify, one with spectral lines or one that only costs Decay events. */
+const readyElement = (withLines: boolean) => {
+	const id = SITE_IDS.find(site => {
+		const element = ELEMENTS[CHAINS[site].steps[0] - 1];
+		return element.lines.length > 0 === withLines && !ALL_ELEMENTS.includes(element.z);
+	})!;
+	periodicManager.sites = { [id]: { index: 1, level: 0, progress: 0 } };
+	return ELEMENTS[CHAINS[id].steps[0] - 1];
+};
+
+describe('the path to two colonies', () => {
+	test('the bot fills the ship, measures the charts, flies, builds and surveys each colony in order', () => {
+		for (const id of PAID_PART_IDS) grant(id);
+		currenciesManager.add(STARLIGHT, 1.2e16);
+		const bot = new GalaxyBot();
+		const landings: { at: number; star: string }[] = [];
+		const flights: GalaxyFlight[] = [];
+		let telescopeAt = -1;
+		let sixthChartAt = -1;
+		const watch = () => {
+			if (telescopeAt < 0 && galaxyManager.progress[CHARTS_PART] >= 1) telescopeAt = gameManager.inGameTime;
+			if (sixthChartAt < 0 && galaxyManager.charts.length === STAR_CHART_TARGETS.length) sixthChartAt = gameManager.inGameTime;
+			if (galaxyManager.flight && flights.at(-1)?.departedAt !== galaxyManager.flight.departedAt) flights.push(galaxyManager.flight);
+			if (galaxyManager.landed && landings.at(-1)?.at !== galaxyManager.landed.at) landings.push(galaxyManager.landed);
+		};
+		const surveyedAll = () =>
+			galaxyManager.colonies.length === 2 &&
+			galaxyManager.colonies.every(({ star }) => galaxyManager.surveyed[star]?.length === generateSystem(STARS_BY_ID[star]).bodies.length) &&
+			galaxyManager.systems === 2;
+
+		play(bot, surveyedAll, 200_000, watch);
+
+		expect(PAID_PART_IDS.every(id => galaxyManager.progress[id] === 1)).toBe(true);
+		expect(sixthChartAt - telescopeAt).toBeGreaterThanOrEqual(STAR_CHART_TARGETS.length * CHART_OBSERVE_MS);
+		expect(flights[0]).toMatchObject({ from: 'sol', to: 'epsilon_indi' });
+		expect(flights[0].arrivesAt - flights[0].departedAt).toBe(flightMs('sol', 'epsilon_indi', ['sol']));
+		/** Every reachable star is a home once both colonies stand, so the ship ends back at Sol where the Cosmos is. */
+		expect(landings.map(({ star }) => star)).toEqual(['epsilon_indi', 'tau_ceti', 'sol']);
+		expect(galaxyManager.home).toBe(true);
+		expect(landings[0].at).toBe(flights[0].arrivesAt);
+		for (const { pieces } of galaxyManager.colonies) {
+			pieces.forEach((piece, index) => expect(index === 0 || piece.at >= pieces[index - 1].at + pieces[index - 1].ms).toBe(true));
+		}
+		const bodies = galaxyManager.colonies.flatMap(({ star }) => generateSystem(STARS_BY_ID[star]).bodies);
+		expect(held(COLONISTS)).toBe(2 * COLONY_COLONISTS + bodies.reduce((sum, body) => sum + body.colonists, 0));
+
+		const now = gameManager.clock();
+		const state = JSON.parse(JSON.stringify(gameManager.getCurrentState())) as GameState;
+		expect(galaxyIssues(state, now, readGalaxy(state.galaxy))).toEqual([]);
+	}, 120_000);
+});
+
+describe('the reserves', () => {
+	test('a pour is a held press, so a tick without action budget still fills the parts and takes no other action', () => {
+		for (const id of PAID_PART_IDS) grant(id);
+		currenciesManager.add(STARLIGHT, 1e16);
+		const bot = new GalaxyBot();
+		/** One part per currency per act: Starlight has four parts, the most. */
+		for (let act = 0; act < PAID_PART_IDS.length; act++) bot.act(CHART_OBSERVE_MS, () => false, 0);
+		expect(PAID_PART_IDS.every(id => galaxyManager.progress[id] === 1)).toBe(true);
+		expect(galaxyManager.charts).toEqual([]);
+		expect(galaxyManager.flight).toBeNull();
+	});
+
+	test('a Light part only takes what is held above the Light the next identification costs', () => {
+		const element = readyElement(true);
+		const cost = lightCost(element);
+		const [color, part, currency] = (
+			[
+				['red', 'computer', CurrenciesTypes.RED_LIGHT],
+				['green', 'life', CurrenciesTypes.GREEN_LIGHT],
+				['blue', 'battery', CurrenciesTypes.BLUE_LIGHT],
+			] as const
+		).find(([name]) => cost[name] > 0)!;
+		const bot = new GalaxyBot();
+
+		currenciesManager.add(currency, cost[color] / 2);
+		bot.act(STEP_MS, () => true, 0);
+		expect(galaxyManager.parts[part]).toBeUndefined();
+
+		currenciesManager.add(currency, cost[color] / 2 + price(part).amount / 4);
+		bot.act(STEP_MS, () => true, 0);
+		expect(galaxyManager.progress[part]).toBeCloseTo(0.25, 12);
+		expect(held(currency)).toBeCloseTo(cost[color], 0);
+	});
+
+	test('Decay Events go to the Pulse units even while a super-heavy element waits for them', () => {
+		const element = readyElement(false);
+		const amount = Math.min(decayCost(element), price('pulse').amount) / 2;
+		currenciesManager.add(DECAY_EVENTS, amount);
+		new GalaxyBot().act(STEP_MS, () => true, 0);
+		expect(galaxyManager.parts.pulse).toBe(amount);
+		expect(held(DECAY_EVENTS)).toBe(0);
+	});
+
+	test('a Starlight part is bought whole once the Starlight above the reserve covers what is left of it, never in shares', () => {
+		const bot = new GalaxyBot();
+		const { amount } = price('truss');
+		expect(bot.starlightNeeded()).toBe(amount);
+		currenciesManager.add(STARLIGHT, amount / 2);
+		bot.act(STEP_MS, () => true, 0);
+		expect(galaxyManager.parts.truss).toBeUndefined();
+		expect(held(STARLIGHT)).toBe(amount / 2);
+
+		currenciesManager.add(STARLIGHT, amount * 0.7);
+		bot.act(STEP_MS, () => true, amount / 2);
+		expect(galaxyManager.parts.truss).toBeUndefined();
+		bot.act(STEP_MS, () => true, amount / 10);
+		expect(galaxyManager.progress.truss).toBe(1);
+		expect(held(STARLIGHT) / amount).toBeCloseTo(0.2, 6);
+	});
+
+	test('the Starlight a gate waits for is what is left of the first Starlight part', () => {
+		const bot = new GalaxyBot();
+		galaxyManager.parts = { truss: price('truss').amount / 4 };
+		expect(bot.starlightNeeded() / price('truss').amount).toBeCloseTo(0.75, 12);
+	});
+});
+
+describe('the shield test', () => {
+	const core = (mass: number) => {
+		radiationManager.unlocked = true;
+		radiationManager.upgradeLevels = { coolant_pumps: 120 };
+		radiationManager.mass = mass;
+		radiationManager.setControlRodLevel((SHIELDS.flare_1.cpm * 1.01) / (mass * 10 * radiationManager.enrichmentBonus));
+	};
+
+	test('a core that can reach the line holds it for the test, which passes after a minute and is then bought', () => {
+		const bot = new GalaxyBot();
+		core(100_000);
+		gameManager.tick(STEP_MS, true);
+		expect(galaxyManager.testing).toBe('flare_1');
+		expect(bot.reactorTarget()).toBeGreaterThanOrEqual(SHIELDS.flare_1.cpm);
+		expect(radiationManager.ionizeCpm).toBeLessThan(SHIELDS.flare_1.cpm);
+		expect(bot.defersIonize()).toBe(true);
+
+		for (let step = 1; step < SHIELD_HOLD_MS / STEP_MS; step++) gameManager.tick(STEP_MS, true);
+		expect(galaxyManager.tested).toEqual(['flare_1']);
+		gameManager.tick(STEP_MS, true);
+		expect(bot.defersIonize()).toBe(false);
+
+		currenciesManager.add(COLONISTS, SHIELDS.flare_1.colonists - 1);
+		bot.act(STEP_MS, () => true, 0);
+		expect(galaxyManager.shields).toEqual([]);
+		currenciesManager.add(COLONISTS, 1);
+		readyShip();
+		expect(galaxyManager.reachable).not.toContain('epsilon_eridani');
+		bot.act(STEP_MS, () => true, 0);
+		expect(galaxyManager.shields).toEqual(['flare_1']);
+		expect(galaxyManager.flight?.to).toBe('epsilon_eridani');
+	});
+
+	test('a core whose fuel cannot reach the line keeps the ionization line', () => {
+		const bot = new GalaxyBot();
+		core(100);
+		gameManager.tick(STEP_MS, true);
+		expect(galaxyManager.testing).toBe('flare_1');
+		expect(bot.reactorTarget()).toBe(radiationManager.ionizeCpm);
+		expect(bot.defersIonize()).toBe(false);
+	});
+});
+
+describe('the engine', () => {
+	const engineOf = () => {
+		const engine = new SimulationEngine(buildBenchmarkConfig(profileForm('balanced', 0.5, 7)));
+		engine['nextPowerUpTime'] = Infinity;
+		return engine;
+	};
+	const stepOf = (engine: SimulationEngine) => () => engine['tick'](false);
+	const countOf = (engine: SimulationEngine, type: SimulationActionType) => engine['state'].actionCounts[type] ?? 0;
+
+	test('a ready ionization waits for the shield test to pass, which is the first thing recorded before the next Ionize', () => {
+		const engine = engineOf();
+		const step = stepOf(engine);
+		const stepMs = engine['config'].tickRate;
+		gameManager.totalIonizesAllTime = 1;
+		radiationManager.unlocked = true;
+		radiationManager.upgradeLevels = { coolant_pumps: 120 };
+		radiationManager.mass = 100_000;
+		radiationManager.ionizeHold = IONIZE_HOLD_SECONDS;
+
+		let ionizedAt = -1;
+		for (let elapsed = stepMs; elapsed <= 2 * SHIELD_HOLD_MS && ionizedAt < 0; elapsed += stepMs) {
+			step();
+			if (elapsed === stepMs) {
+				expect(radiationManager.ionizeReady).toBe(true);
+				expect(radiationManager.ionizeCpm).toBeLessThan(SHIELDS.flare_1.cpm);
+				expect(galaxyManager.testing).toBe('flare_1');
+			}
+			if (countOf(engine, 'ionize') > 0) ionizedAt = elapsed;
+		}
+		expect(galaxyManager.tested).toEqual(['flare_1']);
+		expect(ionizedAt).toBeGreaterThanOrEqual(SHIELD_HOLD_MS);
+	});
+
+	test('while the ship is parked at a colony the sky is out of reach: nothing is observed, discovered, studied or bought for the Cosmos, until the ship is back', () => {
+		const engine = engineOf();
+		const step = stepOf(engine);
+		const stepMs = engine['config'].tickRate;
+		gameManager.totalIonizesAllTime = 1;
+		currenciesManager.add(STARLIGHT, 1e30);
+		readyShip();
+		galaxyManager.launch('epsilon_indi', 0);
+		gameManager.tick(galaxyManager.flight!.arrivesAt, true);
+
+		for (let elapsed = 0; elapsed < 2 * COSMOS_ACTION_MS; elapsed += stepMs) step();
+		expect(galaxyManager.visiting).toBe('epsilon_indi');
+		expect(countOf(engine, 'cosmos')).toBe(0);
+
+		galaxyManager.launch('sol', gameManager.clock());
+		for (let elapsed = 0; elapsed < 2 * COSMOS_ACTION_MS && countOf(engine, 'cosmos') === 0; elapsed += stepMs) step();
+		expect(galaxyManager.visiting).toBeNull();
+		expect(countOf(engine, 'cosmos')).toBeGreaterThan(0);
+	});
+});
+
+describe('body studies', () => {
+	test('the cheapest level is bought only when it costs no more than the Cosmos study, never during another, and never below the reserve', () => {
+		readyShip();
+		galaxyManager.launch('epsilon_indi', 0);
+		gameManager.tick(galaxyManager.flight!.arrivesAt, true);
+		expect(galaxyManager.foundColony(gameManager.clock())).toBe(true);
+		const [body] = galaxyManager.surveyedBodies;
+		const cost = studyCost(body, 0);
+		currenciesManager.add(STARLIGHT, cost * 2);
+		const bot = new GalaxyBot();
+
+		expect(bot.bodyStudy(0, cost - 1)).toBeNull();
+		expect(bot.bodyStudy(0, null)).toBe(body.id);
+		expect(bot.bodyStudy(0, cost)).toBe(body.id);
+		expect(bot.bodyStudy(cost * 2, null)).toBeNull();
+
+		expect(galaxyManager.study(body.id, gameManager.clock())).toBe(true);
+		expect(bot.bodyStudy(0, null)).toBeNull();
+	});
+
+	test('the study button is on the system view, so nothing is studied while the ship is away from that star', () => {
+		readyShip();
+		galaxyManager.launch('epsilon_indi', 0);
+		gameManager.tick(galaxyManager.flight!.arrivesAt, true);
+		expect(galaxyManager.foundColony(gameManager.clock())).toBe(true);
+		currenciesManager.add(STARLIGHT, 1e30);
+		const bot = new GalaxyBot();
+		expect(bot.bodyStudy(0, null)).not.toBeNull();
+
+		galaxyManager.launch('sol', gameManager.clock());
+		expect(bot.bodyStudy(0, null)).toBeNull();
+		gameManager.tick(galaxyManager.flight!.arrivesAt, true);
+		expect(galaxyManager.home).toBe(true);
+		expect(bot.bodyStudy(0, null)).toBeNull();
+	});
+});

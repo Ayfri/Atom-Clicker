@@ -12,6 +12,7 @@ import { DECAY_EVENTS_PER_SECOND, DECAY_SITES, MAX_UNREAD, siteStudyCost, type S
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
@@ -19,6 +20,7 @@ import { createRandom } from '#helpers/random.js';
 import { OVERDRIVE_COST, OVERDRIVE_PERIOD_MS } from '#lib/constants.js';
 import { connectDeriveds } from './connectDeriveds.svelte.js';
 import { CosmosTracker } from './cosmos.js';
+import { GalaxyBot } from './galaxy.js';
 import { MilestoneTracker } from './milestones.js';
 import { PurchasePlanner } from './purchases.js';
 import { QuestTracker } from './quests.js';
@@ -85,6 +87,7 @@ export class SimulationEngine {
 	private autoUpgradeNext = 0;
 	private readonly config: BenchmarkConfig;
 	private readonly cosmos = new CosmosTracker();
+	private readonly galaxy = new GalaxyBot();
 	/** Last time each reset gain grew past PLATEAU_GROWTH, and the gain it grew to. */
 	private readonly gainPlateaus = { electronize: { gain: 0, since: 0 }, protonise: { gain: 0, since: 0 } };
 	private readonly idleGaps: IdleGap[] = [];
@@ -142,7 +145,7 @@ export class SimulationEngine {
 	/** Mutates the global game managers for the duration of the run, then restores the state they started with. */
 	run(onProgress?: (progress: SimulationProgress) => void): SimulationResult {
 		const started = performance.now();
-		const disconnect = connectDeriveds([gameManager, currenciesManager, radiationManager, chromaticManager, cosmosManager, periodicManager]);
+		const disconnect = connectDeriveds([gameManager, currenciesManager, radiationManager, chromaticManager, cosmosManager, periodicManager, galaxyManager]);
 		const savedState = JSON.stringify(gameManager.getCurrentState());
 		gameManager.resetAll();
 		currenciesManager.hardReset();
@@ -373,13 +376,17 @@ export class SimulationEngine {
 			actionsThisTick++;
 		}
 
-		/** Once the fuel can carry it, the rods come out just far enough to hold the ionization line, then the bot Ionizes. */
-		const line = radiationManager.ionizeCpm;
-		if (radiationManager.unlocked && !radiationManager.ionizeReady && radiationManager.cpmFor(radiationManager.mass, 1) >= line) {
+		/**
+		 * Once the fuel can carry it, the rods come out just far enough to hold the ionization line, then the bot Ionizes. A shield test asks for
+		 * a higher line, which the bot holds first because an Ionize empties the core.
+		 */
+		const line = this.galaxy.reactorTarget();
+		const testing = galaxyManager.testing !== undefined;
+		if (radiationManager.unlocked && (!radiationManager.ionizeReady || testing) && radiationManager.cpmFor(radiationManager.mass, 1) >= line) {
 			radiationManager.setControlRodLevel((line * 1.01) / (radiationManager.mass * 10 * radiationManager.enrichmentBonus));
 		}
 		const starlightBefore = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
-		if (canPrestige() && radiationManager.ionizeReady && gameManager.ionize()) {
+		if (canPrestige() && radiationManager.ionizeReady && !this.galaxy.defersIonize() && gameManager.ionize()) {
 			this.cosmos.log('ionize', `${currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) - starlightBefore}`);
 			this.lastElectronizeGain = 0;
 			this.lastProtoniseGain = 0;
@@ -439,6 +446,13 @@ export class SimulationEngine {
 				actionsThisTick++;
 			}
 		}
+		/** The shipyard counts every action it takes against the tick's budget, the engine's own count only moves once it returns. */
+		const canActAfter = (acted: number) => maxActionsPerTick == null || actionsThisTick + acted < maxActionsPerTick;
+		for (const detail of this.galaxy.act(this.config.tickRate, canActAfter, this.cosmosReserve())) {
+			this.record('galaxy', detail);
+			actionsThisTick++;
+		}
+		const starlightNeeded = this.galaxy.starlightNeeded();
 		/** Identifying goes before the Prism upgrades, both spend Light and an element's bonus is permanent. */
 		if (canAct() && periodicManager.unlocked) {
 			/** With the Prism Tuning, each element is read through its best window. */
@@ -483,9 +497,11 @@ export class SimulationEngine {
 			}
 		}
 		if (canAct() && cosmosManager.unlocked) {
-			const next = cosmosManager.canObserve ? cosmosManager.nextDiscovery : null;
-			const study = this.bestStudy();
-			const site = this.bestSiteStudy();
+			/** A ship parked at another star shows that system instead of the sky: observing, discovering, studying objects, instruments and the Aperture wait for it to leave. */
+			const sky = galaxyManager.visiting === null;
+			const next = sky && cosmosManager.canObserve ? cosmosManager.nextDiscovery : null;
+			const study = this.bestStudy(starlightNeeded);
+			const site = this.bestSiteStudy(starlightNeeded);
 			const instrument = cosmosManager.nextInstrument;
 			if (!next) this.observedMs = 0;
 			else if (this.observedMs > 0 || gameManager.startObservation()) this.observedMs += this.config.tickRate;
@@ -494,19 +510,28 @@ export class SimulationEngine {
 				this.cosmos.log('discover', next.id);
 				this.record('cosmos', `discover ${next.id}`);
 				actionsThisTick++;
-			} else if (!next && (cosmosManager.nextDiscovery || (instrument && !cosmosManager.research)) && cosmosManager.purchaseAperture()) {
+			} else if (sky && !next && (cosmosManager.nextDiscovery || (instrument && !cosmosManager.research)) && cosmosManager.purchaseAperture()) {
 				this.cosmos.log('aperture', `${cosmosManager.aperture + 1}`);
 				this.record('cosmos', `aperture ${cosmosManager.aperture + 1}`);
 				actionsThisTick++;
-			} else if (!cosmosManager.research && instrument && cosmosManager.purchaseInstrument(instrument.id)) {
+			} else if (sky && !cosmosManager.research && instrument && cosmosManager.purchaseInstrument(instrument.id)) {
 				this.cosmos.log('instrument', instrument.id);
 				this.record('cosmos', `instrument ${instrument.id}`);
 				actionsThisTick++;
 			} else if (site && periodicManager.study(site)) {
 				this.record('periodic', `study ${site}`);
 				actionsThisTick++;
-			} else if (study && gameManager.studyCosmosObject(study)) {
-				this.record('cosmos', `study ${study}`);
+			} else if (sky && study && gameManager.studyCosmosObject(study.id)) {
+				this.record('cosmos', `study ${study.id}`);
+				actionsThisTick++;
+			}
+			/**
+			 * Body studies run in their own slot next to the Cosmos one and only from the system HUD, so while the ship is parked there. They only
+			 * take Starlight when they cost no more than the Cosmos study, which the bot can't buy from there but would buy back home.
+			 */
+			const body = canAct() ? this.galaxy.bodyStudy(this.cosmosReserve() + starlightNeeded, study?.cost ?? null) : null;
+			if (body && galaxyManager.study(body, gameManager.clock())) {
+				this.record('galaxy', `study ${body}`);
 				actionsThisTick++;
 			}
 		}
@@ -584,8 +609,8 @@ export class SimulationEngine {
 	 * A study pays back in a time set by its level alone, so the lowest level goes first. While saving for the Aperture level or the
 	 * instrument that unlocks the next discovery, a study is only bought when it pays itself back before that purchase was affordable.
 	 */
-	private bestStudy(): string | null {
-		const reserve = this.cosmosReserve();
+	private bestStudy(starlightNeeded: number): { cost: number; id: string } | null {
+		const reserve = this.cosmosReserve() + starlightNeeded;
 		const starlight = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
 		let best: { cost: number; id: string; level: number } | null = null;
 		for (const object of cosmosManager.objects) {
@@ -597,7 +622,7 @@ export class SimulationEngine {
 			if (left < reserve && payback > (reserve - left) / cosmosManager.starlightPerSecond) continue;
 			if (!best || level < best.level || (level === best.level && cost < best.cost)) best = { cost, id: object.id, level };
 		}
-		return best?.id ?? null;
+		return best ? { cost: best.cost, id: best.id } : null;
 	}
 
 	/** The idle source whose next element finishes soonest, leaving out the ones that still wait on an element or a discovery, or hold too many unread elements. */
@@ -618,8 +643,8 @@ export class SimulationEngine {
 	 * discovery. A study level divides the wait by `(level + 2) / (level + 1)`. A decay site also counts while an element waits for Decay
 	 * events, ranked by the hours its study saves on that wait, scaled by `level + 2` to stand on the same scale as a forge `eta`.
 	 */
-	private bestSiteStudy(): SiteId | null {
-		const reserve = this.cosmosReserve();
+	private bestSiteStudy(starlightNeeded: number): SiteId | null {
+		const reserve = this.cosmosReserve() + starlightNeeded;
 		const starlight = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
 		const held = currenciesManager.getAmount(CurrenciesTypes.DECAY_EVENTS);
 		const unaffordable = periodicManager.ready.map(z => decayCost(ELEMENTS[z - 1])).filter(cost => cost > held);
