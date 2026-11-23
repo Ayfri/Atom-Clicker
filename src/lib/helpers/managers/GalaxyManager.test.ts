@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { ACHIEVEMENTS } from '#data/achievements.js';
 import { COSMOS_OBJECTS_BY_ID, STUDY_MS, studyCost } from '#data/cosmos.js';
 import { CurrenciesTypes } from '#data/currencies.js';
 import { HINTS } from '#data/hints.js';
@@ -480,6 +481,26 @@ function stationed(star = 'tau_ceti', at = T) {
 	galaxyManager.buildPiece(at);
 	return at + PIECE;
 }
+
+const FLARE = SHIELDS.flare_1;
+const HOLD = SHIELD_HOLD_MS / 1000;
+
+/** A flooded core on a fully upgraded reactor, which sits at its 126,000 CPM cap. */
+const flood = () => {
+	radiationManager.upgradeLevels = { coolant_pumps: 20, fusion_ignition: 10 };
+	chromaticManager.upgradeLevels = { blue_coolant: 50 };
+	radiationManager.setControlRodLevel(1);
+	radiationManager.mass = 1e6;
+	expect(radiationManager.currentCpm).toBeGreaterThan(FLARE.cpm);
+};
+/** One game second per tick, the clock stays put because the hold only counts tick time. */
+const hold = (seconds: number) => {
+	for (let i = 0; i < seconds; i++) galaxyManager.tick(T, 1000);
+};
+const pass = () => {
+	galaxyManager.tested = ['flare_1'];
+	currenciesManager.add(CurrenciesTypes.COLONISTS, FLARE.colonists);
+};
 
 describe('colonies', () => {
 	test('founding is refused at Sol, in a flight and twice at one star, and settles the colony world once landed', () => {
@@ -1252,28 +1273,9 @@ describe('worlds', () => {
 });
 
 describe('shields', () => {
-	const FLARE = SHIELDS.flare_1;
-	const HOLD = SHIELD_HOLD_MS / 1000;
 	const EPSILON = 'epsilon_eridani';
 	const withoutLead = () => {
 		periodicManager.identified = ALL_ELEMENTS.filter(z => z !== FLARE.element);
-	};
-
-	/** A flooded core on a fully upgraded reactor, which sits at its 126,000 CPM cap. */
-	const flood = () => {
-		radiationManager.upgradeLevels = { coolant_pumps: 20, fusion_ignition: 10 };
-		chromaticManager.upgradeLevels = { blue_coolant: 50 };
-		radiationManager.setControlRodLevel(1);
-		radiationManager.mass = 1e6;
-		expect(radiationManager.currentCpm).toBeGreaterThan(FLARE.cpm);
-	};
-	/** One game second per tick, the clock stays put because the hold only counts tick time. */
-	const hold = (seconds: number) => {
-		for (let i = 0; i < seconds; i++) galaxyManager.tick(T, 1000);
-	};
-	const pass = () => {
-		galaxyManager.tested = ['flare_1'];
-		currenciesManager.add(CurrenciesTypes.COLONISTS, FLARE.colonists);
 	};
 
 	describe('reactor test', () => {
@@ -1422,6 +1424,120 @@ describe('shields', () => {
 			expect(galaxyManager.getState()).toEqual(EMPTY);
 		});
 
+	});
+});
+
+describe('hints', () => {
+	const hint = (id: string) => HINTS.find(entry => entry.id === id)!;
+
+	test('system:colony shows once the ship has landed at a star without a colony and is done when one is founded', () => {
+		const colony = hint('system:colony');
+		readyShip();
+		expect(colony.show!()).toBe(false);
+		galaxyManager.launch('tau_ceti', T);
+		expect(colony.show!()).toBe(false);
+		galaxyManager.tick(T + FIRST_FLIGHT_MS);
+		expect(colony.show!()).toBe(true);
+		expect(colony.done!()).toBe(false);
+		galaxyManager.foundColony(T + FIRST_FLIGHT_MS);
+		expect(colony.done!()).toBe(true);
+		expect(colony.show!()).toBe(false);
+	});
+
+	test('system:build is done by a paid piece, not by a refused one', () => {
+		const build = hint('system:build');
+		landAndFound('tau_ceti', T);
+		expect(build.show!()).toBe(true);
+		expect(galaxyManager.buildPiece(T)).toBe(false);
+		expect(build.done!()).toBe(false);
+		starlight();
+		expect(galaxyManager.buildPiece(T)).toBe(true);
+		expect(build.done!()).toBe(true);
+		expect(build.show!()).toBe(false);
+	});
+
+	test('system:survey shows once a station is paid and is done by a survey beyond the colony worlds, not by the trip', () => {
+		const survey = hint('system:survey');
+		landAndFound('tau_ceti', T);
+		landAndFound('epsilon_indi', T + DAY);
+		expect(galaxyManager.surveyedBodies).toHaveLength(2);
+		expect(survey.done!()).toBe(false);
+		expect(survey.show!()).toBe(false);
+		const ready = stationed('tau_ceti', T + 2 * DAY);
+		expect(survey.show!()).toBe(true);
+		galaxyManager.sendShip(3, ready);
+		galaxyManager.tick(galaxyManager.trip!.arrivesAt);
+		expect(survey.done!()).toBe(false);
+		expect(galaxyManager.survey(3)).toBe(true);
+		expect(survey.done!()).toBe(true);
+	});
+
+	test('map:harsh waits until every reachable star has a colony and is done by a shield', () => {
+		const harsh = hint('map:harsh');
+		chartAll();
+		landAndFound('tau_ceti', T);
+		expect(harsh.show!()).toBe(false);
+		landAndFound('epsilon_indi', T + DAY);
+		expect(harsh.show!()).toBe(true);
+		expect(harsh.done!()).toBe(false);
+		pass();
+		expect(galaxyManager.buyShield('flare_1')).toBe(true);
+		expect(harsh.done!()).toBe(true);
+	});
+
+	test('ship:shield needs the identified element and a passed reactor test, and is done by the shield', () => {
+		const shield = hint('ship:shield');
+		galaxyManager.tested = ['flare_1'];
+		periodicManager.identified = ALL_ELEMENTS.filter(z => z !== FLARE.element);
+		expect(shield.show!()).toBe(false);
+		galaxyManager.tested = [];
+		periodicManager.identified = ALL_ELEMENTS;
+		expect(shield.show!()).toBe(false);
+		flood();
+		hold(HOLD);
+		expect(shield.show!()).toBe(true);
+		expect(shield.done!()).toBe(false);
+		pass();
+		galaxyManager.buyShield('flare_1');
+		expect(shield.done!()).toBe(true);
+	});
+});
+
+describe('galaxy achievements', () => {
+	const holds = (id: string) => ACHIEVEMENTS[id].condition(gameManager);
+
+	test('galaxy_systems_1 holds from the clock time the last piece is ready, not before', () => {
+		landAndFound('tau_ceti', T);
+		starlight();
+		const last = buildAll(T);
+		galaxyManager.tick(last - 1);
+		expect(holds('galaxy_systems_1')).toBe(false);
+		galaxyManager.tick(last);
+		expect(holds('galaxy_systems_1')).toBe(true);
+		expect(holds('galaxy_systems_2')).toBe(false);
+	});
+
+	test('galaxy_bodies counts the surveyed worlds of every colony, the colony worlds included', () => {
+		fullTauCetiRun();
+		expect(CETI.bodies.length).toBeGreaterThanOrEqual(5);
+		expect(CETI.bodies.length).toBeLessThan(10);
+		expect(holds('galaxy_bodies_5')).toBe(true);
+		expect(holds('galaxy_bodies_10')).toBe(false);
+	});
+
+	test('galaxy_shield_flare_1 needs the shield bought, a passed test is not enough', () => {
+		pass();
+		expect(holds('galaxy_shield_flare_1')).toBe(false);
+		galaxyManager.buyShield('flare_1');
+		expect(holds('galaxy_shield_flare_1')).toBe(true);
+	});
+
+	test('a settled system survives every prestige layer', () => {
+		landAndFound('tau_ceti', T);
+		starlight();
+		galaxyManager.tick(buildAll(T));
+		gameManager.resetLayer(4);
+		expect(holds('galaxy_systems_1')).toBe(true);
 	});
 });
 

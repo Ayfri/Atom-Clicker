@@ -8,7 +8,8 @@ import { APP_REWARD_QUARKS } from '#data/quarks.js';
 import { RealmTypes, type RealmType } from '#data/realms.js';
 import { MAX_UNREAD } from '#data/sites.js';
 import { SKILL_UPGRADES } from '#data/skillTree.js';
-import { CHARTS_PART } from '#data/starship.js';
+import { STARS_BY_ID } from '#data/stars.js';
+import { CHARTS_PART, COLONY_PIECE_MS, COLONY_PIECES, SHIELDS } from '#data/starship.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -56,6 +57,8 @@ const FAMILY_MEMBERS = FAMILY_IDS.map(family => ELEMENTS.filter(element => eleme
 
 /** Identified members of each family. */
 const familyProgress = () => FAMILY_MEMBERS.map(members => ({ lit: members.filter(z => periodicManager.identifiedSet.has(z)).length, size: members.length }));
+
+const colonyHere = () => galaxyManager.colonies.find(({ star }) => star === galaxyManager.visiting);
 
 const realmHint = (realm: RealmType, title: string): Hint => ({
 	done: () => realmManager.selectedRealmId === realm,
@@ -400,6 +403,59 @@ export const HINTS: Hint[] = [
 		targets: ['[data-hint="map-launch"]'],
 		text: 'The flight takes hours in real time. The game keeps running, even closed.',
 		title: 'Launch',
+	},
+	{
+		done: () => galaxyManager.colonies.length > 0,
+		id: 'system:colony',
+		placement: 'top',
+		realm: 'system',
+		show: () => galaxyManager.visiting !== null && colonyHere() === undefined,
+		targets: ['[data-hint="system-colony"]'],
+		text: 'Settle here first. Founding is free, and everything else in this system is reached from your colony.',
+		title: 'Colony',
+	},
+	{
+		done: () => galaxyManager.colonies.some(({ pieces }) => pieces.length > 0),
+		id: 'system:build',
+		placement: 'top',
+		realm: 'system',
+		show: () => colonyHere()?.pieces.length === 0,
+		targets: ['[data-hint="system-build"]'],
+		text: `Each piece of the colony takes ${COLONY_PIECE_MS / 60_000} minutes to build. The ${COLONY_PIECES[0].name} comes first: it scans the system for worlds to survey.`,
+		title: COLONY_PIECES[0].name,
+	},
+	{
+		done: () => galaxyManager.surveyedBodies.length > galaxyManager.colonies.length,
+		id: 'system:survey',
+		placement: 'top',
+		realm: 'system',
+		show: () => (colonyHere()?.pieces.length ?? 0) > 0,
+		targets: ['[data-hint="system-survey"]', '[data-hint="system-signal"]'],
+		text: 'Tap a signal to send the ship, then hold to survey it. Each world brings Colonists.',
+		title: 'Survey',
+	},
+	{
+		done: () => galaxyManager.shields.length > 0,
+		id: 'map:harsh',
+		placement: 'bottom',
+		realm: 'map',
+		show: () =>
+			galaxyManager.reachable.length > 0 &&
+			galaxyManager.reachable.every(id => galaxyManager.homes.includes(id)) &&
+			galaxyManager.charts.some(id => !galaxyManager.supportedKinds.includes(STARS_BY_ID[id].kind)),
+		targets: ['[data-hint="map-harsh"]'],
+		text: 'Ringed stars are too harsh for this hull. A shield makes a whole kind of star safe.',
+		title: 'Harsh stars',
+	},
+	{
+		done: () => galaxyManager.shields.length > 0,
+		id: 'ship:shield',
+		placement: 'bottom',
+		realm: 'ship',
+		show: () => periodicManager.identifiedSet.has(SHIELDS.flare_1.element) && galaxyManager.tested.length > 0,
+		targets: ['[data-hint="ship-shield"]'],
+		text: `${ELEMENTS[SHIELDS.flare_1.element - 1].name} stops the flares, and your reactor proved it. Fit the shield to reach young active stars.`,
+		title: SHIELDS.flare_1.name,
 	},
 	{
 		dock: 'top',

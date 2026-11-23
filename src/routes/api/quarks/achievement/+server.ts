@@ -5,7 +5,7 @@ import { auditScore } from '#lib/server/audit/scoreAudit.server.js';
 import { RateLimiter, verifiedHandler } from '#lib/server/request.server.js';
 import { leaderboardService, quarksService } from '#lib/server/supabase.server.js';
 
-/** Every claim runs a full audit. Claim all makes 2 requests for every achievement (344 over batches of 250), so this leaves room for a few single claims on top. */
+/** Every claim runs a full audit. Claim all makes 2 requests for every achievement (351 over batches of 250), so this leaves room for a few single claims on top. */
 const claimRateLimit = new RateLimiter(60 * 1000, 15);
 
 /**

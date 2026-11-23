@@ -100,6 +100,7 @@ export const ICONS = {
 	nanostructure: NanostructureIcon,
 	neutronStar: NeutronStarIcon,
 	offline: Hourglass,
+	orbit: Orbit,
 	overdrive: OverdriveIcon,
 	photon: PhotonIcon,
 	planet: PlanetIcon,

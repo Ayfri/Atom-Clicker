@@ -1065,6 +1065,36 @@ describe('galaxy', () => {
 			expect(audit(fixture, previous(5, HOUR)).issues).toEqual([]);
 		});
 	});
+
+	describe('achievement claims', () => {
+		const surveyedCount = () => Object.values(fixture.state.galaxy.surveyed).flat().length;
+		const claiming = (ids: string[], edit: (state: GameState) => void = () => {}) =>
+			inspected(state => {
+				state.achievements = [...state.achievements.filter(id => !ACHIEVEMENTS[id]?.audited), ...ids];
+				edit(state);
+			});
+
+		test('the claims the shipyard earned pass, and the audit remembers all of them', () => {
+			const honest = ['galaxy_systems_1', 'galaxy_bodies_5', 'galaxy_bodies_10', 'galaxy_shield_flare_1'];
+			expect(surveyedCount()).toBeGreaterThanOrEqual(10);
+			const { earnedAchievements, issues } = claiming(honest);
+			expect(issues).toEqual([]);
+			expect(earnedAchievements).toEqual(expect.arrayContaining(honest));
+		});
+
+		test('a system or surveyed tier past the progress is refused', () => {
+			expect(fixture.state.galaxy.colonies.filter(({ settled }) => settled)).toHaveLength(1);
+			expect(surveyedCount()).toBeLessThan(15);
+			expect(claiming(['galaxy_systems_2']).issues).toContain('achievementClaims');
+			expect(claiming(['galaxy_bodies_15']).issues).toContain('achievementClaims');
+		});
+
+		test('a colony settled with one piece is refused before the claim it would back can be earned', () => {
+			const { earnedAchievements, issues } = claiming(['galaxy_systems_2'], state => (state.galaxy.colonies[1].settled = true));
+			expect(issues).toContain('systems');
+			expect(earnedAchievements).not.toContain('galaxy_systems_2');
+		});
+	});
 });
 
 describe('Overdrive', () => {

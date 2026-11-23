@@ -204,6 +204,7 @@
 				class="shrink-0"
 				cost={{ affordable, amount: nextPiece.price.amount, currency: nextPiece.price.currency }}
 				disabled={!affordable}
+				hint={paid === 0 ? 'system-build' : undefined}
 				icon={Hammer}
 				label={'Build ' + nextPiece.name}
 				onclick={build}
@@ -237,6 +238,7 @@
 		{:else if here !== null && !surveyed.includes(here)}
 			<button
 				class="group relative flex h-14 w-full max-w-sm shrink-0 cursor-pointer touch-none items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 pr-4 pl-2 text-left ring-1 ring-accent-400/45 shadow-[0_0_20px_rgb(74_144_226/0.35)] select-none hover:ring-accent-400 motion-safe:active:scale-[0.98]"
+				data-hint="system-survey"
 				onblur={holdEnd}
 				onclick={event => event.detail === 0 && holdStart(here)}
 				oncontextmenu={event => event.preventDefault()}

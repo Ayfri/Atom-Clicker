@@ -242,7 +242,12 @@
 			{#if !showFlight}
 				<ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-white/55">
 					<li class="flex items-center gap-1"><span class="text-[#ffe9c4]" aria-hidden="true">✦</span> Safe</li>
-					<li class="flex items-center gap-1"><span class="text-white/60" aria-hidden="true">◎</span> Too harsh</li>
+					<li
+							class="flex items-center gap-1"
+							data-hint="map-harsh"
+						>
+							<span class="text-white/60" aria-hidden="true">◎</span> Too harsh
+						</li>
 					<li class="flex items-center gap-1"><span class="text-[#c8d6ff]/60" aria-hidden="true">•</span> Not measured</li>
 				</ul>
 			{/if}

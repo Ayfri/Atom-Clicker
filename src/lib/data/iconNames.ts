@@ -35,6 +35,7 @@ export type IconName =
 	| 'nanostructure'
 	| 'neutronStar'
 	| 'offline'
+	| 'orbit'
 	| 'overdrive'
 	| 'photon'
 	| 'planet'
