@@ -2,13 +2,16 @@
 	import AtomStage from '#components/cosmos/periodic/AtomStage.svelte';
 	import { MINI_NUCLEONS, nucleonsOf, paintNucleus } from '#components/cosmos/periodic/atoms.js';
 	import SourceArt from '#components/cosmos/periodic/SourceArt.svelte';
-	import { SPECTRUM } from '#components/cosmos/periodic/spectrum.js';
-	import { TableAtoms, type CellLook } from '#components/cosmos/periodic/TableAtoms.js';
-	import { TableParticles, type Point } from '#components/cosmos/periodic/TableParticles.js';
+	import ReadingReveal from '#components/cosmos/periodic/ReadingReveal.svelte';
+	import { TableAtoms } from '#components/cosmos/periodic/TableAtoms.js';
+	import TableHeader from '#components/cosmos/periodic/TableHeader.svelte';
+	import { TableParticles } from '#components/cosmos/periodic/TableParticles.js';
+	import { centerOf, LIGHT_HEX, LIGHTS, TableState } from '#components/cosmos/periodic/tableState.svelte.js';
+	import { bonusText, eta, fullText, rateText, speedUp, studyGains } from '#components/cosmos/periodic/tableText.js';
 	import TuningStrip from '#components/cosmos/periodic/TuningStrip.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import { COSMOS_OBJECTS_BY_ID } from '#data/cosmos.js';
-	import { CURRENCIES, CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
+	import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 	import {
 		decayCost,
 		ELEMENT_COUNT,
@@ -20,23 +23,18 @@
 		FAMILY_IDS,
 		LAMP_PAYBACK_SECONDS,
 		lightCost,
-		type Element,
-		type LightColor,
 		LORE,
 		lineX,
 		SET_BONUS,
 		spectrumGradient,
 		STAT_LABELS,
-		wavelengthColor,
-		wavelengthHex,
 	} from '#data/elements.js';
 	import { GENERATORS } from '#data/generators.js';
 	import { GENERATOR_ICON_NAMES } from '#data/iconNames.js';
 	import { ICONS } from '#data/icons.js';
-	import { CHAINS, DECAY_EVENTS_PER_SECOND, DECAY_SITES, FORGED_BY, MAX_UNREAD, reactionOf, SITE_IDS, siteStudyCost, SITES, type SiteId } from '#data/sites.js';
+	import { CHAINS, DECAY_SITES, FORGED_BY, MAX_UNREAD, reactionOf, siteStudyCost, SITES, type SiteId } from '#data/sites.js';
 	import { particlesEnabled, pixelRatio } from '#helpers/canvas/CanvasLoop.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
-	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager, type SiteStatus } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
@@ -45,9 +43,9 @@
 	import type { EffectStat } from '#lib/types/game.js';
 	import { formatNumber } from '#lib/utils.js';
 	import { mobile, ui } from '#stores/ui.svelte.js';
-	import { ChevronDown, ChevronRight, ChevronsUp, CircleQuestionMark, Cog, Factory, Lock, MousePointerClick, Shield, Star, X, Zap } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, ChevronsUp, Cog, Factory, Lock, MousePointerClick, Shield, Star, Zap } from '@lucide/svelte';
 	import { tick, untrack, type Component } from 'svelte';
-	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { fade, fly, scale } from 'svelte/transition';
 
 	interface Props {
@@ -57,7 +55,6 @@
 	let { onClose }: Props = $props();
 
 	type StatIcon = Component<{ size?: number }> | CurrencyName;
-	type Selection = { kind: 'element'; z: number } | { id: SiteId; kind: 'site' };
 	type ChipKind = 'forged' | 'forging' | 'later' | 'waiting';
 
 	const STAT_ICONS: Partial<Record<EffectStat, StatIcon>> = {
@@ -74,12 +71,6 @@
 		stability_capacity: Shield,
 		xp_gain: ChevronsUp,
 	};
-	const LIGHTS = [
-		['red', CurrenciesTypes.RED_LIGHT],
-		['green', CurrenciesTypes.GREEN_LIGHT],
-		['blue', CurrenciesTypes.BLUE_LIGHT],
-	] as const satisfies [LightColor, CurrencyName][];
-	const LIGHT_HEX: Record<LightColor, string> = { blue: '#4d8dff', green: '#2ee6a0', red: '#ff4d5e' };
 	/**
 	 * With square cells the table is W / 2 + 18px tall (18 columns and 17 gaps wide, 9 cell rows, the 12px spacer and 10 gaps high), so the height
 	 * allows a width of 2 × (100cqh - 72px - 16px - 18px). 72px stay reserved for the bonus lines under the table even before the first bonus, so
@@ -90,49 +81,13 @@
 	const GAP = 4;
 	const GRID = new Map(ELEMENTS.map(({ column, row, z }) => [`${row},${column}`, z]));
 	const RAINBOW = 'linear-gradient(90deg, transparent, #ff4d5e, #ffd76b, #2ee6a0, #4d8dff, #b98aff, transparent)';
-	/** Open sources keep their place whether they hold a forge or not, so assigning one never makes it jump. */
-	const RANK: Record<SiteStatus['kind'], number> = { done: 1, forging: 0, full: 0, idle: 0, locked: 2, waiting: 0 };
-	const REVEAL_LINES_AT = 700;
-	const REVEAL_LINE_STEP = 140;
 	const GOAL_STEPS = ['Start a forge on a source', 'Read one with Light', 'Each one boosts the game'];
-	const BOUNCE: Keyframe[] = [{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }];
 
-	/** Elements whose spectrum reveal still plays: identified only once its comets land. */
-	const reading = new SvelteSet<number>();
-	const pops = new SvelteMap<number, string>();
+	/** Built during the component's init, so its opening selection is read untracked inside this component's context. */
+	const tableState = new TableState(() => onClose());
 	let atoms = $state.raw<TableAtoms | null>(null);
-	let particles: TableParticles | null = null;
-	let reveal = $state.raw<{ element: Element; id: number } | null>(null);
-	let revealId = 0;
 	let scienceOpen = $state(false);
-	const timers = new Set<ReturnType<typeof setTimeout>>();
-	let toasts = $state<{ color: string; id: number; text: string }[]>([]);
-	let toastId = 0;
 
-	const lights = $derived(Object.fromEntries(LIGHTS.map(([color, name]) => [color, currenciesManager.getAmount(name)])) as Record<LightColor, number>);
-	const decayEvents = $derived(currenciesManager.getAmount(CurrenciesTypes.DECAY_EVENTS));
-	const starlight = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT));
-	const sites = $derived(SITE_IDS.map(id => ({ id, site: SITES[id], status: periodicManager.statuses[id] })).toSorted((a, b) => RANK[a.status.kind] - RANK[b.status.kind]));
-
-	/** Whether `z` has a cell, the rule of `looks` below, usable before it exists. */
-	const onGrid = (z: number) => periodicManager.forged.has(z) || Object.values(periodicManager.statuses).some(status => 'z' in status && status.z === z);
-
-	/** A focus asked by the opener, else a ready element, else with no forge placed the first source that can start, else the forging element closest to done. */
-	function opening(): Selection {
-		const asked = realmManager.tableFocus ?? periodicManager.ready[0];
-		if (asked !== undefined) return onGrid(asked) ? { kind: 'element', z: asked } : { id: FORGED_BY[asked], kind: 'site' };
-		const idle = sites.filter(({ status }) => status.kind === 'idle');
-		const first = idle.find(({ status }) => status.kind === 'idle' && !status.missing.length && !status.object) ?? idle[0];
-		if (!periodicManager.active.length && first) return { id: first.id, kind: 'site' };
-		const next = sites.filter(({ status }) => status.kind === 'forging').toSorted((a, b) => periodicManager.etaOf(a.id) - periodicManager.etaOf(b.id))[0];
-		return next && 'z' in next.status ? { kind: 'element', z: next.status.z } : { id: sites.find(({ status }) => status.kind !== 'locked')?.id ?? 'bigbang', kind: 'site' };
-	}
-
-	let selection = $state.raw<Selection>(untrack(opening));
-	const selected = $derived(selection.kind === 'element' ? selection.z : null);
-	const select = (z: number) => (selection = { kind: 'element', z });
-	const ready = $derived(periodicManager.ready.filter(z => !reading.has(z)));
-	const identifiedCount = $derived(periodicManager.identified.length - reading.size);
 	/** Only families with an identified element, so the bonus lines show up one by one, starting with the first bonus. */
 	const familyBonuses = $derived(
 		FAMILY_IDS.map(family => {
@@ -140,40 +95,21 @@
 			return { count: members.filter(other => periodicManager.identifiedSet.has(other.z)).length, family, size: members.length };
 		}).filter(({ count }) => count > 0),
 	);
-	const found = $derived(periodicManager.identified.length > 0);
-	const hasForged = $derived(periodicManager.forged.size > 0);
-	const showDecay = $derived(periodicManager.decayEventsPerSecond > 0 || decayEvents > 0);
-	const showLights = $derived(periodicManager.ready.length > 0 || found);
-
-	const looks = $derived.by(() => {
-		const map = new Map<number, CellLook>();
-		for (const { site, status } of sites) {
-			if (status.kind === 'forging') map.set(status.z, { color: site.color, kind: 'forging', progress: status.progress / ELEMENTS[status.z - 1].need });
-			else if (status.kind === 'full' || status.kind === 'idle' || status.kind === 'waiting') map.set(status.z, { kind: 'waiting' });
-		}
-		for (const z of periodicManager.forged) {
-			const kind = reading.has(z) ? 'reading' : periodicManager.identifiedSet.has(z) ? 'identified' : 'ready';
-			const { family, lines } = ELEMENTS[z - 1];
-			map.set(z, { color: FAMILIES[family].color, ...(kind === 'identified' && lines.length > 0 && { glow: wavelengthHex(lines[0]) }), kind });
-		}
-		return map;
-	});
 
 	/** Cells forging and cells shown but idle (ready, reading, queued at a source), the middle segments of the header bar. */
 	const tally = $derived.by(() => {
 		let forging = 0;
 		let shown = 0;
-		for (const { kind } of looks.values())
+		for (const { kind } of tableState.looks.values())
 			if (kind === 'forging') forging++;
 			else if (kind !== 'identified') shown++;
 		return { forging, shown };
 	});
-	const complete = $derived(identifiedCount === ELEMENT_COUNT);
 
 	/** One character per element, `g` for a cell on or next to a known one and `h` for hidden. A string, so the grid only updates when a ghost appears. */
 	const fog = $derived.by(() => {
 		const marks = Array.from({ length: ELEMENT_COUNT }, () => 'h');
-		for (const z of looks.keys()) {
+		for (const z of tableState.looks.keys()) {
 			const { column, row } = ELEMENTS[z - 1];
 			for (let dRow = -1; dRow <= 1; dRow++)
 				for (let dColumn = -1; dColumn <= 1; dColumn++) {
@@ -184,42 +120,30 @@
 		return marks.join('');
 	});
 
-	const element = $derived(ELEMENTS[(selected ?? 1) - 1]);
-	const stageKind = $derived(selected === null ? null : (looks.get(selected)?.kind ?? null));
-	const forgingOf = (z: number) => sites.find(({ status }) => status.kind === 'forging' && status.z === z);
+	const element = $derived(ELEMENTS[(tableState.selected ?? 1) - 1]);
+	const stageKind = $derived(tableState.selected === null ? null : (tableState.looks.get(tableState.selected)?.kind ?? null));
+	const forgingOf = (z: number) => tableState.sites.find(({ status }) => status.kind === 'forging' && status.z === z);
 	/** Cells of the selected source's chain, outlined on the grid. */
-	const chain = $derived(selection.kind === 'site' ? new Set(CHAINS[selection.id].steps) : null);
-	const chainColor = $derived(selection.kind === 'site' ? SITES[selection.id].color : undefined);
+	const chain = $derived(tableState.selection.kind === 'site' ? new Set(CHAINS[tableState.selection.id].steps) : null);
+	const chainColor = $derived(tableState.selection.kind === 'site' ? SITES[tableState.selection.id].color : undefined);
 	/** 1 while nothing is ready to read, 2 once something is. */
 	const goalStep = $derived(periodicManager.ready.length ? 2 : 1);
 	/** Tall desktop screens stack the atom above its name, shorter ones keep it beside it so the card never needs a scrollbar. */
 	const tall = new MediaQuery('(min-height: 860px)');
 	const stacked = $derived(!mobile.current && tall.current);
 
-	$effect(() => atoms?.set(looks));
+	$effect(() => atoms?.set(tableState.looks));
 
 	/** The Table covers the screen itself, so `ui.covered` can't tell a modal opened over it: the grid's loop stops while one is open. */
 	$effect(() => atoms?.setActive(ui.activeModal === null && !realmManager.introPlaying));
 
-	$effect(() => () => {
-		for (const timer of timers) clearTimeout(timer);
-		timers.clear();
-	});
-
-	/** A timeout of the reveal and the toasts, cleared with the Table so none fires on a destroyed canvas. */
-	function schedule(run: () => void, ms: number) {
-		const timer = setTimeout(() => {
-			timers.delete(timer);
-			run();
-		}, ms);
-		timers.add(timer);
-	}
+	$effect(() => () => tableState.dispose());
 
 	/** A focus asked while the Table is already open lands here too, one that opened it was already read by `selection`. */
 	$effect(() => {
 		const focus = realmManager.tableFocus;
 		if (focus === null) return;
-		pick(focus);
+		tableState.pick(focus);
 		realmManager.tableFocus = null;
 	});
 
@@ -228,10 +152,10 @@
 		const canvas = document.createElement('canvas');
 		canvas.style.cssText = 'height: 100%; inset: 0; pointer-events: none; position: fixed; width: 100%; z-index: 60;';
 		document.body.appendChild(canvas);
-		particles = new TableParticles(canvas);
+		tableState.particles = new TableParticles(canvas);
 		return () => {
-			particles?.destroy();
-			particles = null;
+			tableState.particles?.destroy();
+			tableState.particles = null;
 			canvas.remove();
 		};
 	});
@@ -257,21 +181,6 @@
 		};
 	}
 
-	function centerOf(selector: string): Point | null {
-		const rect = document.querySelector(selector)?.getBoundingClientRect();
-		return rect && rect.width ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
-	}
-
-	function bounce(id: SiteId, delay = 0) {
-		document.querySelector(`[data-forge="${id}"]`)?.animate(BOUNCE, { delay, duration: 400, easing: 'ease-out' });
-	}
-
-	function toast(text: string, color: string) {
-		const id = ++toastId;
-		toasts = [...toasts.slice(-2), { color, id, text }];
-		schedule(() => (toasts = toasts.filter(other => other.id !== id)), 2800);
-	}
-
 	let known = new Set(untrack(() => periodicManager.forged));
 	$effect(() => {
 		const forged = periodicManager.forged;
@@ -282,11 +191,11 @@
 			const color = SITES[id].color;
 			const from = centerOf(`[data-forge="${id}"]`);
 			const to = centerOf(`[data-cell="${z}"]`);
-			if (from) particles?.burst(from, [color, '#ffffff'], 12, { speed: 120 });
-			if (from && to) particles?.comet(from, to, color);
-			bounce(id);
-			schedule(() => to && particles?.burst(to, [color, '#ffffff'], 18), 900);
-			toast(`${SITES[id].glyph} ${ELEMENTS[z - 1].name} is ready to identify`, color);
+			if (from) tableState.particles?.burst(from, [color, '#ffffff'], 12, { speed: 120 });
+			if (from && to) tableState.particles?.comet(from, to, color);
+			tableState.bounce(id);
+			tableState.schedule(() => to && tableState.particles?.burst(to, [color, '#ffffff'], 18), 900);
+			tableState.toast(`${SITES[id].glyph} ${ELEMENTS[z - 1].name} is ready to identify`, color);
 		}
 	});
 
@@ -296,57 +205,19 @@
 		const fresh = [...open].filter(id => !opened.has(id));
 		opened = new Set(open);
 		for (const id of fresh) {
-			toast(`${SITES[id].glyph} ${SITES[id].name} opened`, SITES[id].color);
+			tableState.toast(`${SITES[id].glyph} ${SITES[id].name} opened`, SITES[id].color);
 			tick().then(() => {
 				const source = centerOf(`[data-forge="${id}"]`);
-				if (source) particles?.burst(source, [SITES[id].color, '#ffffff'], 30, { speed: 160 });
+				if (source) tableState.particles?.burst(source, [SITES[id].color, '#ffffff'], 30, { speed: 160 });
 			});
 		}
 	});
 
-	function locate(id: SiteId) {
-		const source = document.querySelector(`[data-forge="${id}"]`);
-		source?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
-		bounce(id, 300);
-	}
-
 	/** Whether a forge can go to this source now: a free one, or the only one there is. */
 	const canAssign = () => periodicManager.freeForges > 0 || periodicManager.forges === 1;
 
-	function assign(id: SiteId) {
-		if (!periodicManager.assign(id)) return;
-		const source = centerOf(`[data-forge="${id}"]`);
-		if (source) particles?.burst(source, [SITES[id].color, '#ffffff'], 18, { speed: 120 });
-		bounce(id);
-	}
-
-	function study(id: SiteId) {
-		if (!periodicManager.study(id)) return;
-		const source = centerOf(`[data-forge="${id}"]`);
-		if (source) particles?.burst(source, [SITES[id].color, '#cfe8ff'], 24, { rise: true, speed: 140 });
-		bounce(id);
-	}
-
-	function studyGains(id: SiteId, kind: SiteStatus['kind']): string {
-		return [
-			...(kind === 'done' ? [] : [`×${periodicManager.forge(id).level + 2} synthesis speed`]),
-			...(DECAY_SITES.includes(id) ? [`+${DECAY_EVENTS_PER_SECOND} Decay events/s`] : []),
-		].join(', ');
-	}
-
-	/** Going from level L to L + 1 takes the rate from ×(L + 1) to ×(L + 2). */
-	function speedUp(id: SiteId): string {
-		const { level } = periodicManager.forge(id);
-		return `×${+((level + 2) / (level + 1)).toFixed(2)}`;
-	}
-
 	/** The Starlight button only exists once something is forged, and for a source that forges or pays Decay events. */
-	const canStudy = (id: SiteId, kind: SiteStatus['kind']) => hasForged && (kind === 'forging' || kind === 'full' || (kind !== 'locked' && DECAY_SITES.includes(id)));
-
-	function openCosmos(objectId?: string) {
-		onClose();
-		realmManager.openCosmos(objectId);
-	}
+	const canStudy = (id: SiteId, kind: SiteStatus['kind']) => tableState.hasForged && (kind === 'forging' || kind === 'full' || (kind !== 'locked' && DECAY_SITES.includes(id)));
 
 	let cardShift = $state(0);
 
@@ -368,116 +239,15 @@
 		};
 	}
 
-	/** An element outside the grid (not forged yet) has no card, its source does. */
-	function pick(z: number) {
-		if (looks.has(z)) select(z);
-		else selection = { id: FORGED_BY[z], kind: 'site' };
-	}
-
 	function chipKind(z: number, status: SiteStatus): ChipKind {
 		if (periodicManager.forged.has(z)) return 'forged';
 		if (!('z' in status) || status.z !== z) return 'later';
 		return status.kind === 'forging' ? 'forging' : 'waiting';
 	}
 
-	function eta(seconds: number): string {
-		if (!Number.isFinite(seconds)) return 'stalled';
-		if (seconds < 3600) return `~${Math.max(1, Math.round(seconds / 60))}m`;
-		if (seconds < 86_400 * 2) return `~${Math.round(seconds / 3600)}h`;
-		return `~${Math.round(seconds / 86_400)}d`;
-	}
-
-	/** A save forged past the cap before it existed holds more unread elements than the cap, and needs several reads. */
-	function fullText(unread: number[]): string {
-		if (unread.length === MAX_UNREAD) return `Read ${unread.map(z => ELEMENTS[z - 1].name).join(' or ')} to keep forging`;
-		return `Read ${unread.length - MAX_UNREAD + 1} of its elements to keep forging`;
-	}
-
-	/** Lamp rates are tiny per element: two decimals would round most of them to 0. */
-	const rateText = (rate: number) => (rate >= 0.01 ? formatNumber(rate) : rate.toPrecision(2));
-
-	const bonusText = (target: Element) => `+${FAMILIES[target.family].step}% ${STAT_LABELS[elementStat(target)]}`;
-
-	function feed(target: Element, to: Point) {
-		if (decayCost(target) > 0) {
-			const from = centerOf('[data-light="decay"]');
-			if (from) particles?.comet(from, to, CURRENCIES[CurrenciesTypes.DECAY_EVENTS].color, -40);
-			return;
-		}
-		const cost = periodicManager.costOf(target.z).light;
-		let pick = Math.random() * (cost.red + cost.green + cost.blue);
-		const [color] = LIGHTS.find(([candidate]) => (pick -= cost[candidate]) < 0) ?? LIGHTS[0];
-		const from = centerOf(`[data-light="${color}"]`);
-		if (from) particles?.comet(from, to, LIGHT_HEX[color], -40);
-	}
-
-	/** Pays up to `fraction` more of the reading cost and starts the reveal once the element is fully paid. Returns the share paid. */
-	function pour(target: Element, fraction: number): number {
-		const share = periodicManager.pour(target.z, fraction);
-		if (share > 0 && periodicManager.identifiedSet.has(target.z)) read(target);
-		return share;
-	}
-
-	function read(target: Element) {
-		reading.add(target.z);
-		const id = ++revealId;
-		reveal = { element: target, id };
-		const lines = target.lines.toSorted((a, b) => a - b);
-		const launch = (i: number) => REVEAL_LINES_AT + i * REVEAL_LINE_STEP + 250;
-		lines.forEach((nm, i) =>
-			schedule(() => {
-				const from = centerOf(`[data-reveal="${id}"] [data-line="${nm}"]`);
-				const to = centerOf(`[data-cell="${target.z}"]`);
-				if (from && to) particles?.comet(from, to, wavelengthColor(nm));
-			}, launch(i)),
-		);
-		const landing = launch(lines.length - 1) + 900;
-		schedule(() => lightUp(target, lines), landing);
-		schedule(() => {
-			if (reveal?.id === id) reveal = null;
-		}, landing + 500);
-	}
-
-	function lightUp(target: Element, lines: number[]) {
-		reading.delete(target.z);
-		pops.set(target.z, bonusText(target));
-		schedule(() => pops.delete(target.z), 1400);
-		document
-			.querySelector(`[data-cell="${target.z}"] [data-sweep]`)
-			?.animate(
-				[
-					{ opacity: 1, transform: 'translateX(-100%)' },
-					{ opacity: 1, offset: 0.6, transform: 'translateX(0)' },
-					{ opacity: 0, transform: 'scaleY(0.1)' },
-				],
-				{ duration: 700, easing: 'ease-out' },
-			);
-		const at = centerOf(`[data-cell="${target.z}"]`);
-		if (at) {
-			/** An element without spectral lines (read with Decay events) bursts in its family color, an empty list gives sparks no color. */
-			particles?.burst(at, lines.length ? lines.map(wavelengthColor) : [FAMILIES[target.family].color], 36, { speed: 220 });
-			schedule(() => particles?.burst(at, [FAMILIES[target.family].color, '#ffffff'], 16, { speed: 90 }), 350);
-		}
-
-		const family = ELEMENTS.filter(other => other.family === target.family);
-		if (family.every(other => periodicManager.identifiedSet.has(other.z))) {
-			const info = FAMILIES[target.family];
-			toast(`★ Set complete! ${info.name} ×${SET_BONUS}`, info.color);
-			for (const other of family) {
-				const delay = Math.hypot(other.row - target.row, other.column - target.column) * 70;
-				document.querySelector(`[data-cell="${other.z}"] [data-wave]`)?.animate([{ opacity: 0 }, { opacity: 0.9 }, { opacity: 0 }], { delay, duration: 600 });
-				schedule(() => {
-					const point = centerOf(`[data-cell="${other.z}"]`);
-					if (point) particles?.burst(point, [info.color, '#ffffff'], 10, { speed: 110 });
-				}, delay);
-			}
-		}
-		const next = ready.find(other => other !== target.z);
-		if (next && !mobile.current && selected === target.z) schedule(() => selected === target.z && select(next), 1600);
-	}
-
 	/** Pans the table to the selected element, or to where the selected source works. */
 	const anchor = $derived.by(() => {
+		const { selection } = tableState;
 		if (selection.kind === 'element') return selection.z;
 		const status = periodicManager.statuses[selection.id];
 		return 'z' in status ? status.z : status.kind === 'done' ? (CHAINS[selection.id].steps.at(-1) ?? 1) : 1;
@@ -486,46 +256,21 @@
 	/** One instance for the whole visit: a new one would snap the view back to the home zoom, even in the middle of a pinch. */
 	const panZoom = new PanZoom({
 		bounds: { maxX: 18 * (CELL + GAP), maxY: 10 * (CELL + GAP) + 12, minX: 0, minY: 0 },
-		home: { ...untrack(() => spotOf(ready[0] ?? anchor)), zoom: 1.1 },
+		home: { ...untrack(() => spotOf(tableState.ready[0] ?? anchor)), zoom: 1.1 },
 		maxZoom: 2.5,
 		minZoom: 0.4,
 	});
 
 	/** Only a new selection moves the view, to its anchor and at the zoom the player chose. */
-	let panned = untrack(() => selection);
+	let panned = untrack(() => tableState.selection);
 	$effect(() => {
-		const current = selection;
+		const current = tableState.selection;
 		if (current === panned) return;
 		panned = current;
 		const { x, y } = spotOf(untrack(() => anchor));
 		panZoom.panTo(x, y, 150);
 	});
 </script>
-
-{#snippet counter(light: LightColor | 'decay', name: CurrencyName, amount: number, rate: number)}
-	{@const { color, name: label } = CURRENCIES[name]}
-	<div
-		class="flex flex-col items-center leading-tight"
-		data-hint={light === 'decay' ? 'table-decay' : undefined}
-		data-light={light}
-	>
-		<span
-			class="flex items-center gap-1.5 text-lg font-black tabular-nums lg:text-3xl"
-			style:color
-			style:text-shadow="0 0 24px color-mix(in srgb, {color} 45%, transparent)"
-		>
-			<Currency
-				{name}
-				size={mobile.current ? 18 : 28}
-			/>
-			{formatNumber(amount)}
-		</span>
-		<span class="text-[10px] font-bold tracking-[0.3em] text-white/45 uppercase">{label}</span>
-		{#if rate > 0}
-			<span class="font-mono text-xs text-white/60 tabular-nums">+{rateText(rate)}/s</span>
-		{/if}
-	</div>
-{/snippet}
 
 {#snippet lightPill(name: CurrencyName, amount: number, need: number, small = false)}
 	{@const shown = Math.ceil(need - 1e-6)}
@@ -550,11 +295,11 @@
 	{@const left = 1 - (periodicManager.paid[element.z] ?? 0)}
 	{#each LIGHTS as [color, name] (color)}
 		{#if cost[color] > 0}
-			{@render lightPill(name, lights[color], cost[color] * left, small)}
+			{@render lightPill(name, tableState.lights[color], cost[color] * left, small)}
 		{/if}
 	{/each}
 	{#if decayNeed > 0}
-		{@render lightPill(CurrenciesTypes.DECAY_EVENTS, decayEvents, decayNeed * left, small)}
+		{@render lightPill(CurrenciesTypes.DECAY_EVENTS, tableState.decayEvents, decayNeed * left, small)}
 	{/if}
 {/snippet}
 
@@ -562,8 +307,8 @@
 	{@const cost = siteStudyCost(periodicManager.forge(id).level)}
 	<button
 		class="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-full bg-accent-600/80 text-center text-xs font-bold whitespace-nowrap transition-colors enabled:hover:bg-accent-500 disabled:opacity-35"
-		disabled={starlight < cost}
-		onclick={() => study(id)}
+		disabled={tableState.starlight < cost}
+		onclick={() => tableState.study(id)}
 		title="Study it: {studyGains(id, periodicManager.statuses[id].kind)}"
 		in:revealIn
 	>
@@ -590,7 +335,7 @@
 		<button
 			class="inline-flex min-h-8 max-w-full items-center justify-center rounded-full bg-amber-300 px-4 text-center text-xs font-black whitespace-nowrap text-[#05070f] transition-colors hover:bg-amber-200"
 			data-hint="table-start"
-			onclick={() => assign(id)}
+			onclick={() => tableState.assign(id)}
 		>
 			{periodicManager.freeForges === 0 ? 'Move the forge here' : 'Start forging'}
 		</button>
@@ -606,7 +351,7 @@
 			{#each periodicManager.active as busy (busy)}
 				<button
 					class="rounded-full bg-white/6 px-2 py-0.5 font-semibold transition-colors hover:bg-white/12"
-					onclick={() => (selection = { id: busy, kind: 'site' })}
+					onclick={() => tableState.showSite(busy)}
 					style:color={SITES[busy].color}
 				>
 					{SITES[busy].short}
@@ -622,7 +367,7 @@
 			{@const from = SITES[FORGED_BY[z]]}
 			<button
 				class="inline-flex min-h-8 max-w-full items-center justify-center gap-1.5 rounded-full bg-white/6 px-3 text-center whitespace-nowrap text-amber-200/90 transition-colors hover:bg-white/12"
-				onclick={() => pick(z)}
+				onclick={() => tableState.pick(z)}
 			>
 				<span class="truncate">
 					Needs {ELEMENTS[z - 1].name} from
@@ -656,13 +401,13 @@
 {#snippet unreadButtons(unread: number[])}
 	<div class="flex flex-col items-start gap-1.5 text-xs">
 		{#each unread.slice(0, 3) as z (z)}
-			{@render pill(`Read ${ELEMENTS[z - 1].name}`, () => select(z), 'text-amber-200/90')}
+			{@render pill(`Read ${ELEMENTS[z - 1].name}`, () => tableState.select(z), 'text-amber-200/90')}
 		{/each}
 	</div>
 {/snippet}
 
 {#snippet cosmosButton(label: string, objectId?: string)}
-	{@render pill(label, () => openCosmos(objectId), 'text-[#cfe8ff]')}
+	{@render pill(label, () => tableState.openCosmos(objectId), 'text-[#cfe8ff]')}
 {/snippet}
 
 {#snippet progressRing(color: string, progress: number, smoothKey: number)}
@@ -720,7 +465,7 @@
 	<div
 		class="mx-auto flex w-max gap-1 px-2 lg:gap-3"
 	>
-		{#each sites.filter(({ status }) => status.kind !== 'locked') as { id, site, status } (id)}
+		{#each tableState.sites.filter(({ status }) => status.kind !== 'locked') as { id, site, status } (id)}
 			{@const level = periodicManager.forge(id).level}
 			<div
 				class="flex w-24 shrink-0 flex-col items-center gap-0.5 text-center lg:w-26"
@@ -729,12 +474,12 @@
 				<button
 					class={[
 						'relative grid size-16 shrink-0 cursor-pointer place-items-center rounded-full lg:size-20',
-						selection.kind === 'site' && selection.id === id && 'outline-2 outline-offset-1 outline-white/80',
+						tableState.selection.kind === 'site' && tableState.selection.id === id && 'outline-2 outline-offset-1 outline-white/80',
 					]}
 					aria-label={site.name}
 					data-forge={id}
 					data-hint={status.kind === 'waiting' ? 'table-waiting' : status.kind === 'full' ? 'table-full' : undefined}
-					onclick={() => (selection = { id, kind: 'site' })}
+					onclick={() => tableState.showSite(id)}
 					title={status.kind === 'locked' ? site.gate : site.name}
 				>
 					<span
@@ -842,7 +587,7 @@
 			{@attach mountAtoms}
 		></canvas>
 		{#each ELEMENTS as cell (cell.z)}
-			{@const look = looks.get(cell.z)}
+			{@const look = tableState.looks.get(cell.z)}
 			<!-- Every slot is the same button so the atoms canvas measures it once. -->
 			<button
 				class={[
@@ -850,16 +595,16 @@
 					look ? 'cursor-pointer border-transparent hover:bg-white/5'
 					: fog[cell.z - 1] === 'g' ? 'border-white/6'
 					: 'border-white/4 opacity-0',
-					selected === cell.z ? 'z-1 outline-2 outline-offset-1 outline-white/80'
+					tableState.selected === cell.z ? 'z-1 outline-2 outline-offset-1 outline-white/80'
 					: look && chain?.has(cell.z) && 'outline-1 outline-offset-1',
 				]}
 				style:grid-column={cell.column}
 				style:grid-row={cell.row}
-				style:outline-color={selected !== cell.z && look && chain?.has(cell.z) ? chainColor : undefined}
+				style:outline-color={tableState.selected !== cell.z && look && chain?.has(cell.z) ? chainColor : undefined}
 				aria-label={look ? cell.name : undefined}
 				data-cell={cell.z}
 				disabled={!look}
-				onclick={() => select(cell.z)}
+				onclick={() => tableState.select(cell.z)}
 			>
 				{#if look}
 					<span class="pointer-events-none absolute inset-0 overflow-hidden rounded-[5px]">
@@ -884,9 +629,9 @@
 					>
 						{cell.symbol}
 					</span>
-					{#if pops.has(cell.z)}
+					{#if tableState.pops.has(cell.z)}
 						<span class="reward-pop pointer-events-none absolute bottom-full left-1/2 z-10 rounded-md bg-[#05070f]/90 px-1.5 py-0.5 text-[10px] whitespace-nowrap text-amber-200">
-							{pops.get(cell.z)}
+							{tableState.pops.get(cell.z)}
 						</span>
 					{/if}
 				{/if}
@@ -895,7 +640,7 @@
 
 		{#each [[6, '57-71', 57], [7, '89-103', 89]] as const as [row, range, first] (row)}
 			<span
-				class:invisible={!ELEMENTS.slice(first - 1, first + 14).some(other => looks.has(other.z))}
+				class:invisible={!ELEMENTS.slice(first - 1, first + 14).some(other => tableState.looks.has(other.z))}
 				class="flex items-center justify-center text-[8px] text-white/20"
 				style:grid-column={3}
 				style:grid-row={row}
@@ -998,7 +743,7 @@
 				]}
 				style:color={kind === 'forged' ? FAMILIES[member.family].color : kind === 'forging' ? site.color : undefined}
 				disabled={kind === 'later'}
-				onclick={() => select(z)}
+				onclick={() => tableState.select(z)}
 				title={member.name}
 			>
 				{member.symbol}
@@ -1020,11 +765,11 @@
 {/snippet}
 
 {#snippet card()}
-	{#if !found}
+	{#if !tableState.found}
 		{@render goal()}
 	{/if}
-	{#if selection.kind === 'site'}
-		{@render sourceCard(selection.id)}
+	{#if tableState.selection.kind === 'site'}
+		{@render sourceCard(tableState.selection.id)}
 	{:else}
 		{@render elementCard()}
 	{/if}
@@ -1052,9 +797,9 @@
 					class={stacked ? 'size-[clamp(6rem,calc(100cqh-400px),13rem)]' : 'size-28 lg:size-[clamp(6rem,calc(100cqh-320px),8rem)]'}
 					color={info.color}
 					kind={stageKind}
-					onfeed={center => feed(element, center)}
-					onpour={fraction => pour(element, fraction)}
-					onrefuse={() => toast(decayNeed > 0 ? 'Not enough Decay events yet' : 'Not enough Light to read it yet', '#ff8a8a')}
+					onfeed={center => tableState.feed(element, center)}
+					onpour={fraction => tableState.pour(element, fraction)}
+					onrefuse={() => tableState.toast(decayNeed > 0 ? 'Not enough Decay events yet' : 'Not enough Light to read it yet', '#ff8a8a')}
 					{paid}
 					{payable}
 					progress={fill && fill.status.kind === 'forging' ? fill.status.progress / element.need : 0}
@@ -1113,7 +858,7 @@
 			{/if}
 		{:else if stageKind === 'forging'}
 			<div class={['mt-3 flex flex-col gap-2', stacked ? 'items-center' : 'items-start']}>
-				{#if hasForged}
+				{#if tableState.hasForged}
 					{@render studyBlock(siteId, `Speed up ${speedUp(siteId)}`)}
 				{/if}
 				<div class="flex flex-wrap items-center gap-1.5 text-xs text-white/45">
@@ -1195,15 +940,15 @@
 			<button
 				class="rounded-full bg-white/6 px-2 py-0.5 text-xs transition-colors hover:bg-white/12"
 				onclick={() => {
-					selection = { id: siteId, kind: 'site' };
-					locate(siteId);
+					tableState.showSite(siteId);
+					tableState.locate(siteId);
 				}}
 				style:color={site.color}
 				title="Open its source"
 			>
 				{site.glyph} from {site.name}
 			</button>
-			{#if found}
+			{#if tableState.found}
 				<button
 					class="flex items-center gap-1 text-[11px] font-semibold tracking-wider text-white/40 uppercase hover:text-white/70"
 					onclick={() => (scienceOpen = !scienceOpen)}
@@ -1217,7 +962,7 @@
 				</button>
 			{/if}
 		</div>
-		{#if found && scienceOpen}
+		{#if tableState.found && scienceOpen}
 			<div class="mt-2 space-y-3 text-left text-xs">
 				{#if !element.lines.length}
 					<p class="rounded bg-[#0b0f1c] px-2 py-1.5 text-white/50">No lab has ever seen its light: it was identified by how it decays, so it costs Decay events.</p>
@@ -1254,109 +999,11 @@
 {/snippet}
 
 <div class="table-page absolute inset-0 z-30 flex flex-col overflow-hidden text-white">
-	<header class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 pt-3 sm:px-4">
-		<div class="flex items-center gap-2.5 lg:flex-1">
-			{#if identifiedCount > 0}
-				<div
-					class="flex items-center gap-2.5"
-					in:revealIn
-				>
-					<!-- Identified, forging, shown and unknown cells side by side. The full table turns to a rainbow fill with a soft glow. -->
-					<span
-						class="relative h-1.5 w-16 lg:w-28"
-						title="{identifiedCount} identified · {tally.forging} forging · {tally.shown} waiting · {ELEMENT_COUNT - identifiedCount - tally.forging - tally.shown} unknown"
-					>
-						{#if complete}
-							<span class="complete-glow absolute inset-0 rounded-full"></span>
-						{/if}
-						<span class="relative flex h-full overflow-hidden rounded-full bg-white/10">
-							<span
-								class={['h-full transition-[width] duration-500', complete ? 'bg-linear-to-r from-[#4dabf7] via-[#9775fa] to-[#ffd43b]' : 'bg-[#4dabf7]']}
-								style:width="{(identifiedCount / ELEMENT_COUNT) * 100}%"
-							></span>
-							<span
-								class="h-full bg-cosmos-workshop transition-[width] duration-500"
-								style:width="{(tally.forging / ELEMENT_COUNT) * 100}%"
-							></span>
-							<span
-								class="h-full bg-white/30 transition-[width] duration-500"
-								style:width="{(tally.shown / ELEMENT_COUNT) * 100}%"
-							></span>
-						</span>
-					</span>
-					<span class="text-xs font-bold tabular-nums">{identifiedCount}<span class="text-white/40">/{ELEMENT_COUNT}</span></span>
-				</div>
-			{/if}
-		</div>
-		{#if showLights || showDecay}
-			<div
-				class="flex flex-wrap items-start justify-center gap-x-10 gap-y-2 max-lg:order-last max-lg:w-full"
-				data-hint="table-lights"
-				in:revealIn
-			>
-				{#if showLights}
-					<div
-						class="grid w-full grid-cols-3 justify-items-center gap-x-3 lg:flex lg:w-auto lg:gap-10"
-						in:revealIn
-					>
-						{#each LIGHTS as [color, name] (color)}
-							{@render counter(color, name, lights[color], gameManager.passiveLight[color])}
-						{/each}
-					</div>
-				{/if}
-				{#if showDecay}
-					<div in:revealIn>
-						{@render counter('decay', CurrenciesTypes.DECAY_EVENTS, decayEvents, periodicManager.decayEventsPerSecond)}
-					</div>
-				{/if}
-			</div>
-		{/if}
-		<div class="ml-auto flex items-center gap-2 lg:ml-0 lg:flex-1 lg:justify-end">
-			{#if hasForged}
-				<div
-					class="mr-2 flex flex-col items-end leading-tight"
-					in:revealIn
-				>
-					<span
-						class="flex items-center gap-1.5 text-base font-black tabular-nums"
-						style:color={CURRENCIES[CurrenciesTypes.STARLIGHT].color}
-						style:text-shadow="0 0 18px color-mix(in srgb, {CURRENCIES[CurrenciesTypes.STARLIGHT].color} 45%, transparent)"
-					>
-						<Currency
-							name={CurrenciesTypes.STARLIGHT}
-							size={16}
-						/>
-						{formatNumber(starlight)}
-					</span>
-					<span class="text-[10px] font-bold tracking-[0.3em] text-white/45 uppercase">Starlight</span>
-				</div>
-			{/if}
-			{#if ready.length}
-				<button
-					class="flex items-center gap-1.5 rounded-full bg-amber-300 px-3 py-1.5 text-xs font-black text-[#05070f] transition-transform hover:scale-105"
-					onclick={() => select(ready.find(other => other > (selected ?? 0)) ?? ready[0])}
-					in:scale
-				>
-					{ready.length} READY
-				</button>
-			{/if}
-			<button
-				class="grid size-9 place-items-center rounded-lg text-white/45 transition-colors hover:bg-white/8 hover:text-white"
-				aria-label="Show the tips again"
-				onclick={() => gameManager.tutorialManager.startTour('table:')}
-				title="Show the tips again"
-			>
-				<CircleQuestionMark size={16} />
-			</button>
-			<button
-				class="grid size-9 place-items-center rounded-lg border border-accent-500/30 bg-accent-900/80 text-accent-300 transition-colors hover:bg-accent-800"
-				aria-label="Close the Periodic Table"
-				onclick={onClose}
-			>
-				<X size={16} />
-			</button>
-		</div>
-	</header>
+	<TableHeader
+		{onClose}
+		table={tableState}
+		{tally}
+	/>
 
 	<!-- Fixed heights so nothing that grows over a run adds a scrollbar. On desktop the sources are a short band over both columns, the table and the card share the area below. -->
 	<main class="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_minmax(0,1fr)] lg:gap-x-5 lg:px-4 lg:pt-2 lg:pb-4">
@@ -1381,7 +1028,7 @@
 						<button
 							class="flex h-5 items-center gap-1 rounded-full bg-accent-600/80 px-2 font-bold transition-colors enabled:hover:bg-accent-500 disabled:opacity-35"
 							data-hint="table-new-forge"
-							disabled={starlight < periodicManager.forgeCost}
+							disabled={tableState.starlight < periodicManager.forgeCost}
 							onclick={() => periodicManager.buyForge()}
 							in:revealIn
 						>
@@ -1472,68 +1119,10 @@
 		</div>
 	</main>
 
-	{#if reveal}
-		{@const target = reveal.element}
-		{@const color = FAMILIES[target.family].color}
-		{#key reveal.id}
-			<!-- Global transitions: the card sits in a key block inside the if, so local ones would never play when the reveal opens or closes. -->
-			<div
-				class="pointer-events-none fixed top-[16%] left-1/2 z-55 w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-white/10 bg-[#0a0e1c] p-5 shadow-2xl shadow-black/60"
-				data-reveal={reveal.id}
-				in:fly|global={{ duration: 320, y: 16 }}
-				out:fly|global={{ duration: 260, y: -10 }}
-			>
-				<div class="flex items-center gap-4">
-					<span
-						class="reveal-symbol block w-16 shrink-0 text-center text-5xl leading-none font-black"
-						style:color
-					>
-						{target.symbol}
-					</span>
-					<div class="min-w-0">
-						<p class="text-xs text-white/45">{target.z} · Reading its light</p>
-						<p class="truncate text-xl leading-tight font-bold">{target.name}</p>
-					</div>
-				</div>
-				<div class="relative mt-4 h-10 overflow-hidden rounded-md bg-black">
-					<span
-						class="reveal-rainbow absolute inset-0 origin-left"
-						style:background-image={SPECTRUM}
-					></span>
-					{#each target.lines.toSorted((a, b) => a - b) as nm, i (nm)}
-						<span
-							class="reveal-line absolute inset-y-0 w-0.5 -translate-x-1/2"
-							style:animation-delay="{REVEAL_LINES_AT + i * REVEAL_LINE_STEP}ms"
-							style:background={wavelengthColor(nm)}
-							style:box-shadow="0 0 6px {wavelengthColor(nm)}"
-							style:left="{lineX(nm)}%"
-							data-line={nm}
-						></span>
-					{/each}
-				</div>
-				<div class="mt-1 flex justify-between text-[10px] text-white/30 tabular-nums">
-					<span>380 nm</span>
-					<span>{target.lines.length ? `${target.lines.length} lines` : 'never measured'}</span>
-					<span>780 nm</span>
-				</div>
-				<div
-					class="reveal-late mt-4"
-					style:animation-delay="{REVEAL_LINES_AT + target.lines.length * REVEAL_LINE_STEP}ms"
-				>
-					<p
-						class="font-bold"
-						style:color
-					>
-						{bonusText(target)}
-					</p>
-					<p class="mt-0.5 text-xs text-white/40">{reactionOf(target)}</p>
-				</div>
-			</div>
-		{/key}
-	{/if}
+	<ReadingReveal reveal={tableState.reveal} />
 
 	<div class="pointer-events-none fixed bottom-4 left-1/2 z-55 flex -translate-x-1/2 flex-col items-center gap-1.5 max-lg:bottom-[calc(44dvh+var(--mobile-dock-height,0px)+1rem)]">
-		{#each toasts as item (item.id)}
+		{#each tableState.toasts as item (item.id)}
 			<p
 				class="rounded-full border border-white/10 bg-accent-950/95 px-3 py-1.5 text-xs font-semibold whitespace-nowrap shadow-xl"
 				style:color={item.color}
@@ -1565,25 +1154,6 @@
 		transition: stroke-dashoffset 1s linear;
 	}
 
-	.complete-glow {
-		box-shadow:
-			0 0 6px 1px #9775fa99,
-			0 0 12px 2px #ffd43b55;
-	}
-
-	/** The one looping glow of the header, opacity only so it stays on the compositor. */
-	@media (prefers-reduced-motion: no-preference) {
-		.complete-glow {
-			animation: glow 2.8s ease-in-out infinite;
-		}
-	}
-
-	@keyframes glow {
-		50% {
-			opacity: 0.45;
-		}
-	}
-
 	/** Only the sources forging right now breathe (a handful, transform only). */
 	@media (prefers-reduced-motion: no-preference) {
 		.breathe {
@@ -1594,73 +1164,6 @@
 	@keyframes breathe {
 		50% {
 			transform: scale(1.07);
-		}
-	}
-
-	.reveal-rainbow {
-		animation: rainbow 1s ease-out both;
-	}
-
-	@keyframes rainbow {
-		0% {
-			opacity: 1;
-			transform: scaleX(0);
-		}
-		45% {
-			opacity: 1;
-			transform: scaleX(1);
-		}
-		65% {
-			opacity: 1;
-		}
-		100% {
-			opacity: 0.07;
-			transform: scaleX(1);
-		}
-	}
-
-	.reveal-line {
-		animation: line 0.35s cubic-bezier(0.3, 1.6, 0.5, 1) both;
-	}
-
-	@keyframes line {
-		from {
-			opacity: 0;
-			transform: translateX(-50%) scaleY(0);
-		}
-		to {
-			opacity: 1;
-			transform: translateX(-50%) scaleY(1);
-		}
-	}
-
-	.reveal-symbol {
-		animation: symbol 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) both;
-	}
-
-	@keyframes symbol {
-		from {
-			opacity: 0;
-			transform: scale(0.5);
-		}
-		to {
-			opacity: 1;
-			transform: scale(1);
-		}
-	}
-
-	.reveal-late {
-		animation: late 0.4s ease-out both;
-	}
-
-	@keyframes late {
-		from {
-			opacity: 0;
-			transform: translateY(6px);
-		}
-		to {
-			opacity: 1;
-			transform: translateY(0);
 		}
 	}
 
