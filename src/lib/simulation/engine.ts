@@ -15,13 +15,14 @@ import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+import { createRandom } from '#helpers/random.js';
 import { OVERDRIVE_COST, OVERDRIVE_PERIOD_MS } from '#lib/constants.js';
 import { connectDeriveds } from './connectDeriveds.svelte.js';
 import { CosmosTracker } from './cosmos.js';
 import { MilestoneTracker } from './milestones.js';
 import { PurchasePlanner } from './purchases.js';
 import { QuestTracker } from './quests.js';
-import { createRandom, DEFAULT_SEED } from './random.js';
+import { DEFAULT_SEED } from './random.js';
 import { createSnapshotData, type RunState } from './snapshots.js';
 import {
 	DETAILED_ACTION_TYPES,

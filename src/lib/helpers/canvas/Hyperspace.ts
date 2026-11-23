@@ -1,5 +1,6 @@
 import { CanvasLoop, easeOut, RadialGlow } from '#helpers/canvas/CanvasLoop.js';
 import { paintStar } from '#helpers/canvas/starSprite.js';
+import { createRandom } from '#helpers/random.js';
 import { prefersReducedMotion } from 'svelte/motion';
 
 /** The arrival drops out of warp at this second, then the destination star grows while the streaks shrink back to points. */
@@ -105,18 +106,10 @@ const SLICES = Array.from({ length: SLICE_COUNT }, (_, i) => {
 });
 
 /**
- * Seeded mulberry32, so the field is the same on every load. Plain random spreads the stars without the rows and spirals a low-discrepancy
+ * Seeded, so the field is the same on every load. Plain random spreads the stars without the rows and spirals a low-discrepancy
  * sequence draws in a field this sparse.
  */
-const random = (() => {
-	let state = 0x5eed1e;
-	return () => {
-		state = (state + 0x6d2b79f5) | 0;
-		let t = Math.imul(state ^ (state >>> 15), 1 | state);
-		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-	};
-})();
+const random = createRandom(0x5eed1e);
 
 /** Stars on a disc around the centre, each with a length factor and a look from `VARIANTS`. */
 const SEED_L = new Float32Array(STREAKS);
