@@ -302,10 +302,11 @@ export class GameManager {
 
 	canProtonise = $derived(this.atoms >= PROTONS_ATOMS_REQUIRED || this.protons > 0);
 
-	/** The share of atoms per second stays outside the click multipliers, which would otherwise scale it by ~250,000x late game. */
-	clickPower = $derived(
-		(this.effects.value('click', 1, this) + this.effects.value('click_aps', 0, this) * this.atomsPerSecond) * this.bonusMultiplier,
-	);
+	/**
+	 * The share of atoms per second stays outside the click multipliers, which would otherwise scale it by ~250,000x late game. It also stays
+	 * outside the power-up bonus, already inside atoms per second: applied twice it squares, past what the leaderboard bound allows.
+	 */
+	clickPower = $derived(this.effects.value('click', 1, this) * this.bonusMultiplier + this.effects.value('click_aps', 0, this) * this.atomsPerSecond);
 
 	currentLevelXP = $derived(Math.max(0, this.totalXP - totalXPForLevel(this.playerLevel)));
 
