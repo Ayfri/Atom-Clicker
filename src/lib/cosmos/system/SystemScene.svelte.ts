@@ -1,25 +1,8 @@
-import { texture, uniform, vec3 } from 'three/tsl';
-import {
-	BufferGeometry,
-	DataTexture,
-	Float32BufferAttribute,
-	Line,
-	LineDashedNodeMaterial,
-	MathUtils,
-	Matrix4,
-	type Object3D,
-	type RenderTarget,
-	type Sprite,
-	SRGBColorSpace,
-	type Texture,
-	type TextureNode,
-	Vector3,
-	type WebGPURenderer,
-} from 'three/webgpu';
+import { texture, vec3 } from 'three/tsl';
+import { MathUtils, type Object3D, type Sprite, type Texture, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { SOL, STARS_BY_ID } from '#data/stars.js';
 import { PART_IDS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { type GeneratedBody, generateSystem, luminosityOf } from '#data/systems.js';
-import { WORKSHOP } from '#helpers/cosmosFx.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import type { GalaxyTrip } from '#lib/types/game.js';
 import { Body, type BodyLook, type BodyObject } from '../bodies.js';
@@ -35,14 +18,16 @@ import { hitSize, litSideView, PICK_RADIUS, screenPoint, SHIP_PICK_RADIUS } from
 import { BLOOM_STRENGTH, type CosmosQuality, createRenderer, MAX_PIXEL_RATIO, SceneStage } from '../sceneStage.svelte.js';
 import { centerOf, detail, exposure, glare, realism, REALISTIC_PACE, releaseCenter } from '../shading.js';
 import { Sky } from '../sky.js';
-import { EARTH_ORBIT, ORIGIN, SKY_DISTANCE, STAR_DISTANCE, TURN, UP } from '../space.js';
-import { glowSprite, PlanetMarkers, signalSprite } from '../sprites.js';
-import { SHIP_LENGTH, Starship } from '../starship.js';
+import { EARTH_ORBIT, ORIGIN, SKY_DISTANCE, STAR_DISTANCE } from '../space.js';
+import { PlanetMarkers, signalSprite } from '../sprites.js';
+import { Starship } from '../starship.js';
 import { Sun } from '../sun.js';
+import { BakeQueue } from './bakeQueue.js';
 import { lookOf, starLook } from './looks.js';
-import { Base, siteOf, Station } from './outpost.js';
-import { tintOf, worldParams } from './palettes.js';
-import { WORLD_WIDTH, WorldBaker } from './worlds.js';
+import { Outposts } from './outposts.js';
+import { tintOf } from './palettes.js';
+import { ShipRoute } from './shipRoute.js';
+import { SignalLabels } from './signalLabels.js';
 
 /** `sky` is the view from the colony world with the reticle up, `sun` the same view once the Sun is found. */
 export type SystemMode = 'intro' | 'overview' | 'sky' | 'sun';
@@ -89,10 +74,6 @@ const SKY_LIMIT = 5;
 /** The camera stays this many radii of the ship's bounding sphere from its center, so it never ends up inside a part. */
 const SHIP_CLOSEST = 1.15;
 const SIGNAL_SIZE = 44;
-/** Gap under a signal sprite where its label hangs, in CSS px. */
-const LABEL_GAP = 28;
-/** Box of a signal label in CSS px, a little wider than its longest text: placing the labels reads no layout. */
-const LABEL_BOX = { height: 44, spacing: 4, width: 124 };
 /**
  * Share of a change of the viewed distance the exposure follows, around the distance where the star's light equals the Earth's (`sqrt(L)` AU):
  * 1 would light every viewed world alike, as the Solar System's scene does, and the star's luminosity would never show. At one half a world at
@@ -104,21 +85,9 @@ const INTRO_SECONDS = 2.5;
 const FLY_SECONDS = 2.2;
 /** On a phone (under `breakpoint` px) the followed body sits at `height` of the screen's height, clear of the cards on the bottom half. */
 const FOCUS_SHIFT = { breakpoint: 768, height: 0.3 };
-/** The base shows within this many radii of the colony world, farther out one dot marks it. */
-const BASE_RANGE = 6;
-/** Size of the dot that marks the base, in CSS px. */
-const BASE_DOT = 10;
 /** Closest the camera gets to the colony world, in its radii: the base stands on the surface. Other worlds keep `BODY_CLOSEST`. */
 const COLONY_CLOSEST = 1.15;
 const BODY_CLOSEST = 1.6;
-/** Distance, in radii of the colony world, of the camera that looks down on the base. */
-const BASE_VIEW = 2.4;
-/** How far the camera over the base leans toward the star, in units of its distance from the world's center. It looks at the center, so the larger the lean the farther the base sits off the view axis: 0.2 keeps it within 8 degrees, on a portrait phone the frame is 12 wide. */
-const BASE_TILT = 0.2;
-/** The station circles the colony world at this many of its radii, and never nearer than `STATION_CLEARANCE` above it: the station is 0.4 across, a small moon's radii would put it inside the surface. */
-const STATION_RADII = 1.6;
-const STATION_CLEARANCE = 0.55;
-const STATION_SECONDS = 90;
 /** Widest view around a body, in its radii, or in the reach of its moons' orbits: past it the camera pulls out to the whole system. */
 const WIDEST_RADII = 40;
 const WIDEST_MOONS = 3;
@@ -150,39 +119,22 @@ export class SystemScene {
 
 	/** The Sun and the chart targets as seen from this star, their directions fixed for the whole visit, and the name of the one under the pointer. */
 	readonly charts: ChartLabels;
-	/** Signal labels of the HUD by body index: `#placeLabels` writes their transform after each render. */
-	readonly labels = new Map<number, HTMLElement>();
+	readonly signalLabels = new SignalLabels();
 	readonly stage: SceneStage;
 	readonly star: string;
 
 	/** Look point of the flight to the sky, and the scratch of the end of `#updateSky`. */
 	readonly #aim = new Vector3();
-	/** The albedo reads of every body, a bake swaps their texture. */
-	readonly #albedo = new Map<number, TextureNode>();
-	readonly #baker: WorldBaker;
-	/** The surface base of the colony, a child of the colony world's mesh. */
-	readonly #base = new Base();
-	/** Scratch of `#overBase`, whose result only lives until the flight has read it. */
-	readonly #baseView = { out: new Vector3(), toStar: new Vector3() };
-	/** Marks the base from beyond `BASE_RANGE`. */
-	readonly #dot = glowSprite('#8ff5ff', 2, 1.6);
-	readonly #site: Vector3;
-	/** Bodies whose texture is baked. */
-	readonly #baked = new Set<number>();
-	readonly #blank = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+	readonly #bakes: BakeQueue;
 	readonly #bodies: Body<BodyObject>[] = [];
 	readonly #canvas: HTMLCanvasElement;
 	/** Index of the colony world, where the ship waits before the first trip. */
 	readonly #colony: number;
-	/** Length of a dash and of a gap of the trip line, a sixtieth of it. */
-	readonly #dash = uniform(1);
 	readonly #eyepiece: Eyepiece;
 	readonly #flight = new CameraFlight();
 	readonly #generated: readonly GeneratedBody[];
 	/** Scene distance at which the star lights a world like the Sun lights the Earth: `sqrt(L)` times the Earth's orbit. */
 	readonly #habitable: number;
-	/** Boxes of the labels placed so far this frame, the pool only grows to the number of signals. */
-	readonly #labelBoxes: { top: number; x: number }[] = [];
 	/** The camera in the colony's sky, turned by the drag and zoomed by the field of view, which the wheel and a pinch narrow. */
 	readonly #look = new LookAround(SKY_FOV);
 	readonly #looks: BodyLook[];
@@ -190,35 +142,24 @@ export class SystemScene {
 	readonly #markers: PlanetMarkers;
 	readonly #onSun: () => void;
 	readonly #onZoomOut: () => void;
-	/** Scratch of `#placeLabels`. */
-	readonly #parentSpot = new Vector3();
+	readonly #outposts: Outposts;
 	readonly #projected = new Vector3();
 	readonly #rig: OrbitRig;
+	readonly #route = new ShipRoute();
 	readonly #ship = new Starship();
-	/** Scratch of `#placeShip`. */
-	readonly #shipFrame = { back: new Vector3(), basis: new Matrix4(), from: new Vector3(), nose: new Vector3(), to: new Vector3(), toStar: new Vector3(), up: new Vector3() };
 	/** The signal on the Sun in the colony's sky. */
 	readonly #signal = signalSprite();
 	readonly #signalSprites: Sprite[];
 	readonly #sky: Sky;
 	/** The Sun as seen from this star, the target of the colony's sky. */
 	readonly #sol: ChartStar;
-	readonly #station = new Station();
 	readonly #sun: Sun;
-	readonly #targets = new Map<number, RenderTarget>();
-	readonly #tripLine: Line<BufferGeometry, LineDashedNodeMaterial>;
 	/** Scratch of `#viewFrom`, whose result only lives until the flight has read it. */
 	readonly #viewFrame = { fromStar: new Vector3(), view: new Vector3() };
 
-	/** Whether the first bake of every archetype has compiled its shader, the queue waits for it. */
-	#compiled = false;
-	/** Build share of every colony piece, null while there is no colony: the station and the base only exist with one. */
-	#fractions: readonly number[] | null;
 	#paused = false;
 	/** Where a pointer went down, a release close to it is a tap. */
 	#press: { x: number; y: number } | null = null;
-	/** Bodies to bake, the next one first. */
-	#queue: number[] = [];
 	/** What `realism` eases toward, 1 for the real sunlight. */
 	#realismGoal = 0;
 	/** The farthest the orbit controls zoom out. */
@@ -234,8 +175,6 @@ export class SystemScene {
 	#size = { height: 0, width: 0 };
 	#surveyed: readonly number[];
 	#trip: GalaxyTrip | null;
-	/** Surveyed bodies waiting for their bake, and whether they grow in once it lands. */
-	#wanted = new Map<number, boolean>();
 	/** Sky clock fast-forward played during the flight to the sky, it carries the colony's star out of the Sun's glare. */
 	#warp: { from: number; to: number } | null = null;
 
@@ -254,13 +193,10 @@ export class SystemScene {
 		this.stage.bloom.setResolutionScale(BLOOM_SCALE);
 		this.star = star;
 		this.#shipBody = shipBody;
-		this.#fractions = pieces;
 		this.#signals = signals;
 		this.#surveyed = surveyed;
 		this.#trip = trip;
 		this.#maps = [sunMasks, milkyWay].filter((map): map is Texture => map !== null);
-		this.#blank.colorSpace = SRGBColorSpace;
-		this.#blank.needsUpdate = true;
 		/** The uniforms are shared with the Solar System's scene: its exposure, glare and detail must not leak in, `#adaptExposure` sets this star's below. */
 		this.realistic = realistic;
 		realism.value = this.#realismGoal = realistic ? 1 : 0;
@@ -272,16 +208,14 @@ export class SystemScene {
 		const system = generateSystem(nearby);
 		this.#colony = system.colony;
 		this.#generated = system.bodies;
-		this.#baker = new WorldBaker(renderer);
+		this.#bakes = new BakeQueue(renderer, system.bodies);
 		/** Planets are generated before their moons, so every parent look exists when its moons come. */
 		this.#looks = system.bodies.map(body => lookOf(body, system));
 		const sinceJ2000 = (Date.now() - J2000) / DAY_MS;
 		for (const body of system.bodies) {
-			const node = texture(this.#blank);
-			this.#albedo.set(body.index, node);
 			const object: BodyObject = { color: tintOf(body), id: body.id, orbits: body.parent === null ? undefined : system.bodies[body.parent].id };
 			const parent = body.parent === null ? undefined : this.#looks[body.parent];
-			const drawn = new Body(object, this.#looks[body.index], parent, false, false, node.rgb, sinceJ2000);
+			const drawn = new Body(object, this.#looks[body.index], parent, false, false, this.#bakes.albedoNode(body.index).rgb, sinceJ2000);
 			this.#bodies.push(drawn);
 			this.stage.scene.add(drawn.group);
 			if (drawn.orbit) this.stage.scene.add(drawn.orbit);
@@ -303,21 +237,9 @@ export class SystemScene {
 		this.#signalSprites = system.bodies.map(() => signalSprite());
 		this.#ship.reveal(1);
 		for (const id of PART_IDS) this.#ship.parts[id].set(1);
-		/** Two points and the distance along the line, rewritten each frame: `computeLineDistances` would allocate a new attribute every time. */
-		const route = new BufferGeometry()
-			.setAttribute('position', new Float32BufferAttribute(new Float32Array(6), 3))
-			.setAttribute('lineDistance', new Float32BufferAttribute(new Float32Array(2), 1));
-		const dashed = new LineDashedNodeMaterial({ color: WORKSHOP, depthWrite: false, opacity: 0.8, transparent: true });
-		dashed.dashSizeNode = dashed.gapSizeNode = this.#dash;
-		this.#tripLine = new Line(route, dashed);
-		this.#tripLine.frustumCulled = false;
-		this.#tripLine.visible = false;
-		this.stage.scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, this.#station.group, this.#dot, this.#tripLine, this.#signal, ...this.#signalSprites);
-		/** The base is a child of the world's mesh, so it turns with the surface. */
-		this.#site = siteOf(system.bodies[system.colony].seed);
-		this.#base.place(this.#site, this.#looks[system.colony].radius);
-		this.#bodies[system.colony].mesh.add(this.#base.group);
-		this.setPieces(pieces);
+		this.#outposts = new Outposts(this.#bodies[system.colony], this.#looks[system.colony], system.bodies[system.colony].seed);
+		this.stage.scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, ...this.#outposts.objects, this.#route.line, this.#signal, ...this.#signalSprites);
+		this.#outposts.set(pieces);
 
 		this.#rig = new OrbitRig(this.stage.camera, canvas);
 
@@ -329,8 +251,8 @@ export class SystemScene {
 
 		/** The colony world is known from Earth, so it is drawn from the start, surveyed or not. Then the surveyed bodies, then the signals so a survey finds its texture ready. */
 		const drawn = [...new Set([system.colony, ...surveyed])];
-		for (const index of drawn) this.#wanted.set(index, false);
-		this.#queue = [...new Set([...drawn, ...signals])];
+		for (const index of drawn) this.#bakes.want(index, false);
+		for (const index of new Set([...drawn, ...signals])) this.#bakes.queue(index);
 		this.#playIntro(shipFocus);
 		this.#adaptExposure(1);
 		this.#applyGlare();
@@ -357,12 +279,7 @@ export class SystemScene {
 				visibility: built.#onVisibility,
 				wheel: built.#onWheel,
 			});
-			const archetypes = new Set(generateSystem(STARS_BY_ID[options.star]).bodies.map(body => body.archetype));
-			/** A bake closed mid-way leaves the GPU call without its target, which is no error to report. */
-			built.#baker.compile(archetypes).then(
-				() => (built.#compiled = true),
-				() => {},
-			);
+			built.#bakes.compile();
 			/** The build and the first render are two tasks with a frame in between, the delay queues the render behind the timers that came due. */
 			await new Promise<void>(resolve => setTimeout(resolve, 1));
 			built.#compileHidden();
@@ -378,9 +295,7 @@ export class SystemScene {
 
 	dispose() {
 		this.#rig.dispose();
-		for (const target of this.#targets.values()) target.dispose();
-		this.#baker.dispose();
-		this.#blank.dispose();
+		this.#bakes.dispose();
 		for (const map of this.#maps) map.dispose();
 		/** Only the ids of this system, the Earth's uniform belongs to the Solar System's shaders. */
 		for (const { object } of this.#bodies) releaseCenter(object.id);
@@ -395,23 +310,12 @@ export class SystemScene {
 
 	/** Flies to the colony world and orbits it: down on its base once that is `onBase`, the lit-side view of the whole world otherwise. */
 	focusColony(onBase = false) {
-		const index = this.#colony;
-		this.#flyTo(
-			() => (onBase ? this.#overBase() : this.#viewpoint(index)),
-			() => this.#bodies[index].group.position,
-			FLY_SECONDS,
-			() => this.#enterOverview(index),
-		);
+		this.#flyToBody(this.#colony, FLY_SECONDS, onBase ? () => this.#outposts.overBase() : undefined);
 	}
 
 	/** Flies to a body and orbits it from then on. */
 	focus(index: number) {
-		this.#flyTo(
-			() => this.#viewpoint(index),
-			() => this.#bodies[index].group.position,
-			FLY_SECONDS,
-			() => this.#enterOverview(index),
-		);
+		this.#flyToBody(index, FLY_SECONDS);
 	}
 
 	/**
@@ -488,21 +392,18 @@ export class SystemScene {
 		for (const index of before) if (index !== this.#colony && !surveyed.includes(index)) this.#close(index);
 		for (const index of surveyed) {
 			if (index === this.#colony || before.includes(index)) continue;
-			if (this.#baked.has(index)) this.#open(index, true);
+			if (this.#bakes.isBaked(index)) this.#open(index, true);
 			else {
-				this.#wanted.set(index, true);
-				this.#queue = [index, ...this.#queue.filter(other => other !== index)];
+				this.#bakes.want(index, true);
+				this.#bakes.rush(index);
 			}
 		}
-		for (const index of signals) if (!this.#baked.has(index) && !this.#queue.includes(index)) this.#queue.push(index);
+		for (const index of signals) this.#bakes.queue(index);
 	}
 
 	/** Shows the station and the base with the build share of each piece of the colony, or nothing for null. */
 	setPieces(fractions: readonly number[] | null) {
-		this.#fractions = fractions;
-		if (!fractions) return;
-		this.#station.set(fractions[0]);
-		this.#base.set([fractions[1], fractions[2], fractions[3]]);
+		this.#outposts.set(fractions);
 	}
 
 	/** Fades the orbit lines in or out over `ORBIT_FADE`, the dots of the planets stay. */
@@ -537,7 +438,7 @@ export class SystemScene {
 		this.#applyGlare();
 		this.stage.renderer.setPixelRatio(high ? Math.min(devicePixelRatio, MAX_PIXEL_RATIO) : 1);
 		this.#fit();
-		for (const index of this.#baked) if (!this.#queue.includes(index)) this.#queue.push(index);
+		this.#bakes.requeueAll();
 	}
 
 	/**
@@ -581,24 +482,14 @@ export class SystemScene {
 
 	/** Bakes the next body of the queue, once the shaders are compiled. A body surveyed meanwhile then shows, growing in or not. */
 	#bakeNext() {
-		if (!this.#compiled || this.#queue.length === 0) return;
-		const index = this.#queue.shift()!;
-		const { archetype, seed } = this.#generated[index];
-		const target = this.#baker.bake(archetype, worldParams(archetype, seed), WORLD_WIDTH[this.quality]);
-		this.#albedo.get(index)!.value = target.texture;
-		this.#targets.get(index)?.dispose();
-		this.#targets.set(index, target);
-		this.#baked.add(index);
-		const reveal = this.#wanted.get(index);
-		if (reveal === undefined) return;
-		this.#wanted.delete(index);
-		this.#open(index, reveal);
+		const baked = this.#bakes.next(this.quality);
+		if (baked) this.#open(baked.index, baked.reveal);
 	}
 
 	/** Takes a body that is no longer surveyed out of the view. Its baked texture stays, a later survey shows it without baking again. */
 	#close(index: number) {
 		const body = this.#bodies[index];
-		this.#wanted.delete(index);
+		this.#bakes.forget(index);
 		this.#revealing = this.#revealing.filter(other => other !== body);
 		body.revealTime = -1;
 		body.discovered = false;
@@ -625,6 +516,11 @@ export class SystemScene {
 		if (!this.observing && innerWidth < FOCUS_SHIFT.breakpoint) this.stage.camera.setViewOffset(clientWidth, clientHeight, 0, clientHeight * (0.5 - FOCUS_SHIFT.height), clientWidth, clientHeight);
 		else this.stage.camera.clearViewOffset();
 		this.stage.camera.updateProjectionMatrix();
+	}
+
+	/** Flies to a body and orbits it from then on, the lit-side view of it unless `to` says otherwise. */
+	#flyToBody(index: number, duration: number, to = () => this.#viewpoint(index)) {
+		this.#flyTo(to, () => this.#bodies[index].group.position, duration, () => this.#enterOverview(index));
 	}
 
 	#flyToShip(duration: number) {
@@ -677,10 +573,10 @@ export class SystemScene {
 		}
 		this.#bakeNext();
 
-		this.#placeOutposts();
+		this.#outposts.place(this.#simTime, this.stage.camera, this.#size.height, this.#looking);
 		this.#placeSignals();
 		this.#render();
-		this.#placeLabels();
+		this.signalLabels.place(this.stage.camera, this.#size, this.#bodies, this.#looks, this.#generated, this.#signals);
 		this.charts.follow(dt, this.mode === 'overview' && !this.#flight.active);
 		if (this.stage.measure(dt, this.mode !== 'intro') && this.quality === 'high') this.setQuality('low');
 		perfTracker.track('canvas:system', start);
@@ -691,7 +587,7 @@ export class SystemScene {
 	 * stalls on compiling a shader. The bodies still carry the blank texture, a bake swaps it without a recompile.
 	 */
 	#compileHidden() {
-		const hidden: Object3D[] = [...this.#bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#signalSprites, this.#signal, this.#station.group, this.#dot, this.#tripLine];
+		const hidden: Object3D[] = [...this.#bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#signalSprites, this.#signal, ...this.#outposts.objects, this.#route.line];
 		const states: [Object3D, boolean, boolean][] = [];
 		/** The ship is fully built, so its wireframe stays out: it would compile a shader that is never drawn. */
 		for (const root of [...hidden, this.#ship.group])
@@ -816,19 +712,6 @@ export class SystemScene {
 		this.#rig.hold(group.position, radius * SHIP_CLOSEST, this.#shipWidest());
 	}
 
-	/** Above the base, leaning toward the star by `BASE_TILT` for a view of its sides, looking down on the world. */
-	#overBase() {
-		const { out, toStar } = this.#baseView;
-		const center = this.#bodies[this.#colony].group.position;
-		this.#base.group.getWorldPosition(out).sub(center).normalize();
-		toStar.copy(center).negate().normalize();
-		return out
-			.addScaledVector(toStar, BASE_TILT)
-			.normalize()
-			.multiplyScalar(BASE_VIEW * this.#looks[this.#colony].radius)
-			.add(center);
-	}
-
 	/** Wide view from above the ecliptic, looking at the star. */
 	#overviewPosition() {
 		return new Vector3(0, this.#reach * 0.3, this.#reach * 0.55);
@@ -857,112 +740,8 @@ export class SystemScene {
 		centerOf('earth').value.copy(this.#bodies[this.#colony].group.position);
 	}
 
-	/** The station circles the colony world. The base shows within `BASE_RANGE` radii, farther out a dot of constant size on the screen marks where it stands. */
-	#placeOutposts() {
-		/** Nothing of the colony shows from its own sky: the camera stands on its world, inside the station's orbit. */
-		const colony = this.#fractions !== null && !this.#looking;
-		this.#station.group.visible = colony;
-		const center = this.#bodies[this.#colony].group.position;
-		const radius = this.#looks[this.#colony].radius;
-		const distance = center.distanceTo(this.stage.camera.position);
-		const near = colony && distance < BASE_RANGE * radius;
-		this.#base.group.visible = near;
-		this.#dot.visible = colony && !near;
-		if (!colony) return;
-		const angle = (this.#simTime / STATION_SECONDS) * TURN;
-		const reach = Math.max(STATION_RADII * radius, radius + STATION_CLEARANCE);
-		this.#station.group.position.set(Math.cos(angle) * reach, Math.sin(angle) * reach * 0.3, Math.sin(angle) * reach * 0.95).add(center);
-		this.#station.rotor.rotation.x = angle * 8;
-		if (near) return;
-		/** Lifted off the surface so the world's own depth doesn't hide it. */
-		const { position } = this.#dot;
-		this.#base.group.getWorldPosition(position).sub(center).setLength(radius * 1.02).add(center);
-		this.#dot.scale.setScalar((2 * Math.tan(MathUtils.degToRad(this.stage.camera.fov) / 2) * position.distanceTo(this.stage.camera.position) * BASE_DOT) / this.#size.height);
-	}
-
-	/**
-	 * Signal buttons follow their sprites, and take no input while their body is off screen. A label never covers another one: in index
-	 * order, which keeps the stack stable as the view turns, it moves down below the labels already placed. A moon's label hangs on the side
-	 * of the moon away from its planet and stays out of the planet's disc.
-	 */
-	#placeLabels() {
-		const { height: canvasHeight, width: canvasWidth } = this.#size;
-		const { height, spacing, width } = LABEL_BOX;
-		const halfView = Math.tan(MathUtils.degToRad(this.stage.camera.fov) / 2);
-		const placed = this.#labelBoxes;
-		let count = 0;
-		for (const [index, label] of this.labels) {
-			const position = this.#bodies[index].group.position;
-			const projected = this.#projected.copy(position).project(this.stage.camera);
-			const shown = this.#signals.includes(index) && projected.z <= 1 && Math.abs(projected.x) < 0.95 && Math.abs(projected.y) < 0.95;
-			/** Hidden labels also leave the tab order and the accessibility tree. */
-			label.style.visibility = shown ? 'visible' : 'hidden';
-			label.style.pointerEvents = shown ? 'auto' : 'none';
-			if (!shown) continue;
-			const x = ((projected.x + 1) / 2) * canvasWidth;
-			const y = ((1 - projected.y) / 2) * canvasHeight;
-			let top = y + LABEL_GAP;
-			const parent = this.#generated[index].parent;
-			if (parent !== null && this.#bodies[parent].group.visible) {
-				const parentPosition = this.#bodies[parent].group.position;
-				const spot = this.#parentSpot.copy(parentPosition).project(this.stage.camera);
-				const parentX = ((spot.x + 1) / 2) * canvasWidth;
-				const parentY = ((1 - spot.y) / 2) * canvasHeight;
-				const radius = (this.#looks[parent].radius / (parentPosition.distanceTo(this.stage.camera.position) * halfView)) * (canvasHeight / 2);
-				const above = y < parentY;
-				if (above) top = y - LABEL_GAP - height;
-				const nearestX = MathUtils.clamp(parentX, x - width / 2, x + width / 2);
-				const nearestY = MathUtils.clamp(parentY, top, top + height);
-				if (Math.hypot(parentX - nearestX, parentY - nearestY) < radius + spacing) top = above ? parentY - radius - spacing - height : parentY + radius + spacing;
-			}
-			for (let moved = true; moved; ) {
-				moved = false;
-				for (let i = 0; i < count; i++) {
-					if (Math.abs(x - placed[i].x) >= width || Math.abs(top - placed[i].top) >= height) continue;
-					top = placed[i].top + height + spacing;
-					moved = true;
-				}
-			}
-			const box = (placed[count++] ??= { top, x });
-			box.top = top;
-			box.x = x;
-			label.style.transform = `translate(calc(${x}px - 50%), ${top}px)`;
-		}
-	}
-
-	/** Parks the ship by its body on the side facing the star, or slides it along the trip with the dashed line behind it. */
 	#placeShip() {
-		const { back, basis, from, nose, to, up } = this.#shipFrame;
-		const { position, quaternion } = this.#ship.group;
-		const trip = this.#trip;
-		if (trip) {
-			const t = MathUtils.clamp((Date.now() - trip.departedAt) / Math.max(1, trip.arrivesAt - trip.departedAt), 0, 1);
-			this.#parkedAt(trip.from, from);
-			this.#parkedAt(trip.to, to);
-			nose.copy(to).sub(from).normalize();
-			position.lerpVectors(from, to, t);
-			const distance = from.distanceTo(to);
-			const route = this.#tripLine.geometry;
-			route.getAttribute('position').setXYZ(0, from.x, from.y, from.z).setXYZ(1, to.x, to.y, to.z).needsUpdate = true;
-			route.getAttribute('lineDistance').setX(1, distance).needsUpdate = true;
-			this.#dash.value = distance / 60;
-		} else {
-			this.#parkedAt(this.#shipBody, position);
-			nose.crossVectors(UP, position).normalize();
-		}
-		/** The ship waits by the colony world, which the sky looks out from: it would hang in front of the camera. */
-		const looking = this.#looking;
-		this.#ship.group.visible = !looking;
-		this.#tripLine.visible = trip !== null && !looking;
-		back.crossVectors(nose, UP).normalize();
-		quaternion.setFromRotationMatrix(basis.makeBasis(nose, up.crossVectors(back, nose), back));
-	}
-
-	/** Where the ship waits by a body: toward the star, two radii out and a little above. */
-	#parkedAt(index: number, out: Vector3) {
-		const position = this.#bodies[index].group.position;
-		const reach = Math.max(this.#looks[index].radius * 2, SHIP_LENGTH * 1.5);
-		return out.copy(position).addScaledVector(this.#shipFrame.toStar.copy(position).negate().normalize(), reach).addScaledVector(UP, reach * 0.35);
+		this.#route.place(this.#ship, this.#bodies, this.#looks, this.#shipBody, this.#trip, this.#looking);
 	}
 
 	/** Where the star is and where the bodies are, the star being the origin. */
@@ -984,14 +763,8 @@ export class SystemScene {
 		this.stage.camera.position.copy(this.#overviewPosition());
 		this.stage.camera.lookAt(ORIGIN);
 		this.mode = 'intro';
-		if (shipFocus) return this.#flyToShip(INTRO_SECONDS);
-		const index = this.#shipBody;
-		this.#flyTo(
-			() => this.#viewpoint(index),
-			() => this.#bodies[index].group.position,
-			INTRO_SECONDS,
-			() => this.#enterOverview(index),
-		);
+		if (shipFocus) this.#flyToShip(INTRO_SECONDS);
+		else this.#flyToBody(this.#shipBody, INTRO_SECONDS);
 	}
 
 	/** Adds a zoom out past the widest view to the pull toward `onZoomOut`, anything else (a zoom in, a zoom within range) starts it over. */

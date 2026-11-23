@@ -98,8 +98,8 @@
 
 	/** A label's own place is written by the scene after each render, the button only registers itself. */
 	function label(node: HTMLElement, index: number) {
-		scene.labels.set(index, node);
-		return () => scene.labels.delete(index);
+		scene.signalLabels.labels.set(index, node);
+		return () => scene.signalLabels.labels.delete(index);
 	}
 
 	function pick(index: number) {
