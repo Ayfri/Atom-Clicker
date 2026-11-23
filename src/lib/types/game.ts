@@ -153,7 +153,7 @@ export interface GalaxyColonyPiece {
 
 /** A colony founded on the colony world of `star`. */
 export interface GalaxyColony {
-	/** Clock time of the founding, a later leaderboard check reads it to space colonies by flight time. */
+	/** Clock time of the founding, the leaderboard audit reads it to space colonies by flight time. */
 	at: number;
 	/** The pieces paid so far in build order: `pieces.length` is the number of pieces paid. */
 	pieces: GalaxyColonyPiece[];

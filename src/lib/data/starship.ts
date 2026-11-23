@@ -84,7 +84,7 @@ export const FIRST_FLIGHT_MS = 6 * 3_600_000;
 export const HOP_MS = 45_000;
 
 /**
- * A later leaderboard check reads these values: once released the reach never goes down and a flight time never goes up without that check
+ * The leaderboard audit reads these values: once released the reach never goes down and a flight time never goes up without that audit
  * keeping the old value. `msPerLy` is scaled on Tau Ceti so the 6 hours of the first flight are exact.
  */
 const DRIVES = {
@@ -108,8 +108,12 @@ export const COLONY_PIECES = [
 	{ id: 'habitat', name: 'Habitat dome', price: { amount: 1.5e15, currency: CurrenciesTypes.STARLIGHT } },
 	{ id: 'mast', name: 'Comms mast', price: { amount: 2e15, currency: CurrenciesTypes.STARLIGHT } },
 ] as const satisfies readonly { id: string; name: string; price: Price }[];
+/** The audit keeps its own floor for a piece time (`PIECE_MS_FLOOR`), so a change here doesn't move what it accepts. */
 export const COLONY_PIECE_MS = 5 * 60_000;
-/** The shortest trip, a later leaderboard check reads it, so it never goes down once released. */
+/**
+ * The shortest trip. The leaderboard audit reads the live value to bound how fast a system is surveyed, so it never goes up: a higher
+ * value refuses saves surveyed at the old speed.
+ */
 export const MOON_TRIP_MS = 60_000;
 export const TRIP_MAX_MS = 15 * 60_000;
 const TRIP_BASE_MS = 2 * 60_000;

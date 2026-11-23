@@ -34,12 +34,11 @@ import { SAVE_VERSION, validateAndRepairGameState } from '#helpers/save/saves.js
 import { statsConfig } from '#helpers/stats.js';
 import { levelFromTotalXP } from '#helpers/xp.js';
 import { GENERATOR_COST_MULTIPLIER, MAX_BOOST_POINTS } from '#lib/constants.js';
+import { type AuditedGalaxy, galaxyIssues, galaxySpending, MIN_NEW_FLIGHT_MS, readGalaxy } from '#lib/server/audit/galaxyAudit.server.js';
+import { CLOCK_TOLERANCE_MS, DATE_TOLERANCE_MS, isAmount, isCount, isObject, isUnique, priced } from '#lib/server/audit/guards.server.js';
 import type { AuditCheck } from '#lib/types/audit.js';
 import type { EffectSource, GameState } from '#lib/types/game.js';
 
-/** Client clocks drift, a run start or save date this far ahead of the server is still taken as honest. */
-const CLOCK_TOLERANCE_MS = 10 * 60_000;
-const DATE_TOLERANCE_MS = 24 * 60 * 60_000;
 /** Sustained manual clicking past this, on top of the auto-clicker, is a macro. */
 const HUMAN_CLICKS_PER_SECOND = 30;
 const MAX_GENERATORS = 1_000_000;
@@ -67,26 +66,34 @@ const COUNTERS = [
 const STRUCTURE_LABELS: Record<string, string> = {
 	achievementClaims: 'Achievements claimed without the progress behind them',
 	achievements: 'Duplicate achievements',
+	bodies: 'Surveyed worlds or body studies out of order, past the time since the station was ready, or on worlds the ship never surveyed',
 	boosts: 'Currency boosts out of range',
 	chromaticUpgrades: 'Chromatic upgrade levels out of range',
+	colonists: 'Colonists earned or held vs the worlds surveyed, the colonies settled and the shields bought',
 	cosmos: 'Cosmos discoveries, instruments, Aperture, study levels, clicks or guest stars duplicated or out of range',
 	counters: 'Counters not whole numbers',
 	dates: 'Dates in the future',
-	decay: 'Decay events the identified elements cost vs Decay events earned',
+	decay: 'Decay events the identified elements and the ship parts cost vs Decay events earned',
 	discoveries: "Cosmos objects discovered without an owned instrument of their era or past the Aperture's reach",
+	galaxy: 'Shipyard, colonies, surveys, studies or shields duplicated, unknown or not shaped like a saved shipyard',
 	guestStars: 'Guest stars caught vs time since the save start',
 	keptGenerators: 'Kept generators out of range',
-	light: 'Light the identified elements cost vs Light earned',
+	light: 'Light the identified elements and the ship parts cost vs Light earned',
 	neutrinos: 'Neutrinos caught vs time since the save start',
 	periodic: 'Periodic Table elements, forges, neutrinos or source studies out of range, or elements identified without the spectroscope',
 	photonUpgrades: 'Photon upgrade levels out of range',
 	radiation: 'Control rod level out of range',
 	radiationUpgrades: 'Radiation upgrade levels out of range',
 	runStart: 'Run start date out of range',
+	shields: 'Shields bought without their reactor test or tested without their element identified',
+	ship: 'Ship parts or star charts paid without the elements or the telescope, or past their price',
 	skills: 'Duplicate skills',
 	skyClicks: 'Cosmos clicks vs time since the save start',
-	starlight: 'Starlight the studies, instruments and Aperture levels cost vs Starlight earned',
+	starlight: 'Starlight the studies, instruments, Aperture levels, ship parts, colony pieces and body studies cost vs Starlight earned',
 	stats: 'Stats negative or not finite',
+	systems:
+		'Colonies founded faster than the ship flies, without the ship, an unmeasured or out-of-reach star or its shield, or after the save clock, ' +
+		'colony pieces out of order or built too fast, and a colony settled before its pieces',
 	upgrades: 'Duplicate upgrades',
 };
 
@@ -98,6 +105,8 @@ export type ScoreSnapshot = {
 	atomsEarnedRun: number;
 	clicksAllTime: number;
 	clicksRun: number;
+	/** Colonies founded, absent from snapshots stored before the galaxy. Settled ones are not bounded by flights, foundings are. */
+	colonies?: number;
 	electronizes: number;
 	inGameTime: number;
 	ionizes: number;
@@ -144,27 +153,17 @@ export interface ScoreAudit {
 	warnings: string[];
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-const isUnique = (ids: readonly unknown[]) => new Set(ids).size === ids.length;
-
 const LIGHTS: Record<LightColor, CurrencyName> = { blue: CurrenciesTypes.BLUE_LIGHT, green: CurrenciesTypes.GREEN_LIGHT, red: CurrenciesTypes.RED_LIGHT };
 
-/** Sum of `price(level)` for the levels 0 to `count - 1`, stopped once it passes `budget` so a tampered level can't spin the loop: prices grow geometrically. */
-function priced(price: (level: number) => number, count: number, budget: number): number {
-	let sum = 0;
-	for (let level = 0; level < count && sum <= budget; level++) sum += price(level);
-	return sum;
-}
-
 /**
- * `measure` loads the Cosmos and Periodic Table boosts into the atoms bound, so what they own must fit what the player earned: Starlight pays studies,
- * source studies, instruments and Aperture levels, Light and Decay events pay the elements, and `maxStarlightEarned` bounds the Starlight.
+ * `measure` loads the Cosmos, Periodic Table and surveyed world boosts into the atoms bound, so what they own must fit what the player
+ * earned: Starlight pays studies, source studies, instruments, Aperture levels, colony pieces, body studies and Starlight ship parts,
+ * Light and Decay events pay the elements and the other ship parts, and `maxStarlightEarned` bounds the Starlight. `galaxy` is the
+ * shipyard when its shape is sound, null otherwise.
  * Every price is a lower bound of what was spent so an honest state passes: the forge price (it follows Starlight income at purchase) and the
  * instrument being built are left out, and Light uses the cheapest Prism tuning. `since` is the seconds since the save start.
  */
-function discoveryIssues(state: GameState, since: number): string[] {
+function discoveryIssues(state: GameState, since: number, galaxy: AuditedGalaxy | null): string[] {
 	const issues: string[] = [];
 	const check = (ok: boolean, issue: string) => {
 		if (!ok) issues.push(issue);
@@ -207,7 +206,8 @@ function discoveryIssues(state: GameState, since: number): string[] {
 
 	const earned = (currency: CurrencyName) => (state.currencies[currency]?.earnedAllTime ?? 0) * (1 + 1e-9) + 1;
 	const starlightLimit = earned(CurrenciesTypes.STARLIGHT);
-	let starlight = 0;
+	const shipyard =galaxy ? galaxySpending(galaxy, starlightLimit) : {};
+	let starlight = shipyard[CurrenciesTypes.STARLIGHT] ?? 0;
 	for (const [id, level] of Object.entries(studies)) {
 		const object = COSMOS_OBJECTS_BY_ID[id];
 		if (object) starlight += priced(next => studyCost(object, next), level, starlightLimit - starlight);
@@ -232,10 +232,10 @@ function discoveryIssues(state: GameState, since: number): string[] {
 	);
 
 	const read = identified.flatMap(z => ELEMENTS[z - 1] ?? []);
-	check(read.reduce((sum, element) => sum + decayCost(element), 0) <= earned(CurrenciesTypes.DECAY_EVENTS), 'decay');
+	check(read.reduce((sum, element) => sum + decayCost(element), shipyard[CurrenciesTypes.DECAY_EVENTS] ?? 0) <= earned(CurrenciesTypes.DECAY_EVENTS), 'decay');
 	check(
 		(Object.entries(LIGHTS) as [LightColor, CurrencyName][]).every(
-			([color, currency]) => read.reduce((sum, element) => sum + lightCost(element)[color] * TUNING.factorIn, 0) <= earned(currency),
+			([color, currency]) => read.reduce((sum, element) => sum + lightCost(element)[color] * TUNING.factorIn, shipyard[currency] ?? 0) <= earned(currency),
 		),
 		'light',
 	);
@@ -288,7 +288,9 @@ function structureIssues(state: GameState, now: number, saveSeconds: number): st
 	const latest = now + DATE_TOLERANCE_MS;
 	check(state.startDate <= latest && state.lastSave <= latest, 'dates');
 	check(state.runStartedAt === 0 || (state.runStartedAt >= state.startDate - DATE_TOLERANCE_MS && state.runStartedAt <= latest), 'runStart');
-	issues.push(...discoveryIssues(state, saveSeconds));
+	const galaxy = readGalaxy(state.galaxy);
+	issues.push(...discoveryIssues(state, saveSeconds, galaxy));
+	issues.push(...galaxyIssues(state, now, galaxy));
 	return issues;
 }
 
@@ -437,9 +439,11 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 	const warnings: string[] = [];
 	const atoms = state.currencies[CurrenciesTypes.ATOMS];
 	const previousSnapshot = previous?.snapshot;
+	const colonies = foundedColonies(state);
 	const sameLineage =
 		previousSnapshot !== undefined &&
 		previousSnapshot.startDate === state.startDate &&
+		colonies >= (previousSnapshot.colonies ?? 0) &&
 		state.totalClicksAllTime >= previousSnapshot.clicksAllTime &&
 		state.totalElectronizesAllTime >= previousSnapshot.electronizes &&
 		state.totalIonizesAllTime >= previousSnapshot.ionizes &&
@@ -492,6 +496,15 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 			if (keptCost > keptGrowthLimit) fail('kept', keptCost, keptGrowthLimit, 'Kept generators vs the previous submission');
 		}
 	}
+	/**
+	 * Colonies are never lost, so the founding count only grows, and each founding is a flight to a new star, never faster than
+	 * `MIN_NEW_FLIGHT_MS`. Server time bounds it, so the client clock margins of the shipyard rules don't help a forger here.
+	 */
+	if (sameLineage && typeof previousSnapshot.colonies === 'number') {
+		const growth = colonies - previousSnapshot.colonies;
+		const growthLimit = Math.floor((sinceLast * 1000 + CLOCK_TOLERANCE_MS) / MIN_NEW_FLIGHT_MS) + 1;
+		if (growth > growthLimit) fail('coloniesGrowth', growth, growthLimit, 'Colonies founded since the previous submission vs the flights that fit the time between');
+	}
 	if (sameLineage && sinceLast >= MIN_RATE_WINDOW_SECONDS) {
 		if (state.totalClicksAllTime - previousSnapshot.clicksAllTime > (bounds.autoClicksPerSecond + HUMAN_CLICKS_PER_SECOND) * sinceLast) warnings.push('clicks');
 		if (state.totalProtonisesAllTime - previousSnapshot.protonises > MAX_PROTONISES_PER_SECOND * sinceLast) warnings.push('protonise_rate');
@@ -502,12 +515,16 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 	return { ...audit, checks, earnedAchievements: earned, issues, maxEarnedRun: cap, snapshot: { ...audit.snapshot, runStartedAt: now - seconds * 1000 }, warnings };
 }
 
+/** A broken shipyard reads as none, the audit that stops on it never reaches the growth check. */
+const foundedColonies = (state: GameState) => (Array.isArray(state.galaxy.colonies) ? state.galaxy.colonies.length : 0);
+
 function emptyAudit(state: GameState): ScoreAudit {
 	const atoms = state.currencies[CurrenciesTypes.ATOMS] ?? { amount: 0, earnedAllTime: 0, earnedRun: 0 };
 	const snapshot: ScoreSnapshot = {
 		atomsEarnedRun: atoms.earnedRun,
 		clicksAllTime: state.totalClicksAllTime,
 		clicksRun: state.totalClicksRun,
+		colonies: foundedColonies(state),
 		electronizes: state.totalElectronizesAllTime,
 		inGameTime: state.inGameTime,
 		ionizes: state.totalIonizesAllTime,
