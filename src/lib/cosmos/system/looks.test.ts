@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { MathUtils } from 'three/webgpu';
 import { NEARBY_STARS, SOL, STARS_BY_ID } from '#data/stars.js';
 import { STAR_CHART_TARGETS } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
-import { lookOf, occludersOf, sceneDistanceOf, starLook } from './looks.js';
+import { INCLINATION_DEGREES, lookOf, occludersOf, sceneDistanceOf, starLook } from './looks.js';
 
 describe.each(STAR_CHART_TARGETS)('%s', starId => {
 	const system = generateSystem(STARS_BY_ID[starId]);
@@ -85,6 +86,18 @@ describe.each(STAR_CHART_TARGETS)('%s', starId => {
 		expect(looks[outer.index].distance).toBeGreaterThan(looks[planets.at(-1)!.index].distance);
 	});
 
+	test('every orbit is inclined within the range of its kind, and the system is not flat', () => {
+		for (const body of bodies) {
+			const { inclination = NaN, node = NaN } = looks[body.index];
+			const [low, high] = INCLINATION_DEGREES[body.kind];
+			expect(MathUtils.radToDeg(inclination), body.name).toBeGreaterThanOrEqual(low - 1e-9);
+			expect(MathUtils.radToDeg(inclination), body.name).toBeLessThanOrEqual(high + 1e-9);
+			expect(node, body.name).toBeGreaterThanOrEqual(0);
+			expect(node, body.name).toBeLessThan(2 * Math.PI);
+		}
+		expect(planets.some(({ index }) => looks[index].inclination! > 0.005)).toBe(true);
+	});
+
 	test('a layout computed again from a copy of the system is the same', () => {
 		const copy = structuredClone(system);
 		for (const body of bodies) {
@@ -93,6 +106,8 @@ describe.each(STAR_CHART_TARGETS)('%s', starId => {
 			expect(second.spin, body.name).toBe(first.spin);
 			expect(second.perihelion, body.name).toBe(first.perihelion);
 			expect(second.pole, body.name).toEqual(first.pole);
+			expect(second.inclination, body.name).toBe(first.inclination);
+			expect(second.node, body.name).toBe(first.node);
 		}
 	});
 });
@@ -101,8 +116,8 @@ test('no look of any catalogue body has a NaN or an infinite number', () => {
 	for (const star of NEARBY_STARS.filter(entry => entry !== SOL)) {
 		const system = generateSystem(star);
 		for (const body of system.bodies) {
-			const { distance, eccentricity = 0, period, phase, radius, spin } = lookOf(body, system);
-			for (const value of [distance, eccentricity, period, phase, radius, spin === 'locked' ? 0 : spin]) expect(Number.isFinite(value), `${body.id} ${body.name}`).toBe(true);
+			const { distance, eccentricity = 0, inclination, node, period, phase, radius, spin } = lookOf(body, system);
+			for (const value of [distance, eccentricity, inclination!, node!, period, phase, radius, spin === 'locked' ? 0 : spin]) expect(Number.isFinite(value), `${body.id} ${body.name}`).toBe(true);
 			expect(distance, body.id).toBeGreaterThan(0);
 		}
 	}

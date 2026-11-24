@@ -156,7 +156,7 @@ export class Starship {
 				rod(0.135, -0.22, -0.19),
 			],
 			'x',
-			{ accent: '#585d67', band: [-0.221, -0.189], base: '#80868f', gloss: 0.5, seams: { angles: [1.2], rings: [-0.265, -0.15] } },
+			{ accent: '#585d67', band: [-0.221, -0.189], base: '#80868f', gloss: 0.5, seams: { angles: [1.2], rings: [-0.265, -0.15] }, slide: { from: -0.3, to: -0.49 } },
 		),
 		radiators: new Buildable(
 			DIAGONALS.flatMap(angle => [panel(0.14, 0.108, 0.004, 0.19, 0.106, angle), accented(panel(0.12, 0.008, 0.012, 0.19, 0.075, angle))]),

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { PerspectiveCamera, Scene, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { STARS_BY_ID } from '#data/stars.js';
 import { generateSystem } from '#data/systems.js';
+import { OrbitLine } from '../orbits.js';
 import { PICK_RADIUS } from '../picking.js';
 import { BakeQueue } from './bakeQueue.js';
 import { OVERVIEW_FOV, SystemBodies } from './systemBodies.js';
@@ -86,6 +87,43 @@ describe('positionAt and centerOf', () => {
 		expect(moons.centerOf(moon.index, planet)).toBe(planet);
 		expect(moons.centerOf(planet, other.index)).toBeNull();
 		expect(moons.centerOf(moon.index, other.index)).toBeNull();
+	});
+});
+
+describe('inclined orbits', () => {
+	const withMoons = Object.values(STARS_BY_ID)
+		.map(star => generateSystem(star))
+		.find(({ bodies: all }) => all.some(({ parent }) => parent !== null))!;
+
+	/** Distance of a point from a polyline of the world, the closest point of any segment. */
+	const distanceToLine = (point: Vector3, line: OrbitLine) => {
+		line.updateMatrixWorld(true);
+		const positions = line.geometry.getAttribute('position');
+		const [from, to, along, offset] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+		let closest = Infinity;
+		for (let i = 0; i + 1 < positions.count; i++) {
+			from.fromBufferAttribute(positions, i).applyMatrix4(line.matrixWorld);
+			to.fromBufferAttribute(positions, i + 1).applyMatrix4(line.matrixWorld);
+			along.subVectors(to, from);
+			const share = Math.min(1, Math.max(0, offset.subVectors(point, from).dot(along) / along.lengthSq()));
+			closest = Math.min(closest, offset.copy(from).addScaledVector(along, share).distanceTo(point));
+		}
+		return closest;
+	};
+
+	test('every body stays on its own orbit line, whatever its inclination, and the bodies leave the ecliptic', () => {
+		const built = new SystemBodies(new Scene(), withMoons, new BakeQueue(renderer, withMoons.bodies), 5, [], []);
+		let highest = 0;
+		for (const time of [0, 11.5, 480, 90_000]) {
+			built.place(time);
+			for (const [index, body] of built.bodies.entries()) {
+				const position = built.positionOf(index);
+				expect(Number.isFinite(position.x + position.y + position.z), withMoons.bodies[index].name).toBe(true);
+				highest = Math.max(highest, Math.abs(position.y - (withMoons.bodies[index].parent === null ? 0 : built.positionOf(withMoons.bodies[index].parent!).y)));
+				if (body.orbit instanceof OrbitLine) expect(distanceToLine(position, body.orbit), `${withMoons.bodies[index].name} at ${time}`).toBeLessThan(0.05 + 1e-6 * position.length());
+			}
+		}
+		expect(highest).toBeGreaterThan(0.01);
 	});
 });
 

@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { Group, Quaternion, Vector3 } from 'three/webgpu';
+import { Group, Quaternion, Scene, Vector3, type WebGPURenderer } from 'three/webgpu';
+import { STARS_BY_ID } from '#data/stars.js';
+import { generateSystem } from '#data/systems.js';
 import type { GalaxyTrip } from '#lib/types/game.js';
 import { TURN } from '../space.js';
+import { BakeQueue } from './bakeQueue.js';
 import { parkingSpot, type RouteWorld, ShipRoute } from './shipRoute.js';
+import { SystemBodies } from './systemBodies.js';
 import { WallPace } from './wallPace.js';
 
 /** Bodies on circles, one scene second per real one: planets 0 and 1 around the star, moons 2 and 3 around planet 0. */
@@ -236,6 +240,36 @@ describe('a trip between two moons of a planet', () => {
 	});
 });
 
+describe('trips in a generated system, whose orbits are inclined', () => {
+	const generated = Object.values(STARS_BY_ID)
+		.map(star => generateSystem(star))
+		.find(({ bodies }) => bodies.some(({ parent }) => parent !== null))!;
+	const renderer = { readRenderTargetPixelsAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
+
+	test('between any two bodies, the ship leaves from the departure spot and lands on the arrival spot, the arc ending on the preview', () => {
+		const system = new SystemBodies(new Scene(), generated, new BakeQueue(renderer, generated.bodies), 5, [], []);
+		const flown = new ShipRoute();
+		const body = { group: new Group() };
+		const at = (index: number, time: number) => parkingSpot(system.positionAt(index, time, new Vector3()), system.looks[index].radius, new Vector3());
+		const clock = (now: number) => ({ dt: 1 / 60, now, rate: 1, scene: now / 1000 });
+		for (const from of generated.bodies) {
+			for (const to of generated.bodies) {
+				if (from.index === to.index) continue;
+				const trip: GalaxyTrip = { arrivesAt: 90_000, departedAt: 0, from: from.index, to: to.index };
+				flown.place(body, system, from.index, null, clock(0));
+				for (const now of [0, 30_000, 90_000]) {
+					system.place(now / 1000);
+					flown.place(body, system, from.index, trip, clock(now));
+					expect(Number.isFinite(body.group.position.x + body.group.position.y + body.group.position.z), `${from.name} to ${to.name}`).toBe(true);
+					/** Around a planet the arc rides with it, so its end is on the arrival spot only once the trip is over. */
+					if (system.centerOf(from.index, to.index) === null || now === trip.arrivesAt) expect(flown.preview.position.distanceTo(at(to.index, 90)), `${from.name} to ${to.name} at ${now}`).toBeLessThan(1e-3);
+				}
+				expect(body.group.position.distanceTo(at(to.index, 90)), `${from.name} to ${to.name}`).toBeLessThan(1e-6);
+			}
+		}
+	});
+});
+
 describe('the ship\'s heading', () => {
 	const frame = (to: ShipRoute, group: Group, trip: GalaxyTrip | null, dt: number) => to.place({ group }, world, 2, trip, { dt, now: 1000, rate: 1, scene: 1 });
 
@@ -253,5 +287,38 @@ describe('the ship\'s heading', () => {
 		expect(ship.group.quaternion.angleTo(target)).toBeGreaterThan(gap / 2);
 		for (let i = 0; i < 40; i++) frame(route, ship.group, MOON_TRIP, 0.1);
 		expect(ship.group.quaternion.angleTo(target)).toBeLessThan(0.01);
+	});
+
+	test('a heading that jumps (the end of a trip) is turned toward from a standstill: the turn speeds up before it slows down', () => {
+		for (let i = 0; i < 120; i++) frame(route, ship.group, null, 1 / 60);
+		const steps: number[] = [];
+		let before = ship.group.quaternion.clone();
+		for (let i = 0; i < 180; i++) {
+			frame(route, ship.group, MOON_TRIP, 1 / 60);
+			steps.push(before.angleTo(ship.group.quaternion));
+			before = ship.group.quaternion.clone();
+		}
+		const peak = Math.max(...steps);
+		expect(peak).toBeGreaterThan(0);
+		expect(steps[0]).toBeLessThan(peak * 0.2);
+		expect(steps.indexOf(peak)).toBeGreaterThan(5);
+		expect(steps.at(-1)).toBeLessThan(peak * 0.05);
+	});
+
+	test('along a trip the heading turns every frame by about the same angle, never in bursts', () => {
+		/** 60 Hz frames over a moon trip: the arc circles the planet, so the heading has a constant rate of turn to follow. */
+		const trip: GalaxyTrip = { arrivesAt: 600_000, departedAt: 0, from: 2, to: 3 };
+		const steps: number[] = [];
+		let before: Quaternion | null = null;
+		for (let now = 0; now <= 120_000; now += 1000 / 60) {
+			scene = now / 1000;
+			route.place(ship, world, 2, trip, { dt: 1 / 60, now, rate: 1, scene });
+			if (before && now > 20_000) steps.push(before.angleTo(ship.group.quaternion));
+			before = ship.group.quaternion.clone();
+		}
+		const average = steps.reduce((sum, step) => sum + step, 0) / steps.length;
+		expect(average).toBeGreaterThan(0);
+		expect(Math.max(...steps)).toBeLessThan(average * 1.5);
+		expect(Math.min(...steps)).toBeGreaterThan(average * 0.5);
 	});
 });

@@ -9,6 +9,8 @@ import type { BakeQueue } from './bakeQueue.js';
 import { lookOf } from './looks.js';
 import { tintOf } from './palettes.js';
 
+/** Dimmer dots for the bodies that are not planets, which there are many more of and which sit close to their planet or to each other. */
+const MINOR_DOT = 0.6;
 /** Size of a signal sprite in CSS px. */
 export const SIGNAL_SIZE = 44;
 /** Field of view of the camera in the overview and in every flight, the sky leaves it back at this. */
@@ -35,6 +37,8 @@ export class SystemBodies {
 	readonly bodies: Body<BodyObject>[] = [];
 	/** Index of the colony world, where the ship waits before the first trip. */
 	readonly colony: number;
+	/** Opacity factor of each body's dot when it shrinks to a few pixels: planets at full strength, moons, belts, asteroids and comets dimmer. */
+	readonly dots: number[];
 	/** Far plane of the camera: the whole system and the sky around it. */
 	readonly far: number;
 	readonly generated: readonly GeneratedBody[];
@@ -62,6 +66,7 @@ export class SystemBodies {
 	/** Draws every body into `scene`, hidden until `open` shows it. */
 	constructor(scene: Scene, system: GeneratedSystem, bakes: BakeQueue, starRadius: number, signals: readonly number[], surveyed: readonly number[]) {
 		this.colony = system.colony;
+		this.dots = system.bodies.map(({ kind }) => (kind === 'planet' ? 1 : MINOR_DOT));
 		this.generated = system.bodies;
 		this.signals = signals;
 		this.surveyed = surveyed;

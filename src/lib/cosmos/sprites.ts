@@ -53,14 +53,17 @@ export function previewSprite(tint: string) {
 	return sprite;
 }
 
-/** A dot on its orbit where each planet is, so a planet shrunk to a pixel stays findable. */
+/** A dot on its orbit where each body is, so a body shrunk to a pixel stays findable. */
 export class PlanetMarkers {
 	readonly sprite: Sprite;
 	readonly #bodies: readonly Body<BodyObject>[];
 	readonly #markers: InstancedBufferAttribute;
+	/** Opacity factor of each dot, 1 for all by default: a small body can take a dimmer one than a planet. */
+	readonly #strengths: readonly number[];
 
-	constructor(bodies: readonly Body<BodyObject>[]) {
+	constructor(bodies: readonly Body<BodyObject>[], strengths: readonly number[] = bodies.map(() => 1)) {
 		this.#bodies = bodies;
+		this.#strengths = strengths;
 		this.#markers = new InstancedBufferAttribute(new Float32Array(bodies.length * 4), 4);
 		const marker = instancedBufferAttribute<'vec4'>(this.#markers, 'vec4');
 		const tints = new Float32Array(bodies.flatMap(({ object }) => new Color(object.color).toArray()));
@@ -74,7 +77,7 @@ export class PlanetMarkers {
 		this.sprite.frustumCulled = false;
 	}
 
-	/** Fades each dot in as its planet shrinks from 4 to 1.5 px. Hidden at the eyepiece, where it would point at the target, and in realistic lighting. */
+	/** Fades each dot in as its body shrinks from 4 to 1.5 px. Hidden at the eyepiece, where it would point at the target, and in realistic lighting. */
 	update(camera: PerspectiveCamera, height: number, observing: boolean) {
 		const shown = 1 - realism.value;
 		this.sprite.visible = !observing && shown > 0;
@@ -84,7 +87,7 @@ export class PlanetMarkers {
 			const { discovered, group, look } = this.#bodies[i];
 			const pixels = (look.radius / group.position.distanceTo(camera.position)) * pixelsPerUnit;
 			const opacity = discovered && group.visible ? 1 - MathUtils.smoothstep(pixels, 1.5, 4) : 0;
-			this.#markers.setXYZW(i, group.position.x, group.position.y, group.position.z, opacity * shown * 0.9);
+			this.#markers.setXYZW(i, group.position.x, group.position.y, group.position.z, opacity * shown * 0.9 * this.#strengths[i]);
 		}
 		this.#markers.needsUpdate = true;
 	}

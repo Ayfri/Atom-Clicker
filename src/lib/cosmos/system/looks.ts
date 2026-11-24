@@ -1,7 +1,7 @@
 import { vec3 } from 'three/tsl';
 import { Color, MathUtils, Vector3 } from 'three/webgpu';
 import type { NearbyStar } from '#data/stars.js';
-import { AU_PER_EARTH_RADIUS, type GeneratedBody, type GeneratedSystem, type WorldArchetype } from '#data/systems.js';
+import { AU_PER_EARTH_RADIUS, type BodyKind, type GeneratedBody, type GeneratedSystem, type WorldArchetype } from '#data/systems.js';
 import { createRandom } from '#helpers/random.js';
 import { type BodyLook, globe, type GlobeOptions, JOVIAN_SPREAD } from '../bodies.js';
 import { eclipse } from '../shading.js';
@@ -17,6 +17,13 @@ const STAR_CLEARANCE = 1.5;
 const MOON_CLEARANCE = 1.2;
 /** Every fit leaves this much room, so the strict clearances never sit on a boundary. */
 const MARGIN = 1.05;
+
+/**
+ * Range in degrees of a body's orbit inclination, from the ecliptic for what circles the star and from the planet's equator for a moon. Only
+ * the scene draws them: the data has no inclination. Planets and moons stay nearly flat like the Solar System's, asteroids spread a little
+ * more and a comet comes in steeply, the way long-period ones do.
+ */
+export const INCLINATION_DEGREES = { asteroid: [0, 8], belt: [0, 5], comet: [5, 25], moon: [0, 3], planet: [0, 4] } as const satisfies Record<BodyKind, readonly [number, number]>;
 
 /** Star colors by effective temperature in kelvins, the Sun white, cool stars orange and hot ones blue. */
 const STAR_TINTS = [
@@ -143,27 +150,36 @@ export function lookOf(body: GeneratedBody, system: GeneratedSystem): BodyLook {
 	const occluders = occludersOf(body, system);
 	const finish: GlobeOptions = { ...finishOf(archetype, worldParams(archetype, seed).colors), ...(occluders.length ? { shade: vec3(eclipse(occluders)) } : {}) };
 	const radius = sceneRadius(body);
+	/** A stream apart from the surface's, which starts at `seed`. */
+	const random = createRandom(seed + 1);
+	/** Drawn after the rest of the stream's numbers, so giving the orbits an inclination moved none of them. */
+	const plane = () => {
+		const [low, high] = INCLINATION_DEGREES[body.kind];
+		return { inclination: MathUtils.degToRad(low + (high - low) * random()), node: random() * TURN };
+	};
 	if (body.parent !== null)
 		return {
 			build: globe({ ...finish, segments: MOON_SEGMENTS }),
 			distance: reach(body) * layoutOf(system).spreads[body.parent],
+			...plane(),
 			period: orbit.period * MOON_SECONDS_PER_DAY,
 			phase: orbit.phase * TURN,
 			radius,
 			spin: 'locked',
 		};
-	/** A stream apart from the surface's, which starts at `seed`. */
-	const random = createRandom(seed + 1);
 	const gas = archetype === 'gas';
 	const perihelion = random() * TURN;
 	const tilt = MathUtils.degToRad(random() * (gas ? 30 : 25));
 	const azimuth = random() * TURN;
 	const spin = random();
+	const { inclination, node } = plane();
 	return {
 		build: globe(finish),
 		days: orbit.period,
 		distance: body.kind === 'planet' ? layoutOf(system).distances[body.index] : sceneDistanceOf(system, orbit.distance),
 		eccentricity: orbit.eccentricity,
+		inclination,
+		node,
 		period: (EARTH_YEAR * orbit.period) / SOLAR_DAYS_PER_YEAR,
 		perihelion,
 		phase: orbit.phase * TURN,

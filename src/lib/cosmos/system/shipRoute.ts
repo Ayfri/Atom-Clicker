@@ -13,7 +13,7 @@ const DASHES = 60;
 /** The game stamps a trip with its 1 s tick: a trip first seen less than this old left just now, wherever the clock says. */
 const TICK_MS = 1000;
 const TO_STAR = new Vector3();
-/** Time constant of the ship's turn toward its heading, in seconds. */
+/** Smoothing time of the ship's turn toward its heading, in seconds: it closes most of a turn in about three times this. */
 const TURN_SECONDS = 0.5;
 
 /** What the route reads of the star system. */
@@ -64,6 +64,8 @@ export class ShipRoute {
 	readonly #path = new ShipPath();
 	/** The ship has been placed once: the first heading is taken at once, the next ones are turned toward. */
 	#placed = false;
+	/** Rate of change of the angle left to the heading, in rad/s (negative while closing in): what `#turn` carries from frame to frame. */
+	#spin = 0;
 
 	constructor() {
 		/** The ship's place then the rest of the path, and the distance to the destination along the line, rewritten each frame: `computeLineDistances` would allocate a new attribute every time. */
@@ -81,7 +83,7 @@ export class ShipRoute {
 	 * Parks the ship by its body on the side facing the star, or flies it along the trip. The trip's time runs on the wall clock and its length
 	 * is the game's, the arc only decides where the ship is: it sweeps like a body in orbit (see `ShipPath`), and meets the destination
 	 * where it will be at `arrivesAt` on the scene's clock, so the ship stops exactly on its parking spot. A trip past its `arrivesAt` (the game
-	 * lands it on its next tick) follows the spot the destination has now. The ship turns toward its heading over `TURN_SECONDS`.
+	 * lands it on its next tick) follows the spot the destination has now. The ship turns toward its heading with a smoothing time of `TURN_SECONDS`.
 	 */
 	place(ship: Pick<Starship, 'group'>, world: RouteWorld, shipBody: number, trip: GalaxyTrip | null, clock: RouteClock) {
 		const { arrival, back, basis, center, nose, start, target, up } = this.#frame;
@@ -114,7 +116,7 @@ export class ShipRoute {
 		this.line.visible = this.preview.visible = trip !== null;
 		back.crossVectors(nose, UP).normalize();
 		target.setFromRotationMatrix(basis.makeBasis(nose, up.crossVectors(back, nose), back));
-		if (this.#placed) quaternion.slerp(target, 1 - Math.exp(-clock.dt / TURN_SECONDS));
+		if (this.#placed) this.#turn(quaternion, target, clock.dt);
 		else quaternion.copy(target);
 		this.#placed = true;
 	}
@@ -148,5 +150,20 @@ export class ShipRoute {
 	/** The parking spot of a body at a scene time. */
 	#spotAt(world: RouteWorld, index: number, time: number, out: Vector3) {
 		return parkingSpot(world.positionAt(index, time, out), world.looks[index].radius, out);
+	}
+
+	/**
+	 * Turns the ship toward its heading as a critically damped spring on the angle left (Unity's `SmoothDamp`): the turn speeds up and slows
+	 * down smoothly, also where the heading jumps (a trip's start and end). An exponential ease starts at its top speed, which read as a jerk.
+	 */
+	#turn(quaternion: Quaternion, target: Quaternion, dt: number) {
+		const left = quaternion.angleTo(target);
+		if (dt <= 0 || left < 1e-6) return;
+		const omega = 2 / TURN_SECONDS;
+		const x = omega * dt;
+		const decay = 1 / (1 + x + 0.48 * x ** 2 + 0.235 * x ** 3);
+		const push = (this.#spin + omega * left) * dt;
+		this.#spin = (this.#spin - omega * push) * decay;
+		quaternion.slerp(target, MathUtils.clamp(1 - ((left + push) * decay) / left, 0, 1));
 	}
 }

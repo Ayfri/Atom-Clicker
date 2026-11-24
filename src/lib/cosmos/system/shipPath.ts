@@ -16,6 +16,8 @@ export class ShipPath {
 	/** Area swept up to each point, from the center: its share of the last tells how far in time the ship is at the point. */
 	readonly #areas = new Float64Array(PATH_POINTS);
 	readonly #frame = { across: new Vector3(), along: new Vector3(), plane: new Vector3() };
+	/** Scratch of `tangentAt`. */
+	readonly #next = new Vector3();
 
 	/** Point of the path at a fractional `index` of its points. */
 	at(index: number, out: Vector3) {
@@ -74,10 +76,20 @@ export class ShipPath {
 		return length;
 	}
 
-	/** Direction of the path at a fractional `index`. */
+	/**
+	 * Direction of the path at a fractional `index`, blended between the directions at its two neighbouring points. The direction of a single
+	 * segment would hold for its whole length and step to the next one's at each point, and the ship turned in jerks, a few degrees each.
+	 */
 	tangentAt(index: number, out: Vector3) {
 		const whole = this.#whole(index);
-		return out.subVectors(this.points[whole + 1], this.points[whole]).normalize();
+		this.#directionAt(whole, out);
+		this.#directionAt(whole + 1, this.#next);
+		return out.lerp(this.#next, MathUtils.clamp(index, 0, PATH_POINTS - 1) - whole).normalize();
+	}
+
+	/** Direction of the path at a point, from the point before it to the one after it (the end points use their only neighbour). */
+	#directionAt(point: number, out: Vector3) {
+		return out.subVectors(this.points[Math.min(point + 1, PATH_POINTS - 1)], this.points[Math.max(point - 1, 0)]).normalize();
 	}
 
 	/** Index of the first point of the segment around a fractional `index`. */

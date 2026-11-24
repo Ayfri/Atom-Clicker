@@ -175,6 +175,12 @@ export interface Look {
 	scorch?: number;
 	/** The few lines drawn on the paint: rings around the part at x positions (3 at most), circles at radii on its flat faces (2) and seams along it at angles of the yz plane (2). */
 	seams?: { angles?: readonly number[]; circles?: readonly number[]; rings?: readonly number[] };
+	/**
+	 * Lets the part's `slide` uniform move its vertices along x: the vertices at `to` or past it (lower x, `to` < `from`) move by all of `slide`,
+	 * the ones between `to` and `from` by a share growing linearly, and the ones at `from` or before it stay. It stretches what joins a part that
+	 * moves to a part that doesn't (the shock absorbers behind the pusher plate) instead of passing through it.
+	 */
+	slide?: { from: number; to: number };
 	/** A row of `count` windows (an even number) around the accent pieces between two x positions, most of them lit. */
 	windows?: { count: number; x: readonly [from: number, to: number] };
 }
@@ -208,11 +214,13 @@ export class Buildable {
 	readonly group = new Group();
 	readonly mesh: Mesh<BufferGeometry, MeshBasicNodeMaterial>;
 	readonly progress = uniform(0).setName('shipProgress');
+	/** Distance in x the part's vertices are moved by, see `Look.slide`. */
+	readonly slide = uniform(0);
 
 	constructor(
 		geometries: BufferGeometry[],
 		axis: 'r' | 'x' | 'y',
-		{ accent, band = [1, -1], base, cells, crinkle: ripple = 0, gloss = 0.1, ground, occlusion: sampled, scorch = 0, seams = {}, windows }: Look,
+		{ accent, band = [1, -1], base, cells, crinkle: ripple = 0, gloss = 0.1, ground, occlusion: sampled, scorch = 0, seams = {}, slide: sliding, windows }: Look,
 	) {
 		for (const geometry of geometries) if (!geometry.hasAttribute('accent')) geometry.setAttribute('accent', new Float32BufferAttribute(new Float32Array(geometry.attributes.position.count), 1));
 		const merged = mergeGeometries(geometries);
@@ -303,6 +311,9 @@ export class Buildable {
 
 		const metal = new MeshBasicNodeMaterial();
 		metal.colorNode = mix(mix(lit.add(sheen.mul(sunGlint).mul(directShade)).add(sheen.mul(mirrored).mul(reflectivity).mul(open)).add(rim), glass, pane), color(CYAN).mul(1.5), glow);
+		/** Uniforms again: a part without a slide keeps the shared shader, with a share of 0 everywhere over the range 0 to -1. */
+		const [slideFrom, slideTo] = [uniform(sliding?.from ?? 0), uniform(sliding?.to ?? -1)];
+		metal.positionNode = positionLocal.add(vec3(this.slide.mul(saturate(slideFrom.sub(positionLocal.x).div(slideFrom.sub(slideTo)))), 0, 0));
 		metal.maskNode = progressAlong.lessThanEqual(front);
 		const wire = new LineBasicNodeMaterial({ color: CYAN, depthWrite: false, transparent: true });
 		wire.opacityNode = mix(WIRE_FAR, WIRE_NEAR, smoothstep(0.3, 1.2, apparent));

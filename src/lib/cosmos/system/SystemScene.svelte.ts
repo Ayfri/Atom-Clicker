@@ -123,8 +123,8 @@ export class SystemScene {
 	readonly #canvas: HTMLCanvasElement;
 	/** The clocks `ShipRoute` maps a trip's wall-clock time to the scene's with, written each frame. */
 	readonly #clock: RouteClock = { dt: 0, now: 0, rate: 1, scene: 0 };
-	/** The flashes of the ship's drive, lit during a trip. */
-	readonly #drive = new PulseDrive();
+	/** The pusher plate's stroke and the glow behind it, during a trip. */
+	readonly #drive: PulseDrive;
 	readonly #eyepiece: Eyepiece;
 	readonly #flight = new CameraFlight();
 	/** Scene distance at which the star lights a world like the Sun lights the Earth: `sqrt(L)` times the Earth's orbit. */
@@ -209,9 +209,9 @@ export class SystemScene {
 		this.#sol = chartStars.find(({ star: other }) => other === SOL)!;
 		this.#watch = new SkyWatch(this.#system, this.#sol.direction);
 		this.#sky.group.add(chartStarField(chartStars));
-		this.#markers = new PlanetMarkers(this.#system.planets);
+		this.#markers = new PlanetMarkers(this.#system.bodies, this.#system.dots);
 		this.#ship.reveal(1);
-		this.#ship.group.add(this.#drive.group);
+		this.#drive = new PulseDrive(this.#ship);
 		for (const id of PART_IDS) this.#ship.parts[id].set(1);
 		this.#outposts = new Outposts(this.#system.world, this.#system.looks[system.colony], system.bodies[system.colony].seed);
 		this.stage.scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#signal, ...this.#system.signalSprites);
