@@ -410,6 +410,11 @@ describe('flight', () => {
 
 const CETI = generateSystem(STARS_BY_ID.tau_ceti);
 const INDI = generateSystem(STARS_BY_ID.epsilon_indi);
+const INNER_BELT = CETI.bodies.findIndex(({ deep, kind }) => kind === 'belt' && !deep);
+const OUTER_BELT = CETI.bodies.findIndex(({ deep, kind }) => kind === 'belt' && deep);
+const ASTEROID = CETI.bodies.findIndex(({ revealedBy }) => revealedBy === INNER_BELT);
+const DWARF = CETI.bodies.findIndex(({ revealedBy }) => revealedBy === OUTER_BELT);
+const COMET = CETI.bodies.findIndex(({ kind }) => kind === 'comet');
 const PIECE = COLONY_PIECE_MS;
 const LAST_PIECE = COLONY_PIECES.length;
 const PIECES_PRICE = COLONY_PIECES.reduce((sum, { price }) => sum + price.amount, 0);
@@ -624,13 +629,43 @@ describe('colonies', () => {
 		expect(galaxyManager.pieceFractions('tau_ceti', T + YEAR)).toEqual([1, 0, 0, 0]);
 	});
 
-	test('signals are empty until the station is ready, then every planet but the colony world', () => {
+	test('signals are empty until the station is ready, then every planet but the colony world and the inner belt', () => {
 		landAndFound('tau_ceti', T);
 		expect(galaxyManager.signals(T + DAY)).toEqual([]);
 		starlight();
 		galaxyManager.buildPiece(T);
 		expect(galaxyManager.signals(T + PIECE - 1)).toEqual([]);
-		expect(galaxyManager.signals(T + PIECE)).toEqual([0, 1, 3]);
+		expect(galaxyManager.signals(T + PIECE)).toEqual([0, 1, 3, INNER_BELT]);
+	});
+
+	test('an asteroid shows no signal until its belt is surveyed, and a deep body none until the mast is built', () => {
+		landAndFound('tau_ceti', T);
+		starlight();
+		const last = buildAll(T);
+		const ready = T + PIECE;
+		expect(CETI.bodies[ASTEROID].revealedBy).toBe(INNER_BELT);
+		expect(galaxyManager.signals(ready)).not.toContain(ASTEROID);
+		galaxyManager.surveyed = { tau_ceti: [CETI.colony, INNER_BELT] };
+		expect(galaxyManager.signals(ready)).toContain(ASTEROID);
+
+		expect(galaxyManager.signals(last - 1)).not.toContain(OUTER_BELT);
+		expect(galaxyManager.signals(last - 1)).not.toContain(COMET);
+		expect(galaxyManager.signals(last + 1000)).toEqual(expect.arrayContaining([OUTER_BELT, COMET]));
+		expect(galaxyManager.signals(last + 1000)).not.toContain(DWARF);
+		galaxyManager.surveyed = { tau_ceti: [CETI.colony, INNER_BELT, OUTER_BELT] };
+		expect(galaxyManager.signals(last + 1000)).toContain(DWARF);
+	});
+
+	test('systemProgress is null without a colony, then counts the pieces paid, the bodies surveyed and the settling without a clock', () => {
+		expect(galaxyManager.systemProgress('tau_ceti')).toBeNull();
+		landAndFound('tau_ceti', T);
+		expect(galaxyManager.systemProgress('tau_ceti')).toEqual({ bodies: CETI.bodies.length, pieces: 0, settled: false, surveyed: 1 });
+		expect(galaxyManager.systemProgress('epsilon_indi')).toBeNull();
+		starlight();
+		const last = buildAll(T);
+		expect(galaxyManager.systemProgress('tau_ceti')).toEqual({ bodies: CETI.bodies.length, pieces: LAST_PIECE, settled: false, surveyed: 1 });
+		galaxyManager.tick(last);
+		expect(galaxyManager.systemProgress('tau_ceti')).toEqual({ bodies: CETI.bodies.length, pieces: LAST_PIECE, settled: true, surveyed: 1 });
 	});
 
 	test('the Colonists are paid once, when the last piece is ready', () => {
@@ -1558,10 +1593,19 @@ describe('galaxy achievements', () => {
 
 	test('galaxy_bodies counts the surveyed worlds of every colony, the colony worlds included', () => {
 		fullTauCetiRun();
-		expect(CETI.bodies.length).toBeGreaterThanOrEqual(5);
-		expect(CETI.bodies.length).toBeLessThan(10);
+		expect(CETI.bodies.length).toBeGreaterThanOrEqual(10);
+		expect(CETI.bodies.length).toBeLessThan(15);
 		expect(holds('galaxy_bodies_5')).toBe(true);
-		expect(holds('galaxy_bodies_10')).toBe(false);
+		expect(holds('galaxy_bodies_10')).toBe(true);
+		expect(holds('galaxy_bodies_15')).toBe(false);
+	});
+
+	test('the top galaxy_bodies tier is the largest multiple of 5 the three reachable systems hold', () => {
+		const total = ['epsilon_eridani', 'epsilon_indi', 'tau_ceti'].reduce((sum, id) => sum + generateSystem(STARS_BY_ID[id]).bodies.length, 0);
+		const tiers = Object.keys(ACHIEVEMENTS)
+			.filter(id => id.startsWith('galaxy_bodies_'))
+			.map(id => Number(id.slice('galaxy_bodies_'.length)));
+		expect(Math.max(...tiers)).toBe(5 * Math.floor(total / 5));
 	});
 
 	test('galaxy_shield_flare_1 needs the shield bought, a passed test is not enough', () => {
@@ -1729,7 +1773,7 @@ describe('loadState sanitising', () => {
 
 		test('keeps the surveyed indices that are whole, in range, unique and open, with the colony world first', () => {
 			const load = (surveyed: Record<string, unknown>, colonies = [colony()]) => loaded({ ...charted, colonies, surveyed } as never).surveyed;
-			expect(load({ tau_ceti: [2, 5, -1, 1.5, '2', 2] })).toEqual({ tau_ceti: [2] });
+			expect(load({ tau_ceti: [2, CETI.bodies.length, -1, 1.5, '2', 2] })).toEqual({ tau_ceti: [2] });
 			expect(load({ tau_ceti: [2, 4] })).toEqual({ tau_ceti: [2] });
 			expect(load({ tau_ceti: [3] })).toEqual({ tau_ceti: [2, 3] });
 			expect(load({ tau_ceti: [2, 3, 4] })).toEqual({ tau_ceti: [2, 3, 4] });
@@ -1742,13 +1786,34 @@ describe('loadState sanitising', () => {
 			expect(load({ epsilon_indi: [4, 5] }, indi)).toEqual({ epsilon_indi: [4] });
 		});
 
+		test('drops an asteroid listed before its belt, and keeps it after it', () => {
+			const load = (list: number[]) => loaded({ ...charted, colonies: [colony()], surveyed: { tau_ceti: list } }).surveyed.tau_ceti;
+			expect(load([2, ASTEROID])).toEqual([2]);
+			expect(load([2, ASTEROID, INNER_BELT])).toEqual([2, INNER_BELT]);
+			expect(load([2, INNER_BELT, ASTEROID])).toEqual([2, INNER_BELT, ASTEROID]);
+		});
+
+		test('keeps a deep body, and what it reveals, only at a colony with every piece paid', () => {
+			const load = (pieces: typeof allPieces) => loaded({ ...charted, colonies: [colony({ pieces })], surveyed: { tau_ceti: [2, OUTER_BELT, DWARF, COMET] } }).surveyed.tau_ceti;
+			expect(load(allPieces.slice(0, 3))).toEqual([2]);
+			expect(load(allPieces)).toEqual([2, OUTER_BELT, DWARF, COMET]);
+		});
+
+		test('drops a body and a trip to a deep body at a colony without its mast, keeps them with it', () => {
+			const at = (pieces: typeof allPieces, body: number) =>
+				loaded({ ...withColony, body, colonies: [colony({ pieces })], surveyed: { tau_ceti: [2, OUTER_BELT] }, trip: { arrivesAt: T + 200, departedAt: T + 100, from: OUTER_BELT, to: COMET } });
+			expect(at(allPieces.slice(0, 3), OUTER_BELT).body).toBeNull();
+			expect(at(allPieces, OUTER_BELT)).toMatchObject({ body: OUTER_BELT, trip: { to: COMET } });
+		});
+
 		test.each([
 			['at Sol', { location: 'sol' }],
 			['in a flight', { flight }],
 			['at a star without a colony', { colonies: [] }],
 			['the colony world', { body: 2 }],
 			['a moon whose planet is not surveyed', { body: 4, surveyed: { tau_ceti: [2] } }],
-			['out of range', { body: 9 }],
+			['an asteroid whose belt is not surveyed', { body: ASTEROID, surveyed: { tau_ceti: [2] } }],
+			['out of range', { body: 11 }],
 			['negative', { body: -1 }],
 			['not whole', { body: 1.5 }],
 			['a string', { body: '3' }],
@@ -1764,7 +1829,7 @@ describe('loadState sanitising', () => {
 			['arriving before it departs', { arrivesAt: T + 50 }],
 			['departing at a time that is not finite', { departedAt: Number.POSITIVE_INFINITY }],
 			['to the body it leaves', { to: 3 }],
-			['out of range', { to: 9 }],
+			['out of range', { to: 11 }],
 			['to a string', { to: '0' }],
 		])('drops a trip %s', (_, change) => {
 			const state = loaded({ ...staying, trip: { ...staying.trip!, ...change } as never });

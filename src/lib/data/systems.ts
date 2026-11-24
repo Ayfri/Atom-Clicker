@@ -4,21 +4,29 @@ import type { EffectStat } from '#lib/types/game.js';
 
 export type WorldArchetype = 'desert' | 'gas' | 'ice' | 'lava' | 'ocean' | 'rocky';
 
+/** Belts, their notable asteroids and comets orbit the star like planets, a moon circles a giant. */
+export type BodyKind = 'asteroid' | 'belt' | 'comet' | 'moon' | 'planet';
+
 /** Read-only because the memo shares every object with all callers. */
 export interface GeneratedBody {
 	readonly archetype: WorldArchetype;
 	/** Fixed per body, `amount` is never touched by the rarity roll. */
 	readonly boost: { readonly amount: number; readonly stat: EffectStat };
 	readonly colonists: number;
+	/** Its signal waits for the Comms mast of the colony, which hears what lies past the last planet. */
+	readonly deep: boolean;
 	readonly id: string;
 	readonly index: number;
+	readonly kind: BodyKind;
 	readonly name: string;
-	/** AU and days around the parent (star or planet), `phase` a fraction of the orbit in [0, 1). */
+	/** AU and days around the parent (a giant) or the star, `phase` a fraction of the orbit in [0, 1). A belt sits at the middle of its range. */
 	readonly orbit: { readonly distance: number; readonly eccentricity: number; readonly period: number; readonly phase: number };
-	/** Index of the planet a moon circles, null for a planet. */
+	/** Index of the giant a moon circles, null for anything that orbits the star. Only placement reads it, `revealedBy` opens a body. */
 	readonly parent: number | null;
 	/** In Earth radii. */
 	readonly radius: number;
+	/** Index of the body whose survey opens this one: the giant of a moon, the belt of an asteroid. Null when nothing gates it but the station. */
+	readonly revealedBy: number | null;
 	/** Feeds the visuals of the body, so they never need an extra draw on the system stream. */
 	readonly seed: number;
 	/** Per second, raw (not in millions). */
@@ -49,6 +57,13 @@ interface Planet extends Draft {
 	mass: number;
 }
 
+/** What a draft becomes besides its orbit and look. */
+interface Role {
+	deep: boolean;
+	kind: BodyKind;
+	revealedBy: number | null;
+}
+
 /** The list never grows or reorders: the offset draw and the modulo index into it, so any change moves every body's stat. */
 export const BOOST_STATS: readonly EffectStat[] = [
 	'click',
@@ -66,18 +81,24 @@ export const PLANET_COUNT = 4;
 export const SPACING = 1.35;
 
 /**
- * Colonists, and Starlight per second in millions, of a body at rarity 1. A balanced run measured over 30 days goes from 93 billion
- * Starlight per second before the first colony to 1.2 trillion at day 30 (about 12.5 times), and a study costs a share of its body's
+ * Boost per level, Colonists, and Starlight per second in millions, of a body at rarity 1. A balanced run measured over 30 days goes from 93
+ * billion Starlight per second before the first colony to 1.2 trillion at day 30 (about 12.5 times), and a study costs a share of its body's
  * Starlight, so scaling these also scales the studies and the payback stays the same.
+ * A study level adds `amount` of boost and costs a share of the Starlight, so the Starlight per unit of boost sets what a boost costs: a
+ * rocky planet's 300 for 0.02 is 15 000. A belt, asteroid and comet keep that ratio (150 for 0.01, 75 for 0.005), so a small body's study is
+ * never a cheaper way to the same boost than a planet's. A moon sits below it at 12 500, as it always has.
  */
-const VALUES: Record<WorldArchetype | 'moon', { colonists: number; starlight: number }> = {
-	desert: { colonists: 30, starlight: 300 },
-	gas: { colonists: 60, starlight: 550 },
-	ice: { colonists: 40, starlight: 375 },
-	lava: { colonists: 30, starlight: 300 },
-	moon: { colonists: 15, starlight: 250 },
-	ocean: { colonists: 40, starlight: 375 },
-	rocky: { colonists: 30, starlight: 300 },
+const VALUES: Record<WorldArchetype | Exclude<BodyKind, 'planet'>, { amount: number; colonists: number; starlight: number }> = {
+	asteroid: { amount: 0.005, colonists: 6, starlight: 75 },
+	belt: { amount: 0.01, colonists: 12, starlight: 150 },
+	comet: { amount: 0.005, colonists: 8, starlight: 75 },
+	desert: { amount: 0.02, colonists: 30, starlight: 300 },
+	gas: { amount: 0.02, colonists: 60, starlight: 550 },
+	ice: { amount: 0.02, colonists: 40, starlight: 375 },
+	lava: { amount: 0.02, colonists: 30, starlight: 300 },
+	moon: { amount: 0.02, colonists: 15, starlight: 250 },
+	ocean: { amount: 0.02, colonists: 40, starlight: 375 },
+	rocky: { amount: 0.02, colonists: 30, starlight: 300 },
 };
 
 const ROMAN = ['I', 'II'];
@@ -87,7 +108,18 @@ const SOLAR_MASSES_PER_EARTH_MASS = 3.003e-6;
 const GIANT_MASS = 100;
 const GAS_MASS = 10;
 const SOLAR_TEMPERATURE = 5772;
-const BOOST_AMOUNT = 0.02;
+
+/** A belt spans from its middle divided by this to its middle times it. */
+export const BELT_SPREAD = 1.2;
+/** In Earth radii, the rock a belt is drawn as. */
+const BELT_RADIUS = 0.05;
+/** Two neighbouring planets inside the ice line this far apart (ratio of their distances) leave room for an inner belt. */
+const INNER_GAP = 2;
+/** First and second syllables of the names of asteroids and comets. */
+const FIRST_SYLLABLES = ['Ar', 'Be', 'Ca', 'Da', 'El', 'Fa', 'Ga', 'He', 'Il', 'Ka', 'Lu', 'Ma', 'No', 'Or', 'Pa', 'Ra', 'Se', 'Ta', 'Va', 'Ze'];
+const LAST_SYLLABLES = ['dun', 'kos', 'lis', 'mar', 'nor', 'pho', 'ris', 'sa', 'tor', 'vik', 'wen', 'yra'];
+/** A comet's perihelion stays this many times the root of the star's luminosity out, its aphelion inside the outer belt. */
+export const COMET_PERIHELION = 0.3;
 
 const orbitalPeriod = (distance: number, mass: number) => 365.25 * Math.sqrt((distance * distance * distance) / mass);
 
@@ -130,6 +162,9 @@ const systems = new Map<string, GeneratedSystem>();
  * (distance, radius), the inner ladder (step, then mass, archetype in that band, eccentricity per kept rung), the moons of each giant
  * (count, first distance, then per moon the spread when it is not the first, radius, archetype) and last per body in final order
  * (rarity, seed, phase).
+ *
+ * The belts, asteroids and comets (`minorBodies`) follow the moons from a second stream, so every planet and moon keeps its index, id and
+ * look whatever is added after them.
  */
 export const generateSystem = (star: NearbyStar): GeneratedSystem => {
 	const cached = systems.get(star.id);
@@ -145,6 +180,91 @@ export const luminosityOf = (star: NearbyStar) => {
 	return star.temperature === undefined
 		? star.mass * star.mass * star.mass * star.mass
 		: star.radius * star.radius * temperature * temperature * temperature * temperature;
+};
+
+const bodyFrom = (star: NearbyStar, offset: number, random: () => number, index: number, draft: Draft, { deep, kind, revealedBy }: Role): GeneratedBody => {
+	const rarity = 1 + 0.5 * random();
+	const seed = (random() * 4294967296) >>> 0;
+	const phase = random();
+	const values = VALUES[kind === 'planet' ? draft.archetype : kind];
+	return {
+		archetype: draft.archetype,
+		boost: { amount: values.amount, stat: BOOST_STATS[(offset + index) % BOOST_STATS.length] },
+		colonists: Math.round(values.colonists * rarity),
+		deep,
+		id: `${star.id}:${index}`,
+		index,
+		kind,
+		name: draft.name,
+		orbit: { distance: draft.distance, eccentricity: draft.eccentricity, period: draft.period, phase },
+		parent: draft.parent,
+		radius: draft.radius,
+		revealedBy,
+		seed,
+		starlight: Math.round(values.starlight * rarity) * 1e6,
+	};
+};
+
+/**
+ * What lies between and past the planets, appended after the moons from its own stream (`${star.id}:minor`), so it never moves a body
+ * the main stream built. All of it orbits the star:
+ * - An inner belt where two neighbouring planets inside the ice line (the last rocky one and the first giant count) are at least `INNER_GAP`
+ *   apart, the outermost such gap like the Solar System's, at the geometric mean of their distances, with 1 or 2 asteroids its survey opens.
+ * - An outer belt at 1.35 to 1.6 times the last planet, with a dwarf its survey opens. It and the dwarf are deep.
+ * - 1 or 2 deep comets on eccentric orbits, whose semi-major axis is between 0.6 times the last planet and the outer belt's middle, kept
+ *   out of the star and inside the outer belt's edge.
+ *
+ * Draw order: the inner belt's asteroid count, per asteroid (name, distance, radius, eccentricity), the outer belt's distance, its dwarf
+ * (name, distance, radius, eccentricity), the comet count, per comet (name, eccentricity, semi-major axis, radius) and last per body in
+ * final order (rarity, seed, phase).
+ */
+const minorBodies = (star: NearbyStar, planets: readonly Planet[], first: number, offset: number, root: number, iceLine: number): GeneratedBody[] => {
+	const random = createRandom(fnv1a(`${star.id}:minor`));
+	const minors: { draft: Draft; role: Role }[] = [];
+	const names = new Set<string>();
+	const nameOf = () => {
+		let name: string;
+		do name = FIRST_SYLLABLES[Math.floor(FIRST_SYLLABLES.length * random())] + LAST_SYLLABLES[Math.floor(LAST_SYLLABLES.length * random())];
+		while (names.has(name));
+		names.add(name);
+		return name;
+	};
+	const add = (name: string, distance: number, eccentricity: number, radius: number, archetype: WorldArchetype, role: Role) =>
+		minors.push({ draft: { archetype, distance, eccentricity, name, parent: null, period: orbitalPeriod(distance, star.mass), radius }, role }) - 1 + first;
+	const within = (middle: number) => middle / BELT_SPREAD + (middle * BELT_SPREAD - middle / BELT_SPREAD) * random();
+	const belt = (label: string, middle: number, archetype: WorldArchetype, deep: boolean, rocks: number, radius: number, span: number) => {
+		const revealedBy = add(`${star.name} ${label} belt`, middle, 0, BELT_RADIUS, archetype, { deep, kind: 'belt', revealedBy: null });
+		for (let i = 0; i < rocks; i++) {
+			const name = nameOf();
+			const distance = within(middle);
+			const rock = radius + span * random();
+			const roll = random();
+			add(name, distance, 0.1 * roll * roll, rock, archetype, { deep, kind: 'asteroid', revealedBy });
+		}
+	};
+
+	const ratio = (i: number) => planets[i + 1].distance / planets[i].distance;
+	const inner = planets
+		.slice(0, -1)
+		.flatMap((planet, i) => (planet.distance < iceLine && ratio(i) >= INNER_GAP ? [i] : []))
+		.at(-1);
+	if (inner !== undefined) belt('inner', Math.sqrt(planets[inner].distance * planets[inner + 1].distance), 'rocky', false, 1 + Math.floor(2 * random()), 0.03, 0.05);
+
+	const last = planets.at(-1)!.distance;
+	const middle = last * (1.35 + 0.25 * random());
+	belt('outer', middle, 'ice', true, 1, 0.1, 0.08);
+
+	const edge = middle * BELT_SPREAD;
+	for (let i = 1 + Math.floor(2 * random()); i > 0; i--) {
+		const name = nameOf();
+		const eccentricity = 0.5 + 0.25 * random();
+		const low = Math.max(0.6 * last, (COMET_PERIHELION * root) / (1 - eccentricity));
+		const high = Math.min(middle, edge / (1 + eccentricity));
+		const distance = low + (high - low) * random();
+		add(`P/${name}`, distance, eccentricity, 0.03 + 0.03 * random(), 'ice', { deep: true, kind: 'comet', revealedBy: null });
+	}
+
+	return minors.map(({ draft, role }, i) => bodyFrom(star, offset, random, first + i, draft, role));
 };
 
 const build = (star: NearbyStar): GeneratedSystem => {
@@ -244,25 +364,9 @@ const build = (star: NearbyStar): GeneratedSystem => {
 	});
 
 	const drafts: Draft[] = [...planets, ...moons];
-	const bodies = drafts.map((draft, index): GeneratedBody => {
-		const rarity = 1 + 0.5 * random();
-		const seed = (random() * 4294967296) >>> 0;
-		const phase = random();
-		const values = VALUES[draft.parent === null ? draft.archetype : 'moon'];
-		return {
-			archetype: draft.archetype,
-			boost: { amount: BOOST_AMOUNT, stat: BOOST_STATS[(offset + index) % BOOST_STATS.length] },
-			colonists: Math.round(values.colonists * rarity),
-			id: `${star.id}:${index}`,
-			index,
-			name: draft.name,
-			orbit: { distance: draft.distance, eccentricity: draft.eccentricity, period: draft.period, phase },
-			parent: draft.parent,
-			radius: draft.radius,
-			seed,
-			starlight: Math.round(values.starlight * rarity) * 1e6,
-		};
-	});
+	const bodies = drafts.map((draft, index) =>
+		bodyFrom(star, offset, random, index, draft, draft.parent === null ? { deep: false, kind: 'planet', revealedBy: null } : { deep: false, kind: 'moon', revealedBy: draft.parent }),
+	);
 
-	return { bodies, colony: colonyOf(planets, bodies, root), star };
+	return { bodies: [...bodies, ...minorBodies(star, planets, bodies.length, offset, root, iceLine)], colony: colonyOf(planets, bodies, root), star };
 };

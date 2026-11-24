@@ -101,7 +101,8 @@ describe('the path to two colonies', () => {
 			galaxyManager.colonies.every(({ star }) => galaxyManager.surveyed[star]?.length === generateSystem(STARS_BY_ID[star]).bodies.length) &&
 			galaxyManager.systems === 2;
 
-		play(bot, surveyedAll, 200_000, watch);
+		/** The ship stays at a colony until its mast is built and the deep bodies are surveyed, then flies home. */
+		play(bot, () => surveyedAll() && galaxyManager.home, 200_000, watch);
 
 		expect(PAID_PART_IDS.every(id => galaxyManager.progress[id] === 1)).toBe(true);
 		expect(sixthChartAt - telescopeAt).toBeGreaterThanOrEqual(STAR_CHART_TARGETS.length * CHART_OBSERVE_MS);

@@ -47,6 +47,8 @@ export function finishOf(archetype: WorldArchetype, [, , third]: Palette): Globe
 }
 
 interface Layout {
+	/** AU of each planet, by body index: the planets come first, so a planet's index is its place in the list. */
+	au: number[];
 	/** Scene distance of each planet, by body index. */
 	distances: number[];
 	/** Factor on the moons' real distances in planet radii, by planet index. */
@@ -67,13 +69,14 @@ const reach = ({ orbit }: GeneratedBody) => (orbit.distance / AU_PER_EARTH_RADIU
  * 2. each moon system takes the Galilean spread, or less where half the gap to its neighbors (the whole way to the star for the innermost)
  *    can't hold it, never below the spread that keeps its innermost moon clear of the planet.
  * 3. the planets are pushed out where even that spread doesn't fit, so every moon system lies within half the gap to its neighbors.
- * The planets keep their order, and a moon's distance only scales with its real one.
+ * The planets keep their order, and a moon's distance only scales with its real one. Belts, asteroids and comets are placed after it, see
+ * `sceneDistanceOf`.
  */
 function layoutOf(system: GeneratedSystem): Layout {
 	const cached = layouts.get(system);
 	if (cached) return cached;
 	const starReach = STAR_CLEARANCE * SUN_RADIUS * system.star.radius;
-	const planets = system.bodies.filter(body => body.parent === null);
+	const planets = system.bodies.filter(body => body.kind === 'planet');
 	const moons = planets.map(planet => system.bodies.filter(body => body.parent === planet.index));
 	const radii = planets.map(sceneRadius);
 	/** Where the farthest moon ends, from its planet. */
@@ -101,9 +104,22 @@ function layoutOf(system: GeneratedSystem): Layout {
 				? Math.max(base[0], (starReach + MARGIN * room[0]) / (1 - orbit.eccentricity))
 				: Math.max(base[i], distances[i - 1] + 2 * MARGIN * Math.max(room[i - 1], room[i]));
 	});
-	const layout = { distances, spreads };
+	const layout = { au: planets.map(({ orbit }) => orbit.distance), distances, spreads };
 	layouts.set(system, layout);
 	return layout;
+}
+
+/**
+ * Scene distance of a place `au` from the star, for what `layoutOf` doesn't place: it runs through the planets' own distances, in a straight
+ * line between neighbours (from the star's clearance to the first planet), so a belt between two planets lies between them in the scene too.
+ * Past the last planet it grows in proportion to the AU, so it keeps increasing and is never NaN.
+ */
+export function sceneDistanceOf(system: GeneratedSystem, au: number) {
+	const { au: orbits, distances } = layoutOf(system);
+	const next = orbits.findIndex(orbit => orbit >= au);
+	if (next < 0) return distances.at(-1)! * (au / orbits.at(-1)!);
+	const [from, start] = next === 0 ? [0, STAR_CLEARANCE * SUN_RADIUS * system.star.radius] : [orbits[next - 1], distances[next - 1]];
+	return start + ((au - from) / (orbits[next] - from)) * (distances[next] - start);
 }
 
 /**
@@ -120,6 +136,7 @@ export function occludersOf(body: GeneratedBody, system: GeneratedSystem) {
 /**
  * A generated body in the scene's own scale: planets at their real AU and size against the Earth's, so they are as oversized against
  * their orbits as the Solar System's, laid out by `layoutOf`. Moons keep their real distance in planet radii, spread like the Galilean moons.
+ * Belts, asteroids and comets orbit the star at `sceneDistanceOf` their AU.
  */
 export function lookOf(body: GeneratedBody, system: GeneratedSystem): BodyLook {
 	const { archetype, orbit, seed } = body;
@@ -145,7 +162,7 @@ export function lookOf(body: GeneratedBody, system: GeneratedSystem): BodyLook {
 	return {
 		build: globe(finish),
 		days: orbit.period,
-		distance: layoutOf(system).distances[body.index],
+		distance: body.kind === 'planet' ? layoutOf(system).distances[body.index] : sceneDistanceOf(system, orbit.distance),
 		eccentricity: orbit.eccentricity,
 		period: (EARTH_YEAR * orbit.period) / SOLAR_DAYS_PER_YEAR,
 		perihelion,

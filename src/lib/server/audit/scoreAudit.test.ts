@@ -736,6 +736,8 @@ describe('galaxy', () => {
 	const LIGHTS = { blue: CurrenciesTypes.BLUE_LIGHT, green: CurrenciesTypes.GREEN_LIGHT, red: CurrenciesTypes.RED_LIGHT } as const satisfies Record<LightColor, CurrencyName>;
 	const TAU_CETI = generateSystem(STARS_BY_ID.tau_ceti);
 	const INDI = generateSystem(STARS_BY_ID.epsilon_indi);
+	const INNER_BELT = TAU_CETI.bodies.findIndex(({ deep, kind }) => kind === 'belt' && !deep);
+	const ASTEROID = TAU_CETI.bodies.findIndex(({ revealedBy }) => revealedBy === INNER_BELT);
 
 	/**
 	 * A shipyard played through the real managers on explicit clock times: the elements of every part and of every control rod tier
@@ -862,15 +864,21 @@ describe('galaxy', () => {
 	};
 	const studySlots = (state: GameState) => Math.floor((latest() - state.galaxy.colonies[0].at) / STUDY_MS) + 1;
 	const currency = (state: GameState, name: CurrencyName) => state.currencies[name];
-	/** Leaves the first colony with its station only, and takes the settlement Colonists back out of what was earned and held. */
+	/**
+	 * Leaves the first colony with its station only, which has no deep body surveyed, and takes the settlement Colonists and those of the
+	 * deep bodies back out of what was earned and held.
+	 */
 	const unsettle = (state: GameState, stationReady: number) => {
 		const [colony] = state.galaxy.colonies;
 		colony.pieces = [{ at: stationReady - COLONY_PIECE_MS, ms: COLONY_PIECE_MS }];
 		colony.settled = false;
+		const deep = state.galaxy.surveyed.tau_ceti.filter(index => TAU_CETI.bodies[index].deep);
+		state.galaxy.surveyed.tau_ceti = state.galaxy.surveyed.tau_ceti.filter(index => !deep.includes(index));
+		const lost = COLONY_COLONISTS + deep.reduce((sum, index) => sum + TAU_CETI.bodies[index].colonists, 0);
 		const colonists = currency(state, CurrenciesTypes.COLONISTS);
-		colonists.amount -= COLONY_COLONISTS;
-		colonists.earnedAllTime -= COLONY_COLONISTS;
-		colonists.earnedRun -= COLONY_COLONISTS;
+		colonists.amount -= lost;
+		colonists.earnedAllTime -= lost;
+		colonists.earnedRun -= lost;
 	};
 
 	describe('honest play', () => {
@@ -885,7 +893,8 @@ describe('galaxy', () => {
 			expect(shields).toEqual(['flare_1']);
 			expect(tested).toEqual(['flare_1']);
 			expect(surveyed.tau_ceti).toHaveLength(TAU_CETI.bodies.length);
-			expect(surveyed.epsilon_indi).toHaveLength(INDI.bodies.length);
+			/** Epsilon Indi has its station only, so its deep bodies wait for the mast. */
+			expect(surveyed.epsilon_indi).toHaveLength(INDI.bodies.filter(({ deep }) => !deep).length);
 			expect(Object.values(surveyed).flat().length).toBeGreaterThan(4);
 			expect(studies).toEqual({ [TAU_CETI.bodies[3].id]: 1 });
 			expect(audit(fixture).issues).toEqual([]);
@@ -979,6 +988,13 @@ describe('galaxy', () => {
 			['an index past the system', 'bodies', state => state.galaxy.surveyed.tau_ceti.push(99)],
 			['a moon without its planet', 'bodies', state => (state.galaxy.surveyed.tau_ceti = [TAU_CETI.colony, 4])],
 			['a moon listed before its planet', 'bodies', state => (state.galaxy.surveyed.tau_ceti = [TAU_CETI.colony, 4, 3])],
+			['an asteroid listed before its belt', 'bodies', state => (state.galaxy.surveyed.tau_ceti = [TAU_CETI.colony, ASTEROID, INNER_BELT])],
+			['an asteroid without its belt', 'bodies', state => (state.galaxy.surveyed.tau_ceti = [TAU_CETI.colony, ASTEROID])],
+			['a comet surveyed while the mast is still building', 'bodies', state => {
+				const mast = state.galaxy.colonies[0].pieces[COLONY_PIECES.length - 1];
+				mast.at = latest() - mast.ms + 1;
+			}],
+			['a comet surveyed at a colony without its mast', 'bodies', state => (state.galaxy.colonies[0].pieces = state.galaxy.colonies[0].pieces.slice(0, 3))],
 			['a list at a star without a colony', 'bodies', state => (state.galaxy.surveyed.sirius = [2])],
 			['a colony world missing from its list', 'bodies', state => (state.galaxy.surveyed.tau_ceti = [0, 1, 3, 4])],
 			['a survey with the station unpaid', 'bodies', state => (state.galaxy.colonies[1].pieces = [])],
@@ -1046,7 +1062,7 @@ describe('galaxy', () => {
 		});
 
 		test('every survey past the colony world takes a whole trip after the station is ready', () => {
-			const { length } = fixture.state.galaxy.surveyed.tau_ceti;
+			const { length } = fixture.state.galaxy.surveyed.tau_ceti.filter(index => !TAU_CETI.bodies[index].deep);
 			const stationReady = (offset: number) => (state: GameState) => unsettle(state, latest() - (length - 1) * MOON_TRIP_MS + offset);
 			expect(issuesOf(stationReady(0))).toEqual([]);
 			expect(issuesOf(stationReady(1))).toContain('bodies');
@@ -1124,8 +1140,8 @@ describe('galaxy', () => {
 			});
 
 		test('the claims the shipyard earned pass, and the audit remembers all of them', () => {
-			const honest = ['galaxy_systems_1', 'galaxy_bodies_5', 'galaxy_bodies_10', 'galaxy_shield_flare_1', 'galaxy_sun_found'];
-			expect(surveyedCount()).toBeGreaterThanOrEqual(10);
+			const honest = ['galaxy_systems_1', 'galaxy_bodies_5', 'galaxy_bodies_10', 'galaxy_bodies_15', 'galaxy_shield_flare_1', 'galaxy_sun_found'];
+			expect(surveyedCount()).toBeGreaterThanOrEqual(15);
 			const { earnedAchievements, issues } = claiming(honest);
 			expect(issues).toEqual([]);
 			expect(earnedAchievements).toEqual(expect.arrayContaining(honest));
@@ -1133,9 +1149,9 @@ describe('galaxy', () => {
 
 		test('a system or surveyed tier past the progress is refused', () => {
 			expect(fixture.state.galaxy.colonies.filter(({ settled }) => settled)).toHaveLength(1);
-			expect(surveyedCount()).toBeLessThan(15);
+			expect(surveyedCount()).toBeLessThan(30);
 			expect(claiming(['galaxy_systems_2']).issues).toContain('achievementClaims');
-			expect(claiming(['galaxy_bodies_15']).issues).toContain('achievementClaims');
+			expect(claiming(['galaxy_bodies_30']).issues).toContain('achievementClaims');
 		});
 
 		test('a colony settled with one piece is refused before the claim it would back can be earned', () => {

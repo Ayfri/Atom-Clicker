@@ -10,7 +10,7 @@ import { sceneTime } from './wallPace.js';
 const system = generateSystem(STARS_BY_ID.tau_ceti);
 const renderer = { readRenderTargetPixelsAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
 const rect = { height: 600, left: 0, top: 0, width: 800 };
-const SIGNAL = system.bodies.findIndex(({ index }) => index !== system.colony && system.bodies[index].parent === null);
+const SIGNAL = system.bodies.findIndex(({ index, kind }) => index !== system.colony && kind === 'planet');
 
 let bodies: SystemBodies;
 let camera: PerspectiveCamera;
@@ -43,7 +43,7 @@ describe('pick', () => {
 	});
 
 	test('a body with no signal and no survey is not picked', () => {
-		const other = system.bodies.findIndex(({ index }) => index !== SIGNAL && index !== system.colony && system.bodies[index].parent === null);
+		const other = system.bodies.findIndex(({ index, kind }) => index !== SIGNAL && index !== system.colony && kind === 'planet');
 		const { x, y } = screenOf(bodies.positionOf(other));
 		expect(bodies.pick(camera, rect, x, y)).not.toBe(other);
 	});
@@ -81,7 +81,7 @@ describe('positionAt and centerOf', () => {
 		const moons = new SystemBodies(new Scene(), withMoons, new BakeQueue(renderer, withMoons.bodies), 5, [], []);
 		const moon = withMoons.bodies.find(({ parent }) => parent !== null)!;
 		const planet = moon.parent!;
-		const other = withMoons.bodies.find(({ index, parent }) => parent === null && index !== planet)!;
+		const other = withMoons.bodies.find(({ index, kind }) => kind === 'planet' && index !== planet)!;
 		expect(moons.centerOf(planet, moon.index)).toBe(planet);
 		expect(moons.centerOf(moon.index, planet)).toBe(planet);
 		expect(moons.centerOf(planet, other.index)).toBeNull();

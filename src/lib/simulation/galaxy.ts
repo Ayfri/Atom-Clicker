@@ -268,7 +268,7 @@ export class GalaxyBot {
 		return location === 'sol' ? null : 'sol';
 	}
 
-	/** All four pieces are paid and every body of the system is surveyed. */
+	/** All four pieces are paid and every body of the system is surveyed. The deep bodies open once the mast is built, so the ship waits for it here. */
 	private systemDone(): boolean {
 		const system = galaxyManager.currentSystem;
 		const colony = galaxyManager.colonies.find(({ star }) => star === galaxyManager.location);

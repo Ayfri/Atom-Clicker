@@ -67,7 +67,7 @@ const COUNTERS = [
 const STRUCTURE_LABELS: Record<string, string> = {
 	achievementClaims: 'Achievements claimed without the progress behind them',
 	achievements: 'Duplicate achievements',
-	bodies: 'Surveyed worlds or body studies out of order, past the time since the station was ready, or on worlds the ship never surveyed',
+	bodies: 'Surveyed worlds or body studies out of order, past the time since the station was ready, a far body surveyed before the Comms mast, or studies on worlds the ship never surveyed',
 	boosts: 'Currency boosts out of range',
 	chromaticUpgrades: 'Chromatic upgrade levels out of range',
 	colonists: 'Colonists earned or held vs the worlds surveyed, the colonies settled and the shields bought',

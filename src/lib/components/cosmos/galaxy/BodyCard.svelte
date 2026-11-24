@@ -38,7 +38,15 @@
 	const affordable = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) >= cost);
 	const studying = $derived(galaxyManager.studying?.id === body.id);
 	const otherStudying = $derived(galaxyManager.studying !== null && !studying);
-	const kind = $derived(body.parent === null ? KINDS[body.archetype] : `Moon of ${system.bodies[body.parent].name}`);
+	const kind = $derived.by(() => {
+		if (body.kind === 'moon' && body.parent !== null) return `Moon of ${system.bodies[body.parent].name}`;
+		if (body.kind === 'asteroid' && body.revealedBy !== null) return `Asteroid in the ${system.bodies[body.revealedBy].name}`;
+		if (body.kind === 'belt') return 'Asteroid belt';
+		if (body.kind === 'comet') return 'Comet';
+		return KINDS[body.archetype];
+	});
+	/** Small bodies boost by half a percent per level, a rounded percent would show the same value after a study. */
+	const boost = $derived(Number((body.boost.amount * (level + 1) * 100).toFixed(1)));
 	/** Shown like a sky object's: the Ionize multiplier and the Starlight boost apply to every Starlight credit. */
 	const radiates = $derived(body.starlight * (1 + level) * cosmosManager.starlightMultiplier * cosmosManager.starlightBoost);
 </script>
@@ -81,7 +89,7 @@
 		</div>
 		<div>
 			<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Boost</dt>
-			<dd class="font-semibold text-white">+{Math.round(body.boost.amount * (level + 1) * 100)}% {STAT_LABELS[body.boost.stat] ?? body.boost.stat}</dd>
+			<dd class="font-semibold text-white">+{boost}% {STAT_LABELS[body.boost.stat] ?? body.boost.stat}</dd>
 		</div>
 		<div>
 			<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Colonists</dt>

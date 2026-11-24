@@ -185,13 +185,20 @@ export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalax
 
 		const list = surveyed[star] ?? [];
 		const { bodies, colony } = generateSystem(STARS_BY_ID[star]);
+		/**
+		 * A body comes after the one that reveals it (a moon its giant, an asteroid its belt), and a deep one needs the finished colony: its
+		 * signal only opens with the Comms mast.
+		 */
 		check(
 			list.length <= bodies.length &&
 				isUnique(list) &&
 				list[0] === colony &&
 				list.every((index, position) => {
-					const parent = bodies[index]?.parent;
-					return index === colony || (parent !== undefined && (parent === null || (list.indexOf(parent) >= 0 && list.indexOf(parent) < position)));
+					const body = bodies[index];
+					if (index === colony) return true;
+					if (body === undefined || (body.deep && !built)) return false;
+					const { revealedBy } = body;
+					return revealedBy === null || (list.indexOf(revealedBy) >= 0 && list.indexOf(revealedBy) < position);
 				}),
 			'bodies',
 		);

@@ -129,7 +129,8 @@ const TRIP_BASE_MS = 2 * 60_000;
 const TRIP_MS_PER_AU = 60_000;
 
 /**
- * Bodies of one planet and its moons (or sibling moons) share a group and trip in `MOON_TRIP_MS`. Other trips grow with the radial gap
+ * Bodies of one planet and its moons (or sibling moons) share a group and trip in `MOON_TRIP_MS`. Every other body is a group of its own at
+ * its AU, a belt, an asteroid or a comet (at its semi-major axis) included, since they orbit the star. Other trips grow with the radial gap
  * between the two groups' orbits, never with `phase`, so a trip doesn't depend on the clock and `MOON_TRIP_MS` is its minimum.
  */
 export const tripMs = ({ bodies }: GeneratedSystem, from: number, to: number) => {

@@ -78,7 +78,7 @@ export class SystemBodies {
 			if (drawn.orbit) scene.add(drawn.orbit);
 		}
 		this.world = this.bodies[this.colony];
-		this.planets = this.bodies.filter(body => body.around === 'sun');
+		this.planets = this.bodies.filter((_, index) => system.bodies[index].kind === 'planet');
 		const reach = Math.max(...this.planets.map(({ look }) => look.distance * (1 + (look.eccentricity ?? 0))));
 		this.reach = reach * 1.8;
 		this.far = reach * 3.6 + SKY_DISTANCE;

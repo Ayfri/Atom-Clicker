@@ -435,14 +435,14 @@ function createSystemAchievements(): Achievement[] {
 	}));
 }
 
-/** The tiers stop at 15 because the three reachable systems hold 17 bodies. */
+/** The tiers stop at 30 because the three reachable systems hold 34 bodies, planets, moons, belts, asteroids and comets. */
 function createSurveyedWorldAchievements(): Achievement[] {
-	const names = ['Surveyor', 'Cartographer', 'World Walker'];
-	return [5, 10, 15].map((tier, index) => ({
+	const names = ['Surveyor', 'Cartographer', 'World Walker', 'Astronomer'];
+	return [5, 10, 15, 30].map((tier, index) => ({
 		audited: true,
 		id: `galaxy_bodies_${tier}`,
 		name: names[index],
-		description: `Survey ${tier} worlds in other star systems`,
+		description: `Survey ${tier} bodies in other star systems`,
 		iconStack: tierIconStack('globe', index, tier),
 		condition: () => galaxyManager.surveyedBodies.length >= tier,
 		hiddenCondition: galaxyLocked,

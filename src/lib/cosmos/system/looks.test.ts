@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { STARS_BY_ID } from '#data/stars.js';
+import { NEARBY_STARS, SOL, STARS_BY_ID } from '#data/stars.js';
 import { STAR_CHART_TARGETS } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
-import { lookOf, occludersOf, starLook } from './looks.js';
+import { lookOf, occludersOf, sceneDistanceOf, starLook } from './looks.js';
 
 describe.each(STAR_CHART_TARGETS)('%s', starId => {
 	const system = generateSystem(STARS_BY_ID[starId]);
 	const { bodies } = system;
 	const looks = bodies.map(body => lookOf(body, system));
-	const planets = bodies.filter(body => body.parent === null);
+	const planets = bodies.filter(body => body.kind === 'planet');
 	const starRadius = starLook(system.star).radius;
 	const moonsOf = (planet: number) => bodies.filter(body => body.parent === planet);
 
@@ -55,6 +55,36 @@ describe.each(STAR_CHART_TARGETS)('%s', starId => {
 		}
 	});
 
+	test('sceneDistanceOf runs through the planets, increases with the AU and keeps a comet out of the star at its closest point', () => {
+		planets.forEach(({ index, orbit }) => expect(sceneDistanceOf(system, orbit.distance)).toBeCloseTo(looks[index].distance, 6));
+		const last = planets.at(-1)!.orbit.distance;
+		let previous = 0;
+		for (let au = 0.01 * last; au < 4 * last; au *= 1.05) {
+			const distance = sceneDistanceOf(system, au);
+			expect(distance, `${au} AU`).toBeGreaterThan(previous);
+			previous = distance;
+		}
+		for (const { index, name, orbit } of bodies.filter(body => body.kind === 'comet')) {
+			expect(looks[index].distance * (1 - orbit.eccentricity) - looks[index].radius, name).toBeGreaterThan(1.5 * starRadius);
+		}
+	});
+
+	test('a belt between two planets lies between them in the scene, and its asteroids stay within its range', () => {
+		const belts = bodies.filter(body => body.kind === 'belt' && !body.deep);
+		for (const belt of belts) {
+			const below = planets.filter(planet => planet.orbit.distance < belt.orbit.distance).at(-1)!;
+			const above = planets.find(planet => planet.orbit.distance > belt.orbit.distance)!;
+			expect(looks[belt.index].distance).toBeGreaterThan(looks[below.index].distance);
+			expect(looks[belt.index].distance).toBeLessThan(looks[above.index].distance);
+			for (const asteroid of bodies.filter(body => body.revealedBy === belt.index)) {
+				expect(looks[asteroid.index].distance).toBeGreaterThan(looks[below.index].distance);
+				expect(looks[asteroid.index].distance).toBeLessThan(looks[above.index].distance);
+			}
+		}
+		const outer = bodies.find(body => body.kind === 'belt' && body.deep)!;
+		expect(looks[outer.index].distance).toBeGreaterThan(looks[planets.at(-1)!.index].distance);
+	});
+
 	test('a layout computed again from a copy of the system is the same', () => {
 		const copy = structuredClone(system);
 		for (const body of bodies) {
@@ -65,6 +95,17 @@ describe.each(STAR_CHART_TARGETS)('%s', starId => {
 			expect(second.pole, body.name).toEqual(first.pole);
 		}
 	});
+});
+
+test('no look of any catalogue body has a NaN or an infinite number', () => {
+	for (const star of NEARBY_STARS.filter(entry => entry !== SOL)) {
+		const system = generateSystem(star);
+		for (const body of system.bodies) {
+			const { distance, eccentricity = 0, period, phase, radius, spin } = lookOf(body, system);
+			for (const value of [distance, eccentricity, period, phase, radius, spin === 'locked' ? 0 : spin]) expect(Number.isFinite(value), `${body.id} ${body.name}`).toBe(true);
+			expect(distance, body.id).toBeGreaterThan(0);
+		}
+	}
 });
 
 test('a star turns from orange to blue with its temperature and keeps the Sun white', () => {
