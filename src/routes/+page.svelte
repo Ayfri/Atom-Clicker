@@ -24,6 +24,7 @@
 	import Canvas from '#components/game/Canvas.svelte';
 	import Levels from '#components/game/Levels.svelte';
 	import FlightLine from '#components/layout/FlightLine.svelte';
+	import GoalLine from '#components/layout/GoalLine.svelte';
 	import NavBar from '#components/layout/NavBar.svelte';
 	import RealmFooter from '#components/layout/RealmFooter.svelte';
 	import RealmSwitcher from '#components/layout/RealmSwitcher.svelte';
@@ -246,6 +247,9 @@
 <div class="flex flex-col min-h-dvh">
 	<RemoteBanner />
 	<FlightLine />
+	{#if gameManager.settings.gameplay.goalLine}
+		<GoalLine />
+	{/if}
 	<NavBar />
 	<Toaster />
 	<AutoSaveIndicator />

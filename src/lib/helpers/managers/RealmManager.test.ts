@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { STAR_CHART_TARGETS } from '#data/starship.js';
+import { SHIPYARD_ELEMENTS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 import { statsConfig } from '#helpers/stats.js';
@@ -66,6 +67,36 @@ describe('openMap', () => {
 		realmManager.openMap();
 		gameManager.loadSaveData(gameManager.getCurrentState());
 		expect(realmManager.cosmosPanel).toBeNull();
+	});
+});
+
+describe('openShip', () => {
+	beforeEach(() => {
+		periodicManager.identified = [...SHIPYARD_ELEMENTS];
+	});
+
+	test('closes the Table, opens the Cosmos and shows the sheet only once the presentation was seen', () => {
+		realmManager.tableOpen = true;
+		realmManager.openShip();
+		expect(realmManager.tableOpen).toBe(false);
+		expect(realmManager.cosmosOpen).toBe(true);
+		expect(realmManager.cosmosPanel).toBeNull();
+
+		galaxyManager.introSeen = true;
+		realmManager.openShip();
+		expect(realmManager.cosmosPanel).toBe('ship');
+	});
+
+	test('leaves the sheet shut while the shipyard is locked, and takes the place of the map', () => {
+		galaxyManager.introSeen = true;
+		periodicManager.identified = [];
+		realmManager.openShip();
+		expect(realmManager.cosmosPanel).toBeNull();
+
+		periodicManager.identified = [...SHIPYARD_ELEMENTS];
+		realmManager.openMap();
+		realmManager.openShip();
+		expect(realmManager.cosmosPanel).toBe('ship');
 	});
 });
 

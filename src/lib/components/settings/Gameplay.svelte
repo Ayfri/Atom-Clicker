@@ -5,7 +5,7 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import type { NumberNotation } from '#lib/types/game.js';
 	import { ui } from '#stores/ui.svelte.js';
-	import { Coffee, Lightbulb, MoonStar, Numbers, RotateCcw } from '@lucide/svelte';
+	import { Coffee, Lightbulb, MoonStar, Numbers, RotateCcw, Target } from '@lucide/svelte';
 
 	const notations: { id: NumberNotation; label: string }[] = [
 		{ id: 'suffix', label: '1.50Qa' },
@@ -38,6 +38,10 @@
 
 	<SettingRow description="Show tips next to new mechanics as you unlock them." icon={Lightbulb} title="Tips">
 		<Switch checked={gameManager.tutorialManager.state.enabled} label="Tips" onchange={enabled => gameManager.tutorialManager.setEnabled(enabled)} />
+	</SettingRow>
+
+	<SettingRow description="Show a line naming your next goal and how close you are." icon={Target} title="Next goal">
+		<Switch bind:checked={gameManager.settings.gameplay.goalLine} label="Next goal" />
 	</SettingRow>
 
 	<SettingRow description="Show every tip again from the start." icon={RotateCcw} title="Replay tips">

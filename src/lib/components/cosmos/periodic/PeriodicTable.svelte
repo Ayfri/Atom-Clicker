@@ -6,11 +6,13 @@
 	import SourceCard from '#components/cosmos/periodic/SourceCard.svelte';
 	import { TableAtoms } from '#components/cosmos/periodic/TableAtoms.js';
 	import TableHeader from '#components/cosmos/periodic/TableHeader.svelte';
+	import GoalLine from '#components/layout/GoalLine.svelte';
 	import { TableParticles } from '#components/cosmos/periodic/TableParticles.js';
 	import { centerOf, TableState } from '#components/cosmos/periodic/tableState.svelte.js';
 	import { ELEMENT_COUNT, ELEMENTS } from '#data/elements.js';
 	import { CHAINS, FORGED_BY, SITES } from '#data/sites.js';
 	import { particlesEnabled } from '#helpers/canvas/CanvasLoop.js';
+	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { PanZoom } from '#helpers/PanZoom.svelte.js';
@@ -299,6 +301,10 @@
 		table={tableState}
 		{tally}
 	/>
+
+	{#if gameManager.settings.gameplay.goalLine}
+		<GoalLine placement="table" />
+	{/if}
 
 	<!-- Fixed heights so nothing that grows over a run adds a scrollbar. On desktop the sources are a short band over both columns, the table and the card share the area below. -->
 	<main class="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_minmax(0,1fr)] lg:gap-x-5 lg:px-4 lg:pt-2 lg:pb-4">

@@ -144,6 +144,14 @@ class RealmManager {
 		this.cosmosPanel = 'map';
 	}
 
+	/** Opens the shipyard sheet from anywhere, over the Cosmos it opens and the Table it closes. A player who never saw its presentation gets it first, from the Cosmos. */
+	openShip() {
+		perfTracker.action('galaxy:ship');
+		this.tableOpen = false;
+		if (!this.cosmosOpen) this.openCosmos();
+		if (galaxyManager.unlocked && galaxyManager.introSeen) this.cosmosPanel = 'ship';
+	}
+
 	/** `z` is the element the Table selects when it opens, a player who never saw the introduction gets it first. */
 	openTable(z?: number) {
 		if (!periodicManager.unlocked) return;

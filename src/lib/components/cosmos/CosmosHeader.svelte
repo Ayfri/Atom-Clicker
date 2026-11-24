@@ -4,6 +4,7 @@
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
+	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { reveal } from '#helpers/reveals.svelte.js';
@@ -11,8 +12,10 @@
 	import type { CosmosQuality } from '#lib/cosmos/sceneStage.svelte.js';
 	import type { SystemScene } from '#lib/cosmos/system/SystemScene.svelte.js';
 	import { formatNumber } from '#lib/utils.js';
+	import { mobile } from '#stores/ui.svelte.js';
 	import HudButton, { type HudButtonProps } from '#components/cosmos/HudButton.svelte';
 	import { rateFlash } from '#components/cosmos/transitions.js';
+	import GoalLine from '#components/layout/GoalLine.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import Switch from '#components/ui/Switch.svelte';
 	import { Contrast, FlaskRound, Gauge, List, Map as MapIcon, Orbit, Rocket, Settings2 } from '@lucide/svelte';
@@ -80,6 +83,10 @@
 			</p>
 		{/key}
 	</div>
+	<!-- Under the buttons, right of the Starlight and over the panels' tops. Before the buttons in the markup, so their settings menu stays above it. Phones show the dock row. -->
+	{#if view && !mobile.current && gameManager.settings.gameplay.goalLine}
+		<GoalLine placement="cosmos" />
+	{/if}
 	{#if view}
 		<div class="pointer-events-auto relative ml-auto flex items-start gap-2">
 			{#if scene}

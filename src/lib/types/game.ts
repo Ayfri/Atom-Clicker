@@ -388,6 +388,8 @@ export interface Settings {
 		notation: NumberNotation;
 	};
 	gameplay: {
+		/** Shows the line that names the next goal. */
+		goalLine: boolean;
 		/** Holds a screen wake lock while the game is visible. */
 		keepScreenOn: boolean;
 		offlineProgressEnabled: boolean;

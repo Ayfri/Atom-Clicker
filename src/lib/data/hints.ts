@@ -56,7 +56,8 @@ const AFFINITY_ELEMENTS = [...new Set(Object.values(GENERATOR_ELEMENTS).flat())]
 const FAMILY_MEMBERS = FAMILY_IDS.map(family => ELEMENTS.filter(element => element.family === family).map(element => element.z));
 
 /** Identified members of each family. */
-const familyProgress = () => FAMILY_MEMBERS.map(members => ({ lit: members.filter(z => periodicManager.identifiedSet.has(z)).length, size: members.length }));
+export const familyProgress = () =>
+	FAMILY_MEMBERS.map((members, i) => ({ family: FAMILY_IDS[i], lit: members.filter(z => periodicManager.identifiedSet.has(z)).length, size: members.length }));
 
 const colonyHere = () => galaxyManager.colonies.find(({ star }) => star === galaxyManager.visiting);
 
@@ -102,6 +103,16 @@ export const HINTS: Hint[] = [
 		targets: ['#upgrades-list [data-hint="upgrade"]', '[data-hint="upgrades-tab"]'],
 		text: 'Upgrades boost your clicks and generators. Grab one whenever you can afford it.',
 		title: 'Upgrades',
+	},
+	{
+		id: 'atoms:goal',
+		/** Under the line it would cover the atom counter. */
+		placement: 'right',
+		realm: RealmTypes.ATOMS,
+		show: () => gameManager.settings.gameplay.goalLine && gameManager.totalUpgradesPurchasedAllTime > 0,
+		targets: ['#goal-line'],
+		text: 'This line always names what comes next and how close you are. Tap it to jump there.',
+		title: 'Your next goal',
 	},
 	{
 		done: () => gameManager.overdriveActive.length > 0,

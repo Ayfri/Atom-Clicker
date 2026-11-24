@@ -1,6 +1,7 @@
 # Unreleased
 
 - **Interstellar**: Build a starship part by part, chart the nearby stars and fly to them, then found colonies, survey their worlds for Colonists and Starlight, and look back at the Sun from their skies.
+- **Guidance**: A line now always names your next goal and how close you are, tap it to jump there.
 - **Reactor**: Fit new control rods once Lead is identified, each material pushing the reactor past its old ceiling and changing how the rods look.
 
 # What's new 10-11-2026

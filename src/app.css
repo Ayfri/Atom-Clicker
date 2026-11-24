@@ -70,13 +70,18 @@
 	   bottom of the Cosmos. Mirrors `mobile` in `stores/ui.svelte.ts`. */
 	@media (width < 64rem) {
 		:root {
-			--cosmos-dock-height: 3.25rem;
+			--cosmos-dock-height: calc(3.25rem + var(--goal-line-height, 0rem));
 			--mobile-dock-height: 3.5rem;
-			--mobile-nav-height: calc(var(--mobile-dock-height) + var(--realm-bar-height, 0rem));
+			--mobile-nav-height: calc(var(--mobile-dock-height) + var(--realm-bar-height, 0rem) + var(--goal-line-height, 0rem));
 		}
 
 		:root:has(#realm-bar, #realm-dock) {
 			--realm-bar-height: 3.25rem;
+		}
+
+		/* The goal line is a dock row above the realm bar, in the Cosmos too, so everything docked at the bottom clears it. */
+		:root:has(#goal-line) {
+			--goal-line-height: 2rem;
 		}
 	}
 
