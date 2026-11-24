@@ -109,13 +109,12 @@
 </script>
 
 {#snippet send(index: number)}
-	<p class="text-xs text-white/55 tabular-nums">{flightLabel(tripMs(system, from, index))} away</p>
 	<ActionButton
-		class="w-full"
 		disabled={trip !== null}
 		icon={Rocket}
 		label="Send the ship"
 		onclick={() => galaxyManager.sendShip(index, now)}
+		sub="{flightLabel(tripMs(system, from, index))} away"
 		title={trip !== null ? 'The ship is already on a trip.' : undefined}
 	/>
 {/snippet}
@@ -200,11 +199,12 @@
 	</div>
 {/if}
 
+<!-- `invisible` instead of `hidden`: display: none would restart the FillLine bars inside when the stack comes back, and hidden children are not tappable. -->
 <div
 	class={[
 		'pointer-events-none absolute inset-x-3 bottom-(--cosmos-dock-height) z-10 flex max-h-[45%] min-h-0 flex-col items-center gap-2 pt-6 pb-3 *:pointer-events-auto md:inset-x-6 lg:pb-6',
-		realmManager.cosmosPanel === 'ship' && 'max-md:hidden',
-			looking && 'hidden',
+		realmManager.cosmosPanel === 'ship' && 'max-md:invisible',
+		looking && 'invisible',
 	]}
 >
 	{#if !colony}

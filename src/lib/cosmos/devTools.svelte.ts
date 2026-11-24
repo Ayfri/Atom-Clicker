@@ -191,7 +191,7 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
  * - `cosmosPiece()` ends the colony piece under way now, see `finishPiece`
  * - `cosmosOutposts(fraction?)` shows the station and the base of the star system on screen with every piece built to `fraction` (1 by default),
  *   see `SystemScene.setPieces`
- * - `cosmosSky()` flies to the colony world of the star system on screen and looks for the Sun, false anywhere else, see `SystemScene.observeSun`
+ * - `cosmosSky()` flies to the ship's parking spot by the colony world of the star system on screen and looks for the Sun, false anywhere else, see `SystemScene.observeSun`
  * - `cosmosWorlds(options?)` bakes the generated worlds in a full-screen viewer of its own, one per archetype or those of `options.star`, and
  *   returns the timings and a `close()` that frees them (also Escape), see `showWorlds`. The Cosmos stops drawing meanwhile.
  * - `cosmosWebGL(on?)` draws the star systems with WebGL 2 from the next reload, which a screenshot captures, see `cosmosWebGL`

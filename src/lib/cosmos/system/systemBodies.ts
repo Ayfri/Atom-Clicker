@@ -1,7 +1,6 @@
 import { MathUtils, type PerspectiveCamera, type Scene, type Sprite, Vector3 } from 'three/webgpu';
 import type { GeneratedBody, GeneratedSystem } from '#data/systems.js';
 import { Body, type BodyLook, type BodyObject } from '../bodies.js';
-import { DAY_MS, J2000 } from '../orbits.js';
 import { hitSize, litSideView, PICK_RADIUS, type Rect } from '../picking.js';
 import { centerOf } from '../shading.js';
 import { ORIGIN, SKY_DISTANCE } from '../space.js';
@@ -12,6 +11,21 @@ import { tintOf } from './palettes.js';
 
 /** Size of a signal sprite in CSS px. */
 export const SIGNAL_SIZE = 44;
+/** Field of view of the camera in the overview and in every flight, the sky leaves it back at this. */
+export const OVERVIEW_FOV = 50;
+/** Direction of the overview from the star, and its distance in reaches of the system. */
+const OVERVIEW_VIEW = new Vector3(0, 0.3, 0.55);
+/** The overview a zoom out lands in is this much farther than the one that just fits the body's planet, and never closer than `PULL_OUT_CLOSEST` star radii. */
+const PULL_OUT_MARGIN = 1.25;
+const PULL_OUT_CLOSEST = 3;
+/**
+ * Closest the camera gets to a body, in its radii. The colony world gets nearer: the base stands on the surface. A gas giant stays further: its
+ * bands end in sharp edges a few texels wide, and at 1.6 radii the sharp bake (4096 wide, `SHARP_WIDTH`) is magnified 2.5 to 3 pixels per texel
+ * on a 900 px tall view, so the edges step visibly. At 2.2 it is 1.2 (2.5 on the 2048 wide low quality bake), and the giant still fills the view's height.
+ */
+const COLONY_CLOSEST = 1.15;
+const BODY_CLOSEST = 1.6;
+const GAS_CLOSEST = 2.2;
 /** Widest view around a body, in its radii, or in the reach of its moons' orbits: past it the camera pulls out to the whole system. */
 const WIDEST_RADII = 40;
 const WIDEST_MOONS = 3;
@@ -36,6 +50,8 @@ export class SystemBodies {
 	/** Bodies already surveyed. */
 	surveyed: readonly number[];
 
+	/** Scratch of `positionAt`. */
+	readonly #planetAt = new Vector3();
 	readonly #projected = new Vector3();
 	readonly #starRadius: number;
 	/** Scratch of `viewFrom`, whose result only lives until the flight has read it. */
@@ -52,11 +68,11 @@ export class SystemBodies {
 		this.#starRadius = starRadius;
 		/** Planets are generated before their moons, so every parent look exists when its moons come. */
 		this.looks = system.bodies.map(body => lookOf(body, system));
-		const sinceJ2000 = (Date.now() - J2000) / DAY_MS;
 		for (const body of system.bodies) {
 			const object: BodyObject = { color: tintOf(body), id: body.id, orbits: body.parent === null ? undefined : system.bodies[body.parent].id };
 			const parent = body.parent === null ? undefined : this.looks[body.parent];
-			const drawn = new Body(object, this.looks[body.index], parent, false, false, bakes.albedoNode(body.index).rgb, sinceJ2000);
+			/** No days since J2000 (the last argument): a body's place is its phase plus the scene clock, which is the wall clock (see `sceneTime`), so a rebuild never adds the date a second time. */
+			const drawn = new Body(object, this.looks[body.index], parent, false, false, bakes.albedoNode(body.index).rgb, 0);
 			this.bodies.push(drawn);
 			scene.add(drawn.group);
 			if (drawn.orbit) scene.add(drawn.orbit);
@@ -67,6 +83,18 @@ export class SystemBodies {
 		this.reach = reach * 1.8;
 		this.far = reach * 3.6 + SKY_DISTANCE;
 		this.signalSprites = system.bodies.map(() => signalSprite());
+	}
+
+	/** The body a trip between two bodies circles: the planet they share (one of them, or both its moons), null for the star. */
+	centerOf(from: number, to: number) {
+		const planet = this.generated[from].parent ?? from;
+		return planet === (this.generated[to].parent ?? to) ? planet : null;
+	}
+
+	/** Closest the camera gets to a body or the star (null), see `GAS_CLOSEST`. */
+	closestOf(index: number | null) {
+		const radii = index === this.colony ? COLONY_CLOSEST : index !== null && this.generated[index].archetype === 'gas' ? GAS_CLOSEST : BODY_CLOSEST;
+		return this.radiusOf(index) * radii;
 	}
 
 	/** Takes a body that is no longer surveyed out of the view. */
@@ -98,9 +126,24 @@ export class SystemBodies {
 		body.showOrbit(orbitLine);
 	}
 
-	/** Wide view from above the ecliptic, looking at the star. */
-	overviewPosition() {
-		return new Vector3(0, this.reach * 0.3, this.reach * 0.55);
+	/** A body that is shown or will be once its texture is baked: the colony world and the surveyed ones. A signal is not. */
+	drawn(index: number) {
+		return index === this.colony || this.surveyed.includes(index);
+	}
+
+	/**
+	 * View from above the ecliptic, looking at the star: the whole system, or with `from` (the body a zoom out leaves) only so far that its planet
+	 * stays in view, at any place of its orbit. The planet is within its distance from the star of the looked-at point, so the view fits it once
+	 * the half-angle of the narrower side of the screen (the width on a portrait phone) has a sine of that distance over the camera's. Flying to
+	 * the whole system from a world's close-up zooms out by a factor of hundreds, and the world is a dot.
+	 */
+	overviewPosition(from: number | null = null, aspect = 1) {
+		const wide = OVERVIEW_VIEW.length() * this.reach;
+		if (from === null) return OVERVIEW_VIEW.clone().setLength(wide);
+		const planet = this.generated[from].parent ?? from;
+		const half = Math.atan(Math.tan(MathUtils.degToRad(OVERVIEW_FOV) / 2) * Math.min(1, aspect));
+		const fit = (this.positionOf(planet).length() / Math.sin(half)) * PULL_OUT_MARGIN;
+		return OVERVIEW_VIEW.clone().setLength(MathUtils.clamp(fit, this.#starRadius * PULL_OUT_CLOSEST, wide));
 	}
 
 	/**
@@ -135,6 +178,13 @@ export class SystemBodies {
 			sprite.position.copy(body.group.position);
 			sprite.scale.setScalar((viewHeight * sprite.position.distanceTo(camera.position) * SIGNAL_SIZE) / height);
 		}
+	}
+
+	/** Where a body is at scene time `time` without placing it, a moon on the place of its planet at that time. */
+	positionAt(index: number, time: number, out: Vector3) {
+		const parent = this.generated[index].parent;
+		if (parent === null) return this.bodies[index].positionAt(ORIGIN, time, out);
+		return this.bodies[index].positionAt(this.bodies[parent].positionAt(ORIGIN, time, this.#planetAt), time, out);
 	}
 
 	/** Where the star is and where the bodies are, the star being the origin. */

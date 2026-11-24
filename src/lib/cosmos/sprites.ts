@@ -3,6 +3,9 @@ import { AdditiveBlending, Color, InstancedBufferAttribute, MathUtils, type Node
 import type { Body, BodyObject } from './bodies.js';
 import { realism } from './shading.js';
 
+/** Size of the trip's arrival preview, as a share of the view's height. */
+const PREVIEW_SIZE = 0.04;
+
 const radial = () => length(uv().sub(0.5)).mul(2);
 
 export function glowSprite(tint: string, falloff: number, strength: number | Node<'float'>) {
@@ -32,6 +35,20 @@ export function signalSprite() {
 	material.colorNode = color('#8ff5ff').mul(core.mul(2.2).add(ring.mul(1.3)));
 	const sprite = new Sprite(material);
 	sprite.renderOrder = 10;
+	sprite.visible = false;
+	return sprite;
+}
+
+/** A faint ring and dot of a constant size on the screen, where the ship will park at the end of its trip. Drawn over everything, like the signals. */
+export function previewSprite(tint: string) {
+	const distance = radial();
+	const ring = oneMinus(smoothstep(0, 0.08, distance.sub(0.75).abs()));
+	const dot = pow(saturate(oneMinus(distance.mul(4))), 2);
+	const material = new SpriteNodeMaterial({ blending: AdditiveBlending, depthTest: false, depthWrite: false, sizeAttenuation: false, transparent: true });
+	material.colorNode = color(tint).mul(ring.add(dot).mul(0.35));
+	const sprite = new Sprite(material);
+	sprite.renderOrder = 9;
+	sprite.scale.setScalar(PREVIEW_SIZE);
 	sprite.visible = false;
 	return sprite;
 }

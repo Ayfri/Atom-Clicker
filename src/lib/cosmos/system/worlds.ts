@@ -24,6 +24,12 @@ import { type WorldParams, worldParams } from './palettes.js';
 /** Texture width by quality, the height is half. */
 export const WORLD_WIDTH = { high: 1024, low: 512 } as const;
 
+/**
+ * Texture width of the body the camera orbits, one at a time. A world that fills the screen shows half its texture across the view, so the
+ * normal width turns pixelated. A high one costs about 45 MB of GPU memory (4096x2048 RGBA8 with mipmaps), a low one about 11 MB.
+ */
+export const SHARP_WIDTH = { high: 4096, low: 2048 } as const;
+
 /** `edge()` around a node instead of a number, the sea level and the lava share read from a uniform. */
 const edgeAt = (at: Node<'float'>, value: Node<'float'>, width: number) => smoothstep(at.sub(width), at.add(width), value);
 

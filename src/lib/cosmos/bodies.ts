@@ -627,6 +627,14 @@ export class Body<T extends BodyObject = CosmosObject> {
 		centerOf(this.object.id).value.copy(this.group.visible ? this.group.position : NOWHERE);
 	}
 
+	/** Where `place` puts the body at `time` when what it orbits is at `parent`, without moving it. */
+	positionAt(parent: Vector3, time: number, out: Vector3) {
+		const { look } = this;
+		return orbitPoint(look, trueAnomaly(look, this.#start + (time / look.period) * TURN), out)
+			.applyQuaternion(this.#frame)
+			.add(parent);
+	}
+
 	/** Shows what was discovered of the orbit, its line only with `lines` on: the asteroid belt stays, it is made of the bodies themselves. */
 	showOrbit(lines: boolean) {
 		if (this.orbit) this.orbit.visible = this.discovered && (lines || !(this.orbit instanceof OrbitLine));

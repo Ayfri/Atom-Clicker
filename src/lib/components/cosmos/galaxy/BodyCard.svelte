@@ -43,8 +43,11 @@
 	const radiates = $derived(body.starlight * (1 + level) * cosmosManager.starlightMultiplier * cosmosManager.starlightBoost);
 </script>
 
-<!-- Same shell as the object panel: on phones it scrolls inside the height its wrapper leaves, so the pinned header keeps the close button in reach. -->
-<article class="flex min-h-0 w-full max-w-sm flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
+<!--
+	Same shell as the object panel: on phones it scrolls inside the height its wrapper leaves, so the pinned header keeps the close button in reach.
+	Its children never shrink, or a short wrapper squashes the buttons to a sliver instead of scrolling.
+-->
+<article class="flex min-h-0 w-full max-w-sm flex-col gap-3 overflow-y-auto *:shrink-0 overscroll-contain rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
 	<header class="sticky top-0 z-10 -mx-4 -mt-4 flex items-start gap-1 bg-cosmos-hud px-4 pt-4 pb-1">
 		<div class="min-w-0 flex-1">
 			<p class="text-[10px] font-semibold uppercase tracking-widest text-white/40">{kind}{body.index === system.colony ? ' · Your colony' : ''}</p>
@@ -92,17 +95,19 @@
 		</div>
 	</dl>
 
-	<ActionButton
-		busyMs={studying ? STUDY_MS : 0}
-		class="w-full"
-		cost={studying ? undefined : { affordable, amount: cost, currency: CurrenciesTypes.STARLIGHT }}
-		disabled={!affordable || otherStudying}
-		elapsedMs={studying && galaxyManager.studying ? Math.max(0, gameManager.tickTime - galaxyManager.studying.at) : 0}
-		icon={Orbit}
-		label={studying ? 'Studying…' : 'Study'}
-		onclick={() => galaxyManager.study(body.id, gameManager.tickTime)}
-		sub="Lv {level}"
-		title={otherStudying ? 'Another world is being studied.' : undefined}
-	/>
-	{@render children?.()}
+	<!-- The study and what the system view adds (the trip) share one row from `sm` up, so the card fits a desktop screen without scrolling, and stack on a narrow phone. -->
+	<div class="flex gap-2 *:min-w-0 max-sm:flex-col sm:*:flex-1">
+		<ActionButton
+			busyMs={studying ? STUDY_MS : 0}
+			cost={studying ? undefined : { affordable, amount: cost, currency: CurrenciesTypes.STARLIGHT }}
+			disabled={!affordable || otherStudying}
+			elapsedMs={studying && galaxyManager.studying ? Math.max(0, gameManager.tickTime - galaxyManager.studying.at) : 0}
+			icon={Orbit}
+			label={studying ? 'Studying…' : 'Study'}
+			onclick={() => galaxyManager.study(body.id, gameManager.tickTime)}
+			sub="Lv {level}"
+			title={otherStudying ? 'Another world is being studied.' : undefined}
+		/>
+		{@render children?.()}
+	</div>
 </article>

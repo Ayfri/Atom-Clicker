@@ -3,7 +3,7 @@ import { DataTexture, type RenderTarget, SRGBColorSpace, type TextureNode, type 
 import type { GeneratedBody } from '#data/systems.js';
 import type { CosmosQuality } from '../sceneStage.svelte.js';
 import { worldParams } from './palettes.js';
-import { WORLD_WIDTH, WorldBaker } from './worlds.js';
+import { SHARP_WIDTH, WORLD_WIDTH, WorldBaker } from './worlds.js';
 
 /** The textures of a system's bodies, baked on the GPU one per frame in the order they were asked for. */
 export class BakeQueue {
@@ -21,6 +21,8 @@ export class BakeQueue {
 	#compiled = false;
 	/** Bodies to bake, the next one first. */
 	#queue: number[] = [];
+	/** The body the camera orbits, baked at `SHARP_WIDTH`, and during a flight also the one it leaves. */
+	readonly #sharp = new Set<number>();
 
 	constructor(renderer: WebGPURenderer, generated: readonly GeneratedBody[]) {
 		this.#baker = new WorldBaker(renderer);
@@ -65,7 +67,8 @@ export class BakeQueue {
 		if (!this.#compiled || this.#queue.length === 0) return null;
 		const index = this.#queue.shift()!;
 		const { archetype, seed } = this.#generated[index];
-		const target = this.#baker.bake(archetype, worldParams(archetype, seed), WORLD_WIDTH[quality]);
+		const widths = this.#sharp.has(index) ? SHARP_WIDTH : WORLD_WIDTH;
+		const target = this.#baker.bake(archetype, worldParams(archetype, seed), widths[quality]);
 		this.#albedo.get(index)!.value = target.texture;
 		this.#targets.get(index)?.dispose();
 		this.#targets.set(index, target);
@@ -91,7 +94,33 @@ export class BakeQueue {
 		this.#queue = [index, ...this.#queue.filter(other => other !== index)];
 	}
 
+	/**
+	 * Gives the sharp width to a body, rebaked first in the queue, and keeps it on the ones that have it. A camera flight sharpens its target
+	 * when it starts and `settle`s when it ends, so the world it leaves keeps its detail while it still fills the screen: the two are sharp
+	 * together for the flight's 2.2 s, about 90 MB of GPU memory at high quality (45 MB each). Null does nothing. A body that is neither baked
+	 * nor queued bakes sharp whenever it gets its turn.
+	 */
+	sharpen(index: number | null) {
+		if (index === null || this.#sharp.has(index)) return;
+		this.#sharp.add(index);
+		this.#rebake(index);
+	}
+
+	/** Keeps only `index` sharp (null for none), the others go back to the normal width. Their rebake goes ahead of the new one's so the big target is freed first. */
+	settle(index: number | null) {
+		this.sharpen(index);
+		for (const other of this.#sharp) {
+			if (other === index) continue;
+			this.#sharp.delete(other);
+			this.#rebake(other);
+		}
+	}
+
 	want(index: number, reveal: boolean) {
 		this.#wanted.set(index, reveal);
+	}
+
+	#rebake(index: number) {
+		if (this.#baked.has(index) || this.#queue.includes(index)) this.rush(index);
 	}
 }

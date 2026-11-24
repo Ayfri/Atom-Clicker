@@ -57,9 +57,8 @@ export class Outposts {
 	}
 
 	/** The station circles the colony world. The base shows within `BASE_RANGE` radii, farther out a dot of constant size on the screen marks where it stands. */
-	place(simTime: number, camera: PerspectiveCamera, height: number, looking: boolean) {
-		/** Nothing of the colony shows from its own sky: the camera stands on its world, inside the station's orbit. */
-		const colony = this.#fractions !== null && !looking;
+	place(simTime: number, camera: PerspectiveCamera, height: number) {
+		const colony = this.#fractions !== null;
 		this.#station.group.visible = colony;
 		const center = this.#world.group.position;
 		const radius = this.#look.radius;

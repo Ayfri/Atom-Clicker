@@ -5,10 +5,10 @@ import { PART_IDS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { generateSystem, luminosityOf } from '#data/systems.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import type { GalaxyTrip } from '#lib/types/game.js';
-import { CameraFlight } from '../cameraFlight.js';
+import { CameraFlight, type FlightPivot } from '../cameraFlight.js';
 import { CHART_LABEL_SECONDS, CHART_PICK_RADIUS, ChartLabels } from '../chartLabels.svelte.js';
 import { ChartStar, chartStarField } from '../chartStar.js';
-import { Eyepiece, type EyepieceHud, MIN_ELONGATION, SKY_DRIFT } from '../eyepiece.js';
+import { Eyepiece, type EyepieceHud, SKY_DRIFT } from '../eyepiece.js';
 import { direction, LookAround, MAX_PITCH } from '../lookAround.js';
 import { loadSurface } from '../maps.js';
 import { OrbitRig } from '../orbitRig.js';
@@ -24,9 +24,12 @@ import { Sun } from '../sun.js';
 import { BakeQueue } from './bakeQueue.js';
 import { starLook } from './looks.js';
 import { Outposts } from './outposts.js';
-import { ShipRoute } from './shipRoute.js';
+import { PulseDrive } from './pulseDrive.js';
+import { type RouteClock, ShipRoute } from './shipRoute.js';
 import { SignalLabels } from './signalLabels.js';
-import { SIGNAL_SIZE, SystemBodies } from './systemBodies.js';
+import { SkyWatch } from './skyWatch.js';
+import { OVERVIEW_FOV, SIGNAL_SIZE, SystemBodies } from './systemBodies.js';
+import { sceneTime, WallPace } from './wallPace.js';
 
 /** `sky` is the view from the colony world with the reticle up, `sun` the same view once the Sun is found. */
 export type SystemMode = 'intro' | 'overview' | 'sky' | 'sun';
@@ -61,8 +64,6 @@ const BLOOM_SCALE = 0.5;
 const SKY_BLOOM_STRENGTH = 0.25;
 /** Zoom range of the colony's sky, a wider view stretches it like a fisheye. */
 const FOV_RANGE = [12, 55] as const;
-/** Field of view of the camera in the overview and in every flight, the sky leaves it back at this. */
-const OVERVIEW_FOV = 50;
 /** The sky opens at this field of view, and the Sun card narrows it. */
 const SKY_FOV = 50;
 const SUN_FOV = 30;
@@ -83,9 +84,6 @@ const INTRO_SECONDS = 2.5;
 const FLY_SECONDS = 2.2;
 /** On a phone (under `breakpoint` px) the followed body sits at `height` of the screen's height, clear of the cards on the bottom half. */
 const FOCUS_SHIFT = { breakpoint: 768, height: 0.3 };
-/** Closest the camera gets to the colony world, in its radii: the base stands on the surface. Other worlds keep `BODY_CLOSEST`. */
-const COLONY_CLOSEST = 1.15;
-const BODY_CLOSEST = 1.6;
 
 /**
  * The view of a star system the ship is parked at: the star, the bodies the player surveyed drawn from textures baked on the GPU, a
@@ -122,6 +120,10 @@ export class SystemScene {
 	readonly #aim = new Vector3();
 	readonly #bakes: BakeQueue;
 	readonly #canvas: HTMLCanvasElement;
+	/** The clocks `ShipRoute` maps a trip's wall-clock time to the scene's with, written each frame. */
+	readonly #clock: RouteClock = { dt: 0, now: 0, rate: 1, scene: 0 };
+	/** The flashes of the ship's drive, lit during a trip. */
+	readonly #drive = new PulseDrive();
 	readonly #eyepiece: Eyepiece;
 	readonly #flight = new CameraFlight();
 	/** Scene distance at which the star lights a world like the Sun lights the Earth: `sqrt(L)` times the Earth's orbit. */
@@ -133,6 +135,8 @@ export class SystemScene {
 	readonly #onSun: () => void;
 	readonly #onZoomOut: () => void;
 	readonly #outposts: Outposts;
+	/** The scene's orbit clock follows the wall clock through a paused loop, see `WallPace`. */
+	readonly #pace = new WallPace(Date.now());
 	readonly #projected = new Vector3();
 	readonly #rig: OrbitRig;
 	readonly #route = new ShipRoute();
@@ -144,7 +148,11 @@ export class SystemScene {
 	readonly #sol: ChartStar;
 	readonly #sun: Sun;
 	readonly #system: SystemBodies;
+	/** Where the colony's sky is watched from, the ship's parking spot by the colony world. */
+	readonly #watch: SkyWatch;
 
+	/** The next flight to end is the opening one, see `#flyTo`. */
+	#opening = false;
 	#paused = false;
 	/** Where a pointer went down, a release close to it is a tap. */
 	#press: { x: number; y: number } | null = null;
@@ -157,7 +165,7 @@ export class SystemScene {
 	/** The canvas size in CSS px, written by the resize handling so no frame reads the layout. */
 	#size = { height: 0, width: 0 };
 	#trip: GalaxyTrip | null;
-	/** Sky clock fast-forward played during the flight to the sky, it carries the colony's star out of the Sun's glare. */
+	/** Sky clock fast-forward played during the flight to the sky, it carries the colony's star out of the Sun's way. */
 	#warp: { from: number; to: number } | null = null;
 
 	private constructor(
@@ -180,6 +188,7 @@ export class SystemScene {
 		/** The uniforms are shared with the Solar System's scene: its exposure, glare and detail must not leak in, `#adaptExposure` sets this star's below. */
 		this.realistic = realistic;
 		realism.value = this.#realismGoal = realistic ? 1 : 0;
+		this.#simTime = sceneTime(Date.now(), REALISTIC_PACE ** realism.value);
 		glare.value = 0;
 		detail.value = quality === 'low' ? 0 : 1;
 
@@ -197,12 +206,14 @@ export class SystemScene {
 		const chartStars = [...STAR_CHART_TARGETS.map(id => STARS_BY_ID[id]), SOL].filter(other => other !== nearby).map(other => new ChartStar(other, nearby));
 		this.charts = new ChartLabels(chartStars, this.stage.camera);
 		this.#sol = chartStars.find(({ star: other }) => other === SOL)!;
+		this.#watch = new SkyWatch(this.#system, this.#sol.direction);
 		this.#sky.group.add(chartStarField(chartStars));
 		this.#markers = new PlanetMarkers(this.#system.planets);
 		this.#ship.reveal(1);
+		this.#ship.group.add(this.#drive.group);
 		for (const id of PART_IDS) this.#ship.parts[id].set(1);
 		this.#outposts = new Outposts(this.#system.world, this.#system.looks[system.colony], system.bodies[system.colony].seed);
-		this.stage.scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, ...this.#outposts.objects, this.#route.line, this.#signal, ...this.#system.signalSprites);
+		this.stage.scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#signal, ...this.#system.signalSprites);
 		this.#outposts.set(pieces);
 
 		this.#rig = new OrbitRig(this.stage.camera, canvas);
@@ -283,41 +294,44 @@ export class SystemScene {
 	}
 
 	/**
-	 * Flies to the colony world and lands in its sky, where the Sun is the signal to keep in the reticle. It starts from the settled overview
-	 * only, so a flight in progress refuses it. A Sun too close to the colony's star is waited out: the flight fast-forwards the clock by half
-	 * a period of the colony's planet (the parent's for a moon), which turns the star to the other side of the sky.
+	 * Flies to the ship's parking spot by the colony world and looks out from it, where the Sun is the signal to keep in the reticle. It starts
+	 * from the settled overview only, so a flight in progress refuses it. The flight arcs around the world instead of cutting through it. A
+	 * Sun behind the colony's star or behind the world is waited out: the flight fast-forwards the clock up to a period of the colony's planet
+	 * (the parent's for a moon), until the star has turned to a side of the sky that leaves the Sun in the open.
 	 */
 	observeSun() {
 		if (this.mode !== 'overview' || this.#flight.active) return false;
 		this.mode = 'intro';
 		this.selected = null;
 		this.charts.set(null);
-		const { colony, generated, world } = this.#system;
+		const { colony, world } = this.#system;
 		const sun = this.#sol.direction;
-		const glared = sun.angleTo(this.#projected.copy(world.group.position).negate()) < MIN_ELONGATION;
-		const planet = this.#system.bodies[generated[colony].parent ?? colony];
 		const aim = {
 			pitch: MathUtils.clamp(Math.asin(sun.y) + SKY_AIM.pitch, -MAX_PITCH, MAX_PITCH),
 			yaw: Math.atan2(sun.x, sun.z) + SKY_AIM.yaw,
 		};
 		const turn = direction(aim.yaw, aim.pitch, new Vector3());
+		/** The world is in the view from its orbit, and a good part of the sky: it gets the sharp bake like any world the camera orbits, the one the flight leaves keeps it until the end. */
+		this.#bakes.sharpen(colony);
+		const clear = this.#watch.clearAt(this.#simTime);
 		this.#flyTo(
-			() => world.group.position,
-			() => this.#aim.copy(world.group.position).add(turn),
+			() => this.#watch.spot(),
+			() => this.#aim.copy(this.#watch.spot()).add(turn),
 			FLY_SECONDS,
 			() => {
 				({ pitch: this.#look.pitch, yaw: this.#look.yaw } = aim);
 				this.#eyepiece.progress = 0;
 				this.#look.fovGoal = SKY_FOV;
 				this.#signal.visible = true;
-				world.mesh.visible = false;
+				this.#bakes.settle(colony);
 				this.#system.showOrbitLines(false);
 				this.mode = 'sky';
 				this.#applyGlare();
 			},
+			{ around: world.group.position, within: Infinity },
 		);
 		/** Set after `#flyTo`, which clears the warp and leaves the sky of the previous flight. */
-		this.#warp = glared ? { from: this.#simTime, to: this.#simTime + planet.look.period / 2 } : null;
+		this.#warp = clear > this.#simTime ? { from: this.#simTime, to: clear } : null;
 		this.observing = true;
 		/** The sky is centered, so the phone's view offset goes at the start of the flight instead of jumping at its end. */
 		this.#fit();
@@ -334,11 +348,11 @@ export class SystemScene {
 		});
 	}
 
-	/** Flies back to the wide view of the star and orbits it. */
-	overview() {
+	/** Flies back to the wide view of the star and orbits it. Zooming out of a body (`from`) lands close enough to keep its planet in view, on a portrait phone too. */
+	overview(from: number | null = null) {
 		this.selected = null;
 		this.#flyTo(
-			() => this.#system.overviewPosition(),
+			() => this.#system.overviewPosition(from, this.stage.camera.aspect),
 			() => ORIGIN,
 			FLY_SECONDS,
 			() => this.#enterOverview(null),
@@ -421,6 +435,7 @@ export class SystemScene {
 		this.#trip = trip;
 		this.#placeShip();
 		if (!this.#shipView) return;
+		this.#bakes.settle(this.#shipSharp);
 		this.focused = body;
 		this.#rig.controls.maxDistance = this.#shipWidest();
 	}
@@ -460,6 +475,8 @@ export class SystemScene {
 	}
 
 	#enterOverview(index: number | null) {
+		/** A flight ends with the sharp bake on the world it orbits only: the one it left kept it while it still filled the screen. */
+		this.#bakes.settle(this.#sharp(index));
 		this.#orbit(index);
 		this.mode = 'overview';
 	}
@@ -477,11 +494,13 @@ export class SystemScene {
 
 	/** Flies to a body and orbits it from then on, the lit-side view of it unless `to` says otherwise. */
 	#flyToBody(index: number, duration: number, to = () => this.#system.viewpoint(index)) {
+		this.#bakes.sharpen(this.#sharp(index));
 		this.#flyTo(to, () => this.#system.bodies[index].group.position, duration, () => this.#enterOverview(index));
 	}
 
 	#flyToShip(duration: number) {
 		const { group, radius } = this.#ship;
+		this.#bakes.sharpen(this.#shipSharp);
 		this.#flyTo(
 			() => this.#system.viewFrom(group.position, radius),
 			() => group.position,
@@ -494,24 +513,35 @@ export class SystemScene {
 	}
 
 	/** Every flight but the one to the sky leaves the sky first, and ends the sky clock's warp, which belongs to the flight that asked for it. */
-	#flyTo(to: () => Vector3, look: () => Vector3, duration: number, onEnd: () => void) {
+	#flyTo(to: () => Vector3, look: () => Vector3, duration: number, onEnd: () => void, pivot?: FlightPivot) {
 		if (this.observing) this.#leaveSky();
 		this.#warp = null;
 		this.flying = true;
 		this.#rig.release();
-		this.#flight.start(this.stage.camera, to, look, OVERVIEW_FOV, duration, () => {
-			this.flying = false;
-			onEnd();
-		});
+		this.#flight.start(
+			this.stage.camera,
+			to,
+			look,
+			OVERVIEW_FOV,
+			duration,
+			() => {
+				this.flying = false;
+				onEnd();
+				/** The opening flight lands on the body the ship is at: its card is up at once, a tap on it then only selects it. */
+				if (this.#opening) this.selected = this.#trip ? null : this.#shipBody;
+				this.#opening = false;
+			},
+			pivot,
+		);
 	}
 
 	#frame = (now: number) => {
 		const dt = this.stage.tick(now, (this.mode === 'overview' || this.mode === 'sun') && !this.#flight.active);
 		if (dt === null) return;
 		const start = performance.now();
-		this.#simTime += dt * REALISTIC_PACE ** realism.value;
+		this.#simTime += this.#pace.step(Date.now(), REALISTIC_PACE ** realism.value);
 		this.#system.place(this.#simTime);
-		this.#placeShip();
+		this.#placeShip(dt);
 		this.#sky.update(dt);
 
 		const fadeGoal = this.orbits ? 1 : 0;
@@ -527,7 +557,7 @@ export class SystemScene {
 		this.#system.reveal(dt);
 		this.#bakeNext();
 
-		this.#outposts.place(this.#simTime, this.stage.camera, this.#size.height, this.#looking);
+		this.#outposts.place(this.#simTime, this.stage.camera, this.#size.height);
 		this.#system.placeSignals(this.stage.camera, this.#size.height, this.#looking);
 		this.#render();
 		const { bodies, generated, looks, signals } = this.#system;
@@ -542,7 +572,7 @@ export class SystemScene {
 	 * stalls on compiling a shader. The bodies still carry the blank texture, a bake swaps it without a recompile.
 	 */
 	#compileHidden() {
-		const hidden: Object3D[] = [...this.#system.bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#system.signalSprites, this.#signal, ...this.#outposts.objects, this.#route.line];
+		const hidden: Object3D[] = [...this.#system.bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#system.signalSprites, this.#signal, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#drive.group];
 		const states: [Object3D, boolean, boolean][] = [];
 		/** The ship is fully built, so its wireframe stays out: it would compile a shader that is never drawn. */
 		for (const root of [...hidden, this.#ship.group])
@@ -552,20 +582,20 @@ export class SystemScene {
 				object.frustumCulled = false;
 			});
 		this.#render();
-		for (const [object, visible, culled] of states) {
+		/** The drive hangs on the ship, so the ship's pass recorded it again already shown: the first record has to be restored last. */
+		for (const [object, visible, culled] of states.reverse()) {
 			object.visible = visible;
 			object.frustumCulled = culled;
 		}
 	}
 
-	/** Undoes the colony's sky for whatever flight leaves it: the world, the orbit lines, the field of view, the glare and the reticle. The ship, the trip line and the signals follow the mode. */
+	/** Undoes the colony's sky for whatever flight leaves it: the orbit lines, the field of view, the glare and the reticle. The signals follow the mode. */
 	#leaveSky() {
 		this.observing = false;
 		this.faint = false;
 		this.#eyepiece.hide();
 		this.#signal.visible = false;
 		this.#look.clear();
-		this.#system.world.mesh.visible = true;
 		this.#system.showOrbitLines(this.orbits);
 		this.stage.camera.fov = OVERVIEW_FOV;
 		this.#look.fovGoal = SKY_FOV;
@@ -574,7 +604,7 @@ export class SystemScene {
 		this.#applyGlare();
 	}
 
-	/** The camera stands on the colony world and the player turns it by hand, looking for the Sun or at it. */
+	/** The camera hangs by the ship in orbit around the colony world and the player turns it by hand, looking for the Sun or at it. */
 	get #looking() {
 		return this.mode === 'sky' || this.mode === 'sun';
 	}
@@ -615,8 +645,10 @@ export class SystemScene {
 		/** The first tap flies to a body or the ship, taps on it once landed only select it instead of restarting the flight. */
 		if (target === null) this.overview();
 		else if (target !== undefined) {
+			/** A body the camera already frames, or the one the parked ship is at in the ship's view, is only selected. */
+			const framed = this.#shipView ? !this.#trip && target === this.#shipBody : target === this.focused;
 			if (onShip) this.focusShip();
-			else if (target !== this.focused || this.#shipView) this.focus(target);
+			else if (!framed) this.focus(target);
 			this.selected = target;
 		} else if (event.pointerType !== 'mouse') this.charts.show(event.clientX, event.clientY, CHART_PICK_RADIUS.touch, CHART_LABEL_SECONDS, this.#canvas.getBoundingClientRect());
 		perfTracker.track('input:system-tap', start);
@@ -645,20 +677,37 @@ export class SystemScene {
 		const system = this.#system;
 		this.#shipView = false;
 		this.focused = index;
-		this.#rig.hold(system.positionOf(index), system.radiusOf(index) * (index === system.colony ? COLONY_CLOSEST : BODY_CLOSEST), system.widest(index));
+		this.#rig.hold(system.positionOf(index), system.closestOf(index), system.widest(index));
 	}
 
 	/** Hands the camera to the orbit controls around the ship, `#updateOverview` then moves it along with the ship. */
 	#orbitShip() {
 		const { group, radius } = this.#ship;
 		this.#shipView = true;
+		this.#bakes.settle(this.#shipSharp);
 		this.focused = this.#shipBody;
 		this.#rig.hold(group.position, radius * SHIP_CLOSEST, this.#shipWidest());
 	}
 
-	#placeShip() {
-		const { bodies, looks } = this.#system;
-		this.#route.place(this.#ship, bodies, looks, this.#shipBody, this.#trip, this.#looking);
+	/** `dt` is the frame's, 0 when the ship is placed between frames, which leaves its heading as it is. */
+	#placeShip(dt = 0) {
+		const clock = this.#clock;
+		clock.dt = dt;
+		clock.now = Date.now();
+		clock.rate = REALISTIC_PACE ** realism.value;
+		clock.scene = this.#simTime;
+		this.#route.place(this.#ship, this.#system, this.#shipBody, this.#trip, clock);
+		this.#drive.update(clock.now, this.#trip !== null);
+	}
+
+	/** Only a body that is drawn gets the sharp bake: a signal on a world not surveyed yet has nothing to show. */
+	#sharp(index: number | null) {
+		return index !== null && this.#system.drawn(index) ? index : null;
+	}
+
+	/** The body the ship is parked at, a trip has none. */
+	get #shipSharp() {
+		return this.#sharp(this.#trip ? null : this.#shipBody);
 	}
 
 	/** Where the zoom out of the ship ends: around the body it is at, the whole system during a trip. */
@@ -671,6 +720,7 @@ export class SystemScene {
 		this.stage.camera.position.copy(this.#system.overviewPosition());
 		this.stage.camera.lookAt(ORIGIN);
 		this.mode = 'intro';
+		this.#opening = true;
 		if (shipFocus) this.#flyToShip(INTRO_SECONDS);
 		else this.#flyToBody(this.#shipBody, INTRO_SECONDS);
 	}
@@ -681,7 +731,7 @@ export class SystemScene {
 		if (!this.#rig.pull.add(amount, time)) return;
 		/** Each pull leaves for the next wider view: a body's or the ship's for the whole system, the system's for the star map. */
 		if (this.focused === null && !this.#shipView) this.#onZoomOut();
-		else this.overview();
+		else this.overview(this.#shipView && this.#trip ? null : this.focused);
 	}
 
 	#render() {
@@ -709,13 +759,14 @@ export class SystemScene {
 	}
 
 	/**
-	 * The camera stands on the colony world and looks along the look-around's yaw and pitch. While the Sun is still to find the sky drifts as
-	 * the world turns and the signal is placed on the Sun's direction, held inside the reticle it fills the ring and the view settles on the Sun.
+	 * The camera hangs by the ship in orbit around the colony world and looks along the look-around's yaw and pitch. While the Sun is still to
+	 * find the sky drifts as the ship orbits and the signal is placed on the Sun's direction, held inside the reticle it fills the ring and the
+	 * view settles on the Sun.
 	 */
 	#updateSky(dt: number) {
 		const searching = this.mode === 'sky';
 		if (searching) this.#look.yaw -= SKY_DRIFT * dt;
-		this.#look.apply(this.stage.camera, this.#system.world.group.position, dt);
+		this.#look.apply(this.stage.camera, this.#watch.spot(), dt);
 		if (!searching) return;
 
 		const signal = this.#signal;
