@@ -3,7 +3,7 @@
 	import { SOL, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
 	import { COLONY_PIECES, flightLabel, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
 	import { generateSystem } from '#data/systems.js';
-	import { WORKSHOP } from '#helpers/cosmosFx.js';
+	import { cosmosFx, WORKSHOP } from '#helpers/cosmosFx.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -13,8 +13,9 @@
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import FillLine from '#components/cosmos/FillLine.svelte';
 	import BodyCard from '#components/cosmos/galaxy/BodyCard.svelte';
+	import Scanner from '#components/cosmos/Scanner.svelte';
 	import Currency from '#components/ui/Currency.svelte';
-	import { Crosshair, Flag, Hammer, Orbit, Rocket, Telescope, X } from '@lucide/svelte';
+	import { Flag, Hammer, Orbit, Rocket, Telescope, X } from '@lucide/svelte';
 
 	interface Props {
 		scene: SystemScene;
@@ -56,6 +57,8 @@
 
 	let holding = $state(false);
 	let holdTimer: ReturnType<typeof setTimeout> | undefined;
+	/** The survey button's tile, where the burst of a finished survey starts. */
+	let tile = $state<HTMLElement>();
 
 	$effect(() => scene.setBodies(signals, surveyed));
 	$effect(() => scene.setPieces(pieces));
@@ -81,7 +84,10 @@
 		holding = true;
 		holdTimer = setTimeout(() => {
 			holding = false;
-			if (galaxyManager.survey(index)) scene.selected = index;
+			if (!galaxyManager.survey(index)) return;
+			scene.selected = index;
+			/** The button leaves with the next render, the tile is still in the page here. */
+			cosmosFx.survey(tile!);
 		}, SURVEY_HOLD_MS);
 	}
 
@@ -304,8 +310,14 @@
 				{#if holding}
 					<FillLine duration={SURVEY_HOLD_MS} />
 				{/if}
-				<span class="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-500 text-white">
-					<Crosshair size={20} />
+				<span
+					bind:this={tile}
+					class="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-500 text-white"
+				>
+					<Scanner
+						durationMs={holding ? SURVEY_HOLD_MS : 0}
+						size={30}
+					/>
 				</span>
 				<span class="flex min-w-0 flex-col">
 					<span class="truncate text-sm font-semibold text-white">{holding ? 'Surveying…' : 'Hold to survey'}</span>

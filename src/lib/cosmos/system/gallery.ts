@@ -34,8 +34,8 @@ export interface WorldOptions {
 	webgl?: boolean;
 }
 
-/** Mercury's baked map is `rockySurface('#a39a90', '#7b736b', 7, 13)`: the same colors, craters and offset, no highland province. */
-const MERCURY: WorldParams = { colors: PALETTES.rocky[0], knobs: [7, 0], offset: [13, 13, 13] };
+/** Mercury's baked map is `rockySurface('#a39a90', '#7b736b', 7, 13)`: the same colors, craters and offset, no highland province and none of the optional features. */
+const MERCURY: WorldParams = { colors: PALETTES.rocky[0], knobs: [7, 0, 0, 0], offset: [13, 13, 13] };
 const BODY_RADIUS = 6;
 const BODY_STEP = 14;
 const FOV = 40;
@@ -50,7 +50,7 @@ const FRAME_MARGIN = 1.1;
  */
 export async function showWorlds(scene: CosmosScene, { palette = 0, quality = 'high', star, webgl = false }: WorldOptions = {}) {
 	const system = star ? generateSystem(STARS_BY_ID[star]) : null;
-	/** A palette index is a seed that picks `seed % 5`, so it stays a non-negative integer. */
+	/** A palette index is a seed that picks palette `seed % PALETTES[archetype].length`, so it stays a non-negative integer. */
 	const paletteSeed = Math.abs(Math.trunc(palette));
 	const worlds = system
 		? system.bodies.map(({ archetype, id, seed }) => ({ archetype, id, params: worldParams(archetype, seed) }))

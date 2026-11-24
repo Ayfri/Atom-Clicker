@@ -132,20 +132,25 @@ export function bodyMaterial(reveal: Node<'float'>, albedo: Node<'vec3'>, { glow
 	return material;
 }
 
-/** World position of every body's center, written each frame, so the shaders can tell where their shadows fall. */
+/**
+ * World position of every body's center, written each frame, so the shaders can tell where their shadows fall. A uniform is never dropped: a
+ * scene built while the previous one disposes would capture the same one, and the map only holds the bodies of the stars the ship can reach.
+ */
 const newCenter = () => uniform(new Vector3());
 const centers = new Map<string, ReturnType<typeof newCenter>>();
 export const centerOf = (id: string) => centers.get(id) ?? centers.set(id, newCenter()).get(id)!;
-/** Shaders already built keep their uniform, this only stops the map from growing with every visited system. */
-export const releaseCenter = (id: string) => void centers.delete(id);
+
+/** A body that casts a shadow: a Solar System body by name, or a generated one by the id its `Body` writes the center under and its own radius. */
+export type Occluder = RoundBody | { id: string; radius: number };
 
 /**
  * Sunlight left once the shadows of `occluders` are cast: 0 in the umbra, softening toward a penumbra that widens with the shadow's
- * length. The Sun is much bigger than life here, its real angular size keeps the shadows crisp enough to read.
+ * length. The Sun is much bigger than life here, its real angular size keeps the shadows crisp enough to read. The star is the origin
+ * in every scene, so a star system's bodies shade the same way.
  */
-export function eclipse(occluders: readonly RoundBody[]) {
-	return occluders.reduce<Node<'float'>>((light, id) => {
-		const radius = RADII[id];
+export function eclipse(occluders: readonly Occluder[]) {
+	return occluders.reduce<Node<'float'>>((light, occluder) => {
+		const { id, radius } = typeof occluder === 'string' ? { id: occluder, radius: RADII[occluder] } : occluder;
 		const toOccluder = centerOf(id).sub(positionWorld);
 		const along = dot(toOccluder, toSun);
 		const miss = length(toOccluder.sub(toSun.mul(along)));

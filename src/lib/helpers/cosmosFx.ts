@@ -54,6 +54,12 @@ class CosmosFx {
 		const spot = this.spot(id);
 		if (spot) AmbientField.emit('cosmos', 'bloom', spot, { color: COSMOS_OBJECTS_BY_ID[id].color, surge: 4 });
 	}
+
+	/** A ring and a burst of Colonists orange out of the survey button's tile, which the new world's own flash then follows. */
+	survey(tile: Element) {
+		const { height, left, top, width } = tile.getBoundingClientRect();
+		AmbientField.emit('cosmos', 'bloom', { x: left + width / 2, y: top + height / 2 }, { color: CURRENCIES[CurrenciesTypes.COLONISTS].color, count: 14, surge: 6 });
+	}
 }
 
 export const cosmosFx = new CosmosFx();

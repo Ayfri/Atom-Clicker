@@ -75,6 +75,16 @@ describe('sharpen', () => {
 		expect(widthOf(4)).toBe(SHARP_WIDTH.high);
 	});
 
+	test('a surveyed body sharpened once it is open bakes again at the sharp width without opening a second time', () => {
+		queue.want(4, true);
+		queue.rush(4);
+		expect(queue.next('high')).toEqual({ index: 4, reveal: true });
+		expect(widthOf(4)).toBe(WORLD_WIDTH.high);
+		queue.sharpen(4);
+		expect(queue.next('high')).toBeNull();
+		expect(widthOf(4)).toBe(SHARP_WIDTH.high);
+	});
+
 	test('keeps the sharp width through a change of quality', () => {
 		queue.sharpen(1);
 		drain();

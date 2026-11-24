@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { texture, vec3 } from 'three/tsl';
 import { MathUtils, type Object3D, type Texture, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { SOL, STARS_BY_ID } from '#data/stars.js';
@@ -15,7 +16,7 @@ import { OrbitRig } from '../orbitRig.js';
 import { orbitFade } from '../orbits.js';
 import { hitSize, screenPoint, SHIP_PICK_RADIUS } from '../picking.js';
 import { BLOOM_STRENGTH, type CosmosQuality, createRenderer, MAX_PIXEL_RATIO, SceneStage } from '../sceneStage.svelte.js';
-import { detail, exposure, glare, realism, REALISTIC_PACE, releaseCenter } from '../shading.js';
+import { detail, exposure, glare, realism, REALISTIC_PACE } from '../shading.js';
 import { Sky } from '../sky.js';
 import { EARTH_ORBIT, ORIGIN, STAR_DISTANCE } from '../space.js';
 import { PlanetMarkers, signalSprite } from '../sprites.js';
@@ -272,8 +273,6 @@ export class SystemScene {
 		this.#rig.dispose();
 		this.#bakes.dispose();
 		for (const map of this.#maps) map.dispose();
-		/** Only the ids of this system, the Earth's uniform belongs to the Solar System's shaders. */
-		for (const { object } of this.#system.bodies) releaseCenter(object.id);
 		this.stage.dispose();
 	}
 
@@ -667,9 +666,10 @@ export class SystemScene {
 		this.#pullOut(this.#rig.wheel(factor), event.timeStamp);
 	};
 
-	/** Shows a surveyed body once its texture is baked, with its orbit line unless the sky hides it. */
+	/** Shows a surveyed body once baked, with its orbit line unless the sky hides it. One the camera frames was a signal, not drawn, so it had no sharp bake: it gets one now (untracked, `setBodies` runs in an effect). */
 	#open(index: number, reveal: boolean) {
 		this.#system.open(index, reveal, this.orbits && !this.#looking);
+		if (untrack(() => this.mode === 'overview' && !this.#flight.active && index === (this.#shipView ? this.#shipSharp : this.focused))) this.#bakes.sharpen(index);
 	}
 
 	/** Hands the camera to the orbit controls around a body or the star, which then follow it along its orbit. */

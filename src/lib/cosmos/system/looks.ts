@@ -1,8 +1,10 @@
+import { vec3 } from 'three/tsl';
 import { Color, MathUtils, Vector3 } from 'three/webgpu';
 import type { NearbyStar } from '#data/stars.js';
 import { AU_PER_EARTH_RADIUS, type GeneratedBody, type GeneratedSystem, type WorldArchetype } from '#data/systems.js';
 import { createRandom } from '#helpers/random.js';
 import { type BodyLook, globe, type GlobeOptions, JOVIAN_SPREAD } from '../bodies.js';
+import { eclipse } from '../shading.js';
 import { EARTH_DAY, EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, SUN_RADIUS, TURN } from '../space.js';
 import { type Palette, worldParams } from './palettes.js';
 
@@ -105,12 +107,24 @@ function layoutOf(system: GeneratedSystem): Layout {
 }
 
 /**
+ * The bodies whose shadow falls on `body`: a giant gets its moons', a moon its planet's and its sibling's, any other planet none. Moons
+ * orbit giants only and a giant has one or two (`generateSystem`), so a body has at most two occluders and its shader stays small.
+ */
+export function occludersOf(body: GeneratedBody, system: GeneratedSystem) {
+	const planet = body.parent ?? body.index;
+	return system.bodies
+		.filter(other => other.index !== body.index && (other.parent === planet || (body.parent !== null && other.index === planet)))
+		.map(other => ({ id: other.id, radius: sceneRadius(other) }));
+}
+
+/**
  * A generated body in the scene's own scale: planets at their real AU and size against the Earth's, so they are as oversized against
  * their orbits as the Solar System's, laid out by `layoutOf`. Moons keep their real distance in planet radii, spread like the Galilean moons.
  */
 export function lookOf(body: GeneratedBody, system: GeneratedSystem): BodyLook {
 	const { archetype, orbit, seed } = body;
-	const finish = finishOf(archetype, worldParams(archetype, seed).colors);
+	const occluders = occludersOf(body, system);
+	const finish: GlobeOptions = { ...finishOf(archetype, worldParams(archetype, seed).colors), ...(occluders.length ? { shade: vec3(eclipse(occluders)) } : {}) };
 	const radius = sceneRadius(body);
 	if (body.parent !== null)
 		return {
