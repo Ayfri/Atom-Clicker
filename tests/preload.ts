@@ -8,6 +8,8 @@ const shimUrl = (name: string) => fileURLToPath(new URL(`./shims/${name}.ts`, im
 const VIRTUAL_MODULES: [RegExp, string][] = [
 	[/(['"])\$app\/env\1/g, shimUrl('app-env')],
 	[/(['"])\$app\/env\/public\1/g, shimUrl('app-env-public')],
+	/** Bun resolves `svelte` to its server build, where `flushSync` and `untrack` do nothing, while the rune modules compile for the client. */
+	[/(?<=\bfrom )(['"])svelte\1/g, fileURLToPath(new URL('../node_modules/svelte/src/index-client.js', import.meta.url)).split(sep).join('/')],
 ];
 
 const transpiler = new Transpiler({ loader: 'ts' });

@@ -41,7 +41,13 @@ function earthMaterial(surface: Node<'vec3'>, masks: Node<'vec3'>) {
 	/** Divided by a clamped length: with the Sun right behind the Earth the sum is near zero and `normalize` returned NaN pixels. */
 	const halfwaySum = toSun.add(cameraPosition.sub(positionWorld).normalize());
 	const halfway = halfwaySum.div(max(length(halfwaySum), 1e-4));
-	const highlight = edge(0.985, dot(normalWorld, halfway), 0.01).mul(oneMinus(land)).mul(0.35);
+	const mirror = saturate(dot(normalWorld, halfway));
+	/**
+	 * The Sun on the sea, never on land or ice: the drawn disc of the cartoon lighting in a faint wide sheen, and for the realistic one a
+	 * small bright core in that sheen, both stronger where the sea is seen at a slant (water mirrors more at grazing angles).
+	 */
+	const glitter = mix(edge(0.985, mirror, 0.01).mul(0.3).add(pow(mirror, 30).mul(0.1)), pow(mirror, 260).mul(0.9).add(pow(mirror, 26).mul(0.16)).mul(pow(fresnel, 2).mul(1.6).add(0.6)), realism);
+	const highlight = glitter.mul(oneMinus(land)).mul(oneMinus(frozen)).mul(smoothstep(0, 0.15, sunFacing));
 	const cartoon = surface.mul(smoothstep(-0.1, 0.55, sunFacing).mul(0.7).add(0.3)).add(highlight);
 	const day = mix(cartoon, surface.mul(diffuse()).add(highlight).mul(sunlight), realism);
 	/** Day and night are two palettes cross-faded on the Sun angle, as in three.js' `webgpu_tsl_earth`: dimming the day colors turned coasts black. */
