@@ -49,7 +49,6 @@ interface Ping {
 	sprite: Sprite;
 }
 
-/** The beam's trail, fading toward its end. */
 function wedge(radius: number) {
 	const positions: number[] = [];
 	const fades: number[] = [];
@@ -148,7 +147,6 @@ export class Scanner {
 		this.set(scan, true);
 	}
 
-	/** A ping marks each body found since the last call, unless `quiet`. */
 	set({ beams, detected, located, starts }: GalaxyScan, quiet = false) {
 		const { bodies } = this.#system;
 		const radius = this.#bodies.reach;
@@ -177,7 +175,6 @@ export class Scanner {
 		this.#active = true;
 	}
 
-	/** Where the label of a found body hangs. */
 	anchorOf(index: number) {
 		return this.located.includes(index) ? this.#bodies.positionOf(index) : this.spots[index];
 	}

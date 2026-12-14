@@ -15,7 +15,7 @@ export interface Lamp {
 /** Linear light of a lamp, over 1 so the bloom picks it up. */
 const GLOW = 4;
 
-/** The nav lights, beacons and pad lights of an outpost: one mesh of small octahedra, lit piece by piece on the GPU, a single draw call. */
+/** The nav lights, beacons and pad lights of an outpost: one draw call of small octahedra, lit piece by piece on the GPU. */
 export class Lamps {
 	readonly lit = uniform(new Vector3());
 	readonly mesh: Mesh<BufferGeometry, MeshBasicNodeMaterial>;
@@ -39,7 +39,6 @@ export class Lamps {
 		this.mesh.visible = false;
 	}
 
-	/** Lights or darkens the lamps of piece `owner`. */
 	set(owner: number, on: boolean) {
 		this.lit.value.setComponent(owner, on ? 1 : 0);
 		this.mesh.visible = this.lit.value.lengthSq() > 0;

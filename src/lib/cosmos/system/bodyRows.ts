@@ -4,13 +4,11 @@ import type { GalaxyScan } from '#lib/types/game.js';
 type Found = Pick<GalaxyScan, 'detected' | 'located'>;
 
 export interface BodyRow {
-	/** Moons shown under their giant, asteroids under their belt. */
 	children: BodyRow[];
 	index: number;
 	state: 'colony' | 'detected' | 'located' | 'surveyed';
 }
 
-/** A moon sorts with its giant, anything else at its own distance from the star. */
 const distanceOf = ({ bodies }: GeneratedSystem, body: GeneratedBody) => (body.parent === null ? body.orbit.distance : bodies[body.parent].orbit.distance);
 
 /** The giant of a moon, the belt of an asteroid, null for a body listed on its own row. A planet's revealer is only its neighbour. */

@@ -13,13 +13,9 @@ import { WORLD_WIDTH, WorldBaker } from './worlds.js';
 
 interface WorldReport {
 	backend: 'WebGPU' | 'WebGL 2';
-	/** `cpuMs` is what `bake` takes to return, `gpuMs` runs until the GPU has finished the bake. */
 	bakes: { archetype: WorldArchetype; cpuMs: number; gpuMs: number; id: string }[];
-	/** The compile bake of each archetype, shader compilation included. */
 	compileMs: Partial<Record<WorldArchetype, number>>;
-	/** Texture memory of the bakes, mipmaps included. */
 	systemBytes: number;
-	/** Textures the renderer holds once everything is baked. */
 	textures: number;
 	width: number;
 }
@@ -28,38 +24,33 @@ export interface WorldOptions {
 	/** The palette of every archetype when no star is given, the seed is the palette's index. */
 	palette?: number;
 	quality?: CosmosQuality;
-	/** The id of a star: its generated bodies are baked instead of one per archetype. */
 	star?: string;
-	/** Forces the WebGL 2 backend, to compare the two. */
 	webgl?: boolean;
 }
 
-/** Mercury's baked map is `rockySurface('#a39a90', '#7b736b', 7, 13)`: the same colors, craters and offset, no highland province and none of the optional features. */
+/** Mercury's baked map is `rockySurface('#a39a90', '#7b736b', 7, 13)`: the same colors, craters and offset, no highland province or optional features. */
 const MERCURY: WorldParams = { colors: PALETTES.rocky[0], knobs: [7, 0, 0, 0], offset: [13, 13, 13] };
 const BODY_RADIUS = 6;
 const BODY_STEP = 14;
 const FOV = 40;
-/** Margin around the row on the screen's width. */
 const FRAME_MARGIN = 1.1;
 
 /**
- * Dev tool behind `cosmosWorlds()`: bakes the generated worlds in a renderer of its own, so the Cosmos scene's GPU state stays as it is,
- * and shows them in a row: a disc tinted like the star, the worlds, then Mercury's baked map next to a bake of the same constants to
- * compare. The light comes from a star at the origin, 45 degrees to the side of the row's center. It draws on demand only, a drag turns
- * the bodies. `close()` (or Escape) frees everything and returns the texture count before and after.
+ * Dev tool behind `cosmosWorlds()`: bakes the generated worlds in a renderer of its own and shows them in a row, a disc tinted like the
+ * star, the worlds, then Mercury's baked map next to a bake of the same constants. Draws on demand, a drag turns the bodies. `close()`
+ * (or Escape) frees everything and returns the texture count before and after.
  */
 export async function showWorlds(scene: CosmosScene, { palette = 0, quality = 'high', star, webgl = false }: WorldOptions = {}) {
 	const system = star ? generateSystem(STARS_BY_ID[star]) : null;
-	/** A palette index is a seed that picks palette `seed % PALETTES[archetype].length`, so it stays a non-negative integer. */
+	/** A palette index is a seed picking palette `seed % length`, so it stays a non-negative integer. */
 	const paletteSeed = Math.abs(Math.trunc(palette));
 	const worlds = system
 		? system.bodies.map(({ archetype, id, seed }) => ({ archetype, id, params: worldParams(archetype, seed) }))
 		: (Object.keys(PALETTES) as WorldArchetype[]).map(archetype => ({ archetype, id: archetype, params: worldParams(archetype, paletteSeed) }));
 	const width = WORLD_WIDTH[quality];
-	/** The star's disc, every world and the two Mercury maps. */
 	const slots = worlds.length + 3;
 	const rowLength = slots * BODY_STEP;
-	/** At 45 degrees to the star for the row's center. */
+	/** Puts the star 45 degrees to the side of the row's center. */
 	const rowDistance = 2 * rowLength;
 
 	scene.hold(true);
@@ -83,7 +74,7 @@ export async function showWorlds(scene: CosmosScene, { palette = 0, quality = 'h
 		light?.fit(camera, canvas.clientHeight, false);
 		renderer.render(view, camera);
 	};
-	/** Fills the width with the row, or the height with a body on a tall screen. */
+	/** The row fills the width, or a body the height on a tall screen. */
 	const resize = () => {
 		renderer.setSize(window.innerWidth, window.innerHeight);
 		camera.aspect = window.innerWidth / window.innerHeight;
@@ -102,13 +93,12 @@ export async function showWorlds(scene: CosmosScene, { palette = 0, quality = 'h
 		for (const body of bodies) body.rotation.y += movementX * 0.01;
 		draw();
 	};
-	/** In the capture phase, so the map or a modal under the viewer don't take the same key. */
+	/** Captured, so the map or a modal under the viewer don't take the same key. */
 	const onKey = (event: KeyboardEvent) => {
 		if (event.key !== 'Escape') return;
 		event.stopImmediatePropagation();
 		close();
 	};
-	/** Attached once the renderer is ready, so a resize or a key before that does nothing. */
 	const listeners = new AbortController();
 	const listen = () => {
 		const { signal } = listeners;
@@ -148,11 +138,10 @@ export async function showWorlds(scene: CosmosScene, { palette = 0, quality = 'h
 		if (closed()) return { close, report };
 		report.backend = 'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL 2';
 		listen();
-		/** The first draw creates the renderer's own output textures, which stay after the bodies are gone: they count on both sides. */
+		/** The first draw creates the renderer's output textures, which outlive the bodies: they count on both sides. */
 		resize();
 		texturesBefore = renderer.info.memory.textures;
 
-		/** The compile bake of an archetype is what its first real bake would otherwise wait for. The Mercury reference is a rocky bake too. */
 		for (const archetype of new Set([...worlds.map(world => world.archetype), 'rocky' as const])) {
 			const start = performance.now();
 			await baker.compile([archetype]);
@@ -165,7 +154,6 @@ export async function showWorlds(scene: CosmosScene, { palette = 0, quality = 'h
 			const target = baker.bake(archetype, params, width);
 			const cpuMs = performance.now() - start;
 			targets.push(target);
-			/** Reading one pixel back waits for the whole bake. */
 			await renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1);
 			report.bakes.push({ archetype, cpuMs, gpuMs: performance.now() - start, id });
 			report.systemBytes += (width * (width / 2) * 4 * 4) / 3;
@@ -185,7 +173,7 @@ export async function showWorlds(scene: CosmosScene, { palette = 0, quality = 'h
 		const masks = await loadSurface('sun').catch(() => null);
 		if (masks) maps.push(masks);
 		if (closed()) return { close, report };
-		/** Only a swatch of the star's color, its corona and glow would wash the row out. The light comes from the origin whatever sits here. */
+		/** Only a swatch of the star's color: its corona and glow would wash the row out. The light comes from the origin. */
 		light = new Sun(masks, { radius: BODY_RADIUS, tint: system ? starLook(system.star).tint : 0xffffff });
 		light.corona = false;
 		place(light.group);
@@ -206,7 +194,7 @@ export async function showWorlds(scene: CosmosScene, { palette = 0, quality = 'h
 		draw();
 		console.table(report.bakes);
 	} catch (error) {
-		/** Closing during a bake leaves the GPU call without its target, which is no error to report. */
+		/** Closing mid-bake leaves the GPU call without its target, which is no error to report. */
 		const wasClosed = closed();
 		close();
 		if (!wasClosed) throw error;

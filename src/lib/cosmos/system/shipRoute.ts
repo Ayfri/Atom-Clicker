@@ -13,21 +13,17 @@ const DASHES = 60;
 /** The game stamps a trip with its 1 s tick: a trip first seen less than this old left just now, wherever the clock says. */
 const TICK_MS = 1000;
 const TO_STAR = new Vector3();
-/** Smoothing time of the ship's turn toward its heading, in seconds: it closes most of a turn in about three times this. */
 const TURN_SECONDS = 0.5;
 
-/** What the route reads of the star system. */
 export interface RouteWorld {
 	/** The body a trip circles: the planet two bodies share, null for the star. */
 	centerOf: (from: number, to: number) => number | null;
 	looks: readonly Pick<BodyLook, 'pole' | 'radius'>[];
-	/** Where a body is at a scene time, a moon on the place of its planet at that time. */
 	positionAt: (index: number, time: number, out: Vector3) => Vector3;
-	/** Where a body is now, the star (null) at the origin. */
 	positionOf: (index: number | null) => Vector3;
 }
 
-/** The clocks of a frame: the wall clock trips run on (ms), the seconds since the last frame (0 outside a frame), the scene's clock (s) that the bodies orbit on, and the scene seconds that pass in a real one. */
+/** The wall clock trips run on (ms), the seconds since the last frame (0 outside a frame), the scene clock (s) the bodies orbit on, and the scene seconds per real second. */
 export interface RouteClock {
 	dt: number;
 	now: number;
@@ -42,33 +38,27 @@ export function parkingSpot(position: Vector3, radius: number, out: Vector3) {
 }
 
 /**
- * The ship parked by a body or flying a trip, with the dashed line of what is left of the trip ahead of it. A trip is a transfer arc around
- * the star (the planet, between two bodies of the same one): it leaves where the departure body's parking spot was at departure, which the
- * body then leaves behind, and meets the destination at the place its parking spot will be at arrival, the bodies keep orbiting meanwhile.
- * Around a planet the arc rides with it, so the end of the arc and the preview move with the planet until the ship lands on the moon.
+ * The ship parked by a body or flying a trip, with the dashed line of what is left of the trip. A trip is a transfer arc around the star
+ * (the planet, between two bodies of the same one): it leaves where the departure body's parking spot was at departure and meets the
+ * destination where its parking spot will be at arrival, the bodies keep orbiting meanwhile. Around a planet the arc rides with it.
  */
 export class ShipRoute {
 	readonly line: Line<BufferGeometry, LineDashedNodeMaterial>;
-	/** Marks where the ship will park at the end of the trip, where the dashed arc ends. */
 	readonly preview = previewSprite(WORKSHOP);
 
-	/** Length of a dash and of a gap of the trip line, set once per trip: the dashes keep their size while the line shortens. */
 	readonly #dash = uniform(1);
-	/** Scratch of `place`: the spots of the trip relative to the center it circles, and the heading the ship turns toward. */
 	readonly #frame = { arrival: new Vector3(), back: new Vector3(), basis: new Matrix4(), center: new Vector3(), nose: new Vector3(), start: new Vector3(), target: new Quaternion(), up: new Vector3() };
 	/**
-	 * The trip being flown, by its `departedAt`, with the wall time and the scene time its arc leaves at. They are frozen when the route first
-	 * sees the trip, so a change of the scene's pace (a warp, the realistic lighting) only moves the arrival.
+	 * The trip being flown, by its `departedAt`, with the wall time and the scene time its arc leaves at. Frozen when the route first sees
+	 * the trip, so a change of the scene's pace (a warp, the realistic lighting) only moves the arrival.
 	 */
 	readonly #leg = { at: -1, scene: 0, wall: 0 };
 	readonly #path = new ShipPath();
-	/** The ship has been placed once: the first heading is taken at once, the next ones are turned toward. */
 	#placed = false;
-	/** Rate of change of the angle left to the heading, in rad/s (negative while closing in): what `#turn` carries from frame to frame. */
 	#spin = 0;
 
 	constructor() {
-		/** The ship's place then the rest of the path, and the distance to the destination along the line, rewritten each frame: `computeLineDistances` would allocate a new attribute every time. */
+		/** Rewritten each frame: `computeLineDistances` would allocate a new attribute every time. */
 		const route = new BufferGeometry()
 			.setAttribute('position', new Float32BufferAttribute(new Float32Array(PATH_POINTS * 3 + 3), 3))
 			.setAttribute('lineDistance', new Float32BufferAttribute(new Float32Array(PATH_POINTS + 1), 1));
@@ -80,10 +70,9 @@ export class ShipRoute {
 	}
 
 	/**
-	 * Parks the ship by its body on the side facing the star, or flies it along the trip. The trip's time runs on the wall clock and its length
-	 * is the game's, the arc only decides where the ship is: it sweeps like a body in orbit (see `ShipPath`), and meets the destination
-	 * where it will be at `arrivesAt` on the scene's clock, so the ship stops exactly on its parking spot. A trip past its `arrivesAt` (the game
-	 * lands it on its next tick) follows the spot the destination has now. The ship turns toward its heading with a smoothing time of `TURN_SECONDS`.
+	 * Parks the ship by its body on the side facing the star, or flies it along the trip. The trip's time runs on the wall clock and its
+	 * length is the game's, the arc only decides where the ship is (see `ShipPath`). A trip past its `arrivesAt` (the game lands it on its
+	 * next tick) follows the spot the destination has now.
 	 */
 	place(ship: Pick<Starship, 'group'>, world: RouteWorld, shipBody: number, trip: GalaxyTrip | null, clock: RouteClock) {
 		const { arrival, back, basis, center, nose, start, target, up } = this.#frame;
@@ -121,7 +110,7 @@ export class ShipRoute {
 		this.#placed = true;
 	}
 
-	/** Freezes where a trip leaves from: the moment the game stamped, or now for a trip that is just starting, since the ship still waits at the spot the body has now. */
+	/** Freezes where a trip leaves from: the moment the game stamped, or now for a trip that is just starting. */
 	#anchor({ departedAt }: GalaxyTrip, { now, rate, scene }: RouteClock) {
 		const leg = this.#leg;
 		leg.at = departedAt;
@@ -129,7 +118,7 @@ export class ShipRoute {
 		leg.scene = scene - ((now - leg.wall) / 1000) * rate;
 	}
 
-	/** Writes what is left of the path, from the ship to the destination. The dash pattern counts from the destination, so the dashes stay put in space and the ship eats them as it flies. */
+	/** Writes the path from the ship to the destination. The dash pattern counts from the destination, so the dashes stay put and the ship eats them. */
 	#draw(ship: Vector3, index: number) {
 		const { points } = this.#path;
 		const geometry = this.line.geometry;
@@ -147,15 +136,11 @@ export class ShipRoute {
 		geometry.setDrawRange(0, count);
 	}
 
-	/** The parking spot of a body at a scene time. */
 	#spotAt(world: RouteWorld, index: number, time: number, out: Vector3) {
 		return parkingSpot(world.positionAt(index, time, out), world.looks[index].radius, out);
 	}
 
-	/**
-	 * Turns the ship toward its heading as a critically damped spring on the angle left (Unity's `SmoothDamp`): the turn speeds up and slows
-	 * down smoothly, also where the heading jumps (a trip's start and end). An exponential ease starts at its top speed, which read as a jerk.
-	 */
+	/** A critically damped spring on the angle left (Unity's `SmoothDamp`): unlike an exponential ease, which starts at top speed and read as a jerk, it also eases in where the heading jumps. */
 	#turn(quaternion: Quaternion, target: Quaternion, dt: number) {
 		const left = quaternion.angleTo(target);
 		if (dt <= 0 || left < 1e-6) return;

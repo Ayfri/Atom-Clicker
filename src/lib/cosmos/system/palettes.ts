@@ -1,23 +1,18 @@
 import type { GeneratedBody, WorldArchetype } from '#data/systems.js';
 import { createRandom } from '#helpers/random.js';
 
-/** Light, dark and a third color whose role depends on the archetype, see `PALETTES`. */
 export type Palette = readonly [string, string, string];
 
 export interface WorldParams {
 	colors: Palette;
 	/** The two numbers each archetype reads (ranges in `KNOBS`), then the strengths of its two optional features, 0 when the world has none. */
 	knobs: readonly [number, number, number, number];
-	/** Moves every noise, so two worlds of a palette differ. */
 	offset: readonly [number, number, number];
 }
 
 /**
- * The colors and numbers of a world live apart from the shaders that bake them, so the HUD reads them without pulling Three.js into the
- * main bundle.
- *
- * Eight palettes per archetype, picked by the seed and then turned a little in hue and lightness, see `worldParams`. The third color is the
- * province, pale bands, highland, cracks, high ground or lava.
+ * Eight palettes per archetype, picked by the seed and turned a little in hue and lightness (see `worldParams`). The third color is the
+ * province, pale bands, highland, cracks, high ground or lava. They live apart from the shaders so the HUD reads them without Three.js.
  */
 export const PALETTES: Record<WorldArchetype, readonly Palette[]> = {
 	desert: [
@@ -83,11 +78,8 @@ export const PALETTES: Record<WorldArchetype, readonly Palette[]> = {
 };
 
 /**
- * Range of knob A then knob B per archetype: craters and highlands, bands and turbulence, sea level and clouds, cracks and their strength,
- * dunes and bleached poles, lava cracks and lakes. The two optional features (impact basins and ravines on a desert, a crater and rifts on
- * a rocky world, a crater and chaos terrain on ice, plains and calderas on lava, archipelagos and a cyclone on an ocean, storms and jets on
- * a giant) are drawn after these, so the offset and the first two knobs keep their place in the random stream. Their values still follow
- * these ranges, and the palette follows the palette count (`seed % palettes.length`).
+ * Range of knob A then knob B per archetype. The two optional features are drawn after them, so the offset and the first two knobs keep
+ * their place in the random stream.
  */
 const KNOBS: Record<WorldArchetype, readonly [readonly [number, number], readonly [number, number]]> = {
 	desert: [
@@ -116,14 +108,12 @@ const KNOBS: Record<WorldArchetype, readonly [readonly [number, number], readonl
 	],
 };
 
-/** Share of worlds that have each optional feature, and the weakest strength one has. */
 const FEATURE_CHANCE = 0.65;
 const FEATURE_MIN = 0.4;
 /** Most a palette turns in hue (a share of a turn) and in lightness (a ratio) from the picked one, both ways. */
 const HUE_TURN = 0.04;
 const LIGHT_SCALE = 0.15;
 
-/** `hex` with its hue turned by `hue` (a share of a turn) and its lightness scaled by `light`. */
 function retint(hex: string, hue: number, light: number) {
 	const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255);
 	const high = Math.max(r, g, b);
@@ -163,7 +153,7 @@ export function worldParams(archetype: WorldArchetype, seed: number): WorldParam
 	return { colors: [retint(first, hue, light), retint(second, hue, light), retint(third, hue, light)], knobs: [a, b, c, d], offset };
 }
 
-/** The body's own palette color for its orbit line, its dot and its name, the lava palettes start on black crust so theirs is the glow. */
+/** The color of a body's orbit line, dot and name. Lava palettes start on black crust, so theirs is the glow. */
 export const tintOf = ({ archetype, seed }: GeneratedBody) => {
 	const [first, , third] = worldParams(archetype, seed).colors;
 	return archetype === 'lava' ? third : first;

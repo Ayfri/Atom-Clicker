@@ -1,7 +1,4 @@
-/**
- * Features of the generated worlds. Each reads its strength from a uniform of the archetype's shared shader and 0 hides it, so a world
- * without a feature bakes the same shader as one with, at the cost of its noise calls.
- */
+/** Features of the generated worlds. Each reads its strength from a uniform of the archetype's shared shader and 0 hides it, so a world without one still pays its noise calls. */
 import { abs, asin, atan, cos, fract, length, max, mix, mx_fractal_noise_float, mx_noise_float, oneMinus, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { surfacePoint } from '../shading.js';
@@ -10,10 +7,7 @@ type Float = Node<'float'>;
 type Offset = Node<'vec3'>;
 type Rgb = Node<'vec3'>;
 
-/**
- * Strength of the fine grains, which are finer than a texel of the 512 wide bake and would alias there: the baker writes 0 at that width
- * and 1 from 1024. A uniform, so a width change never recompiles a shader.
- */
+/** Strength of the fine grains, finer than a texel of the 512 wide bake and aliasing there: 0 at that width, 1 from 1024. A uniform, so a width change never recompiles a shader. */
 export const grainStrength = uniform(0);
 
 export const fbm = (point: Node<'vec3'>, octaves: number) => mx_fractal_noise_float(point, octaves, 2, 0.5);
@@ -21,24 +15,16 @@ export const fbm = (point: Node<'vec3'>, octaves: number) => mx_fractal_noise_fl
 const latitude = asin(surfacePoint.y);
 const longitude = atan(surfacePoint.z.negate(), surfacePoint.x);
 
-/** A direction on the sphere picked by the world's offset, `k` puts two features of one world apart. */
 const placeOf = (o: Offset, k: number) => vec3(sin(o.x.mul(k)), sin(o.y.mul(k * 1.3)).mul(0.7), cos(o.z.mul(k * 0.7))).normalize();
 
-/**
- * Where the surface is, in spots of half size `along` (around the parallel) and `across` (along the meridian), around a latitude and
- * longitude picked by the offset and `k`. The length is 1 on the spot's edge. The longitude wraps through its sine and cosine, a spot on
- * the seam of the map stays whole.
- */
+/** Surface coordinates in spots of half size `along` (around the parallel) and `across` (along the meridian), around a spot picked by the offset and `k`: length 1 on its edge. The longitude wraps through sine and cosine, so a spot on the map's seam stays whole. */
 function spotAt(o: Offset, k: number, along: Float | number, across: Float | number) {
 	const center = sin(o.x.mul(k)).mul(0.6);
 	const turn = longitude.sub(o.y.mul(k));
 	return vec2(atan(sin(turn), cos(turn)).mul(cos(center)).div(along), latitude.sub(center).div(across));
 }
 
-/**
- * A crater with a bowl, a raised lip and bright rays, its size drawn from the offset between `size` and one and a half times that.
- * `lift` is how much the lip and rays brighten the ground, the pale worlds take less so they stay under the bloom threshold.
- */
+/** A crater with a bowl, a lip and rays, sized from the offset between `size` and 1.5 times that. `lift` brightens the ground, pale worlds take less to stay under the bloom threshold. */
 export function impact(ground: Rgb, o: Offset, k: number, size: number, strength: Float, lift = 0.2) {
 	const away = surfacePoint.sub(placeOf(o, k));
 	const distance = length(away);
@@ -51,13 +37,12 @@ export function impact(ground: Rgb, o: Offset, k: number, size: number, strength
 	return ground.mul(oneMinus(bowl.mul(0.3).mul(strength))).add(max(lip.mul(0.5), rays.mul(0.6)).mul(strength).mul(lift));
 }
 
-/** Rift valleys: thin dark lines where a low-frequency noise crosses zero, so they wind and fork across the whole world. */
 export function rift(ground: Rgb, o: Offset, strength: Float) {
 	const line = abs(fbm(surfacePoint.mul(1.6).add(o.yzx), 2));
 	return ground.mul(oneMinus(oneMinus(smoothstep(0.012, 0.045, line)).mul(strength).mul(0.35)));
 }
 
-/** A cyclone of a water world: two spiral arms around a clear eye, 0 away from it. Its strength is the cloud cover it reaches. */
+/** A cyclone of a water world: two spiral arms around a clear eye. Its strength is the cloud cover it reaches. */
 export function cyclone(o: Offset) {
 	const offset = spotAt(o, 2.9, 0.5, 0.5);
 	const spot = length(offset);
@@ -65,13 +50,12 @@ export function cyclone(o: Offset) {
 	return oneMinus(smoothstep(0.35, 1, spot)).mul(arms.mul(0.6).add(0.4)).mul(smoothstep(0.08, 0.16, spot));
 }
 
-/** Storms of a gas giant as [k, size against the great one]: the great storm and a smaller one elsewhere. */
 const STORMS = [
 	[1.7, 1],
 	[4.1, 0.45],
 ] as const;
 
-/** Anticyclone ovals like Jupiter's Great Red Spot, a pale hollow around a swirling core in the dark and pale colors. `strength` sizes them, 0 for none. */
+/** Anticyclone ovals like Jupiter's Great Red Spot. `strength` sizes them, 0 for none. */
 export function storms(surface: Rgb, dark: Rgb, pale: Rgb, o: Offset, strength: Float) {
 	const present = smoothstep(0, 0.05, strength);
 	return STORMS.reduce<Rgb>((shown, [k, scale]) => {

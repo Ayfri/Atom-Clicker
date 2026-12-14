@@ -23,19 +23,14 @@ import { bandedSurface, rockySurface } from '../surfaces.js';
 import { cyclone, fbm, grainStrength, impact, jets, rift, storms } from './features.js';
 import { type WorldParams, worldParams } from './palettes.js';
 
-/** Texture width by quality, the height is half. */
 export const WORLD_WIDTH = { high: 1024, low: 512 } as const;
 
-/**
- * Texture width of the body the camera orbits, one at a time. A world that fills the screen shows half its texture across the view, so the
- * normal width turns pixelated. A high one costs about 45 MB of GPU memory (4096x2048 RGBA8 with mipmaps), a low one about 11 MB.
- */
+/** Texture width of the body the camera orbits: a world filling the screen shows half its texture across, so the normal width pixelates. About 45 MB of GPU memory each at high, 11 MB at low. */
 export const SHARP_WIDTH = { high: 4096, low: 2048 } as const;
 
-/** `edge()` around a node instead of a number, the sea level and the lava share read from a uniform. */
 const edgeAt = (at: Node<'float'>, value: Node<'float'>, width: number) => smoothstep(at.sub(width), at.add(width), value);
 
-/** The numbers every archetype reads, one set shared by the six shaders so each compiles once and a bake only writes values. */
+/** The numbers every archetype reads, shared by the six shaders so each compiles once and a bake only writes values. */
 interface Uniforms {
 	a: Node<'float'>;
 	b: Node<'float'>;
@@ -49,8 +44,7 @@ interface Uniforms {
 
 /**
  * Albedo of each archetype from `surfacePoint`, in linear color. `o` is the offset, `a` and `b` the knobs and `c` and `d` the strengths of
- * the two optional features, see `KNOBS`. Noise calls per bake (a worley call costs several): desert 10, gas 5, ice 11, lava 10 and a
- * worley, ocean 14, rocky 8 and a worley. A feature adds its noise whether the world has it or not.
+ * the two optional features, see `KNOBS`. A feature adds its noise whether the world has it or not.
  */
 const RECIPES: Record<WorldArchetype, (uniforms: Uniforms) => Node<'vec3'>> = {
 	desert: ({ a: dunesFrequency, b: bleach, c: basins, c0, c1, c2, d: ravines, offset: o }) => {
@@ -74,7 +68,6 @@ const RECIPES: Record<WorldArchetype, (uniforms: Uniforms) => Node<'vec3'>> = {
 		const p = surfacePoint;
 		const base = mix(c0, c1, edge(0, fbm(p.mul(2).add(o), 4), 0.25));
 		const frosted = mix(base, c1, smoothstep(0.6, 0.95, abs(p.y)).mul(0.5));
-		/** Chaos terrain: broken ice stained with the third color in a few large patches. */
 		const stained = mix(frosted, c2, edge(0.3, fbm(p.mul(3.4).add(o.yzx), 2), 0.1).mul(chaos).mul(0.5));
 		const crack = oneMinus(smoothstep(0.015, 0.045, abs(fbm(p.mul(crackScale).add(o.zxy), 3))));
 		const fine = oneMinus(smoothstep(0.01, 0.03, abs(mx_noise_float(p.mul(crackScale.mul(2.3)).add(o.yzx)))));
@@ -83,7 +76,6 @@ const RECIPES: Record<WorldArchetype, (uniforms: Uniforms) => Node<'vec3'>> = {
 	lava: ({ a: crackWidth, b: lakeShare, c: plains, c0, c1, c2, d: calderas, offset: o }) => {
 		const p = surfacePoint;
 		const crack = abs(fbm(p.mul(3.2).add(o), 4));
-		/** Volcanic plains: wide smooth basalt where the cracks thin out. */
 		const basalt = edge(0.1, fbm(p.mul(0.9).add(o.zyx), 2), 0.12).mul(plains);
 		const glow = pow(oneMinus(smoothstep(0, crackWidth, crack)), 2).mul(oneMinus(basalt.mul(0.75)));
 		const grain = mx_noise_float(p.mul(40).add(o)).mul(grainStrength.mul(0.08)).add(1);
@@ -91,13 +83,11 @@ const RECIPES: Record<WorldArchetype, (uniforms: Uniforms) => Node<'vec3'>> = {
 		const vent = mx_worley_noise_float(p.mul(5).add(o.yzx));
 		const active = edgeAt(lakeShare.mul(-0.6).add(0.3), mx_noise_float(p.mul(3).add(o.yzx)), 0.1);
 		const lakes = oneMinus(edge(0.07, vent, 0.02)).mul(active);
-		/** A ring of lava around a vent's lake, glowing like a caldera's rim. */
 		const rim = oneMinus(smoothstep(0.015, 0.045, abs(vent.sub(0.15)))).mul(active).mul(calderas).mul(0.8);
 		return mix(crust, c2, max(max(glow, lakes), rim));
 	},
 	ocean: ({ a: seaLevel, b: cloudThreshold, c: archipelago, c0, c1, c2, d: storm, offset: o }) => {
 		const p = surfacePoint;
-		/** Continents at the low frequency, archipelagos at the high one. */
 		const height = fbm(p.mul(archipelago.mul(1.8).add(1.7)).add(o), 6);
 		const water = mix(c0, c0.mul(1.7), edgeAt(seaLevel.sub(0.08), height, 0.06));
 		const land = mix(c1, c2, edgeAt(seaLevel.add(0.22), height, 0.08));
@@ -114,11 +104,7 @@ const RECIPES: Record<WorldArchetype, (uniforms: Uniforms) => Node<'vec3'>> = {
 	},
 };
 
-/**
- * Bakes the generated worlds into equirectangular textures on the GPU, the way `bakeSurfaces` does for the Solar System: each sphere
- * vertex moves to where its UV points in the map, so fragments evaluate the surface at that spot. The texture stays in video memory, no
- * readback and no file.
- */
+/** Bakes the generated worlds into equirectangular textures on the GPU, like `bakeSurfaces` for the Solar System: each sphere vertex moves to where its UV points in the map. No readback, no file. */
 export class WorldBaker {
 	readonly #camera = new PerspectiveCamera();
 	readonly #geometry = new SphereGeometry(1, 512, 256);
@@ -153,7 +139,7 @@ export class WorldBaker {
 		}
 	}
 
-	/** The caller owns the target, disposing it frees the texture. Mipmaps keep a noisy map from shimmering on a spinning small planet, they cost a third more. */
+	/** The caller owns the target. Mipmaps keep a noisy map from shimmering on a spinning small planet, for a third more memory. */
 	bake(archetype: WorldArchetype, params: WorldParams, width: number) {
 		const start = performance.now();
 		const target = this.#render(archetype, params, width);
@@ -163,7 +149,6 @@ export class WorldBaker {
 
 	#render(archetype: WorldArchetype, { colors: [c0, c1, c2], knobs: [a, b, c, d], offset: [x, y, z] }: WorldParams, width: number) {
 		const target = new RenderTarget(width, width / 2, { depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
-		/** The hardware encodes on write and decodes on sampling, the shaders stay in linear color. */
 		target.texture.colorSpace = SRGBColorSpace;
 		target.texture.wrapS = RepeatWrapping;
 		target.texture.anisotropy = 4;
@@ -184,7 +169,6 @@ export class WorldBaker {
 		return target;
 	}
 
-	/** The materials and the bake sphere, never the targets it handed out. */
 	dispose() {
 		for (const material of this.#materials.values()) material.dispose();
 		this.#materials.clear();

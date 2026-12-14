@@ -5,25 +5,15 @@ import { cone, panel, QUARTER_TURN, revolve, rod, strut } from '../shapes.js';
 import { TURN, UP } from '../space.js';
 import { type Lamp, Lamps } from './lamps.js';
 
-/** The base stands within this many degrees of a body's equator, so it is never in the polar glare of the star. */
+/** The base stands within this many degrees of a body's equator, out of the star's polar glare. */
 const SITE_LATITUDE = 35;
-/** The base fits in a disc of this radius around its origin, in radii of its world. */
 export const BASE_REACH = 0.08;
-/**
- * How far the faceted sphere of a world dips under the true one between its vertices, in radii: a 48x34 sphere (the moons') sags up to
- * `(1 - cos(pi / 48)) + (1 - cos(pi / 68))`. Planets, with 64 segments, sag less.
- */
+/** How far the faceted sphere of a moon (48x34) dips under the true one: `(1 - cos(pi / 48)) + (1 - cos(pi / 68))`. Planets sag less. */
 const FACET_SAG = 0.0032;
-/**
- * Height of the feet of the base's pieces, in radii. The surface curves away from the flat base by `BASE_REACH ** 2 / 2` at the edge of its
- * disc and the facets dip below the true sphere, so a piece that ended at the surface would hover at grazing angles.
- */
+/** Height of the feet of the base's pieces, in radii: the surface curves away from the flat base and the facets dip, so a piece ending at the surface would hover at grazing angles. */
 export const FOOTING = -(BASE_REACH ** 2 / 2 + FACET_SAG);
 
-/**
- * Where the base of a colony stands on its world, as a unit vector out of the world's center. It comes from a stream of the body's seed
- * apart from the surface's and the orbit's, so the same colony always stands in the same place.
- */
+/** Where a colony's base stands on its world, as a unit vector from its center: its own stream of the body's seed, so it always stands in the same place. */
 export const siteOf = (seed: number) => {
 	const random = createRandom(seed + 2);
 	const latitude = MathUtils.degToRad((random() * 2 - 1) * SITE_LATITUDE);
@@ -31,24 +21,21 @@ export const siteOf = (seed: number) => {
 	return new Vector3(Math.cos(latitude) * Math.cos(longitude), Math.sin(latitude), Math.cos(latitude) * Math.sin(longitude));
 };
 
-/** The look of the paint: outposts are another model than the ship, so none of them reads the ship's occlusion volume. */
+/** Outposts are another model than the ship, so none of them reads the ship's occlusion volume. */
 const paint = (base: string, accent: string, extra: Partial<Look> = {}): Look => ({ accent, base, gloss: 0.3, occlusion: false, ...extra });
 
-/** How far a piece of a colony is built when the whole colony piece is at `fraction`, for a part that builds between `from` and `to` of it. */
+/** How far a part that builds between `from` and `to` of its colony piece is built when the piece is at `fraction`. */
 const share = (fraction: number, from: number, to: number) => (fraction >= to ? 1 : Math.max(0, (fraction - from) / (to - from)));
 
-/** Point at `distance` from the axis, `angle` around it, `x` along it. */
 const around = (x: number, distance: number, angle: number) => new Vector3(x, distance * Math.cos(angle), distance * Math.sin(angle));
 
 const STATION_DIAGONALS = [1, 3, 5, 7].map(i => (i * Math.PI) / 4);
 const STATION_SIDES = [0, 1, 2, 3].map(i => i * QUARTER_TURN);
-/** The truss frames, rear to front, each a square 0.05 wide. */
 const TRUSS_FRAMES = [-0.1, -0.15, -0.2, -0.25];
 
-/** A square frame of the truss at `x`. Its z bars are thinner and shorter than its y bars, so the two never share a face at the corners. */
+/** Its z bars are thinner and shorter than its y bars, so the two never share a face at the corners. */
 const squareFrame = (x: number) => [0.025, -0.025].flatMap(offset => [new BoxGeometry(0.006, 0.056, 0.006).translate(x, 0, offset), new BoxGeometry(0.005, 0.006, 0.05).translate(x, offset, 0)]);
 
-/** One diagonal on each face of each bay of the truss, leaning the other way from one face to the next. */
 const bracing = () =>
 	TRUSS_FRAMES.slice(0, -1).flatMap((x, bay) =>
 		STATION_SIDES.map((angle, face) => {
@@ -59,10 +46,7 @@ const bracing = () =>
 		}),
 	);
 
-/**
- * The spine of the station along its spin axis (+X, rear to front): the service module and the truss at the back, the shaft through the
- * hub, the docking node with its ports in front. The longerons start inside the service module, never on its front face.
- */
+/** The spine of the station along its spin axis (+X, rear to front). The longerons start inside the service module, never on its front face. */
 const spine = () => [
 	rod(0.042, -0.3, -0.255, 20),
 	accented(rod(0.044, -0.285, -0.27, 20, true)),
@@ -89,7 +73,6 @@ const spine = () => [
 	]),
 ];
 
-/** The rotating habitat ring: a hub, four spokes, a chamfered ring with a window sleeve and twelve module collars. */
 const ring = () => [
 	rod(0.05, -0.045, 0.045, 24),
 	...[-0.045, 0.035].map(from => accented(rod(0.052, from, from + 0.01, 24, true))),
@@ -112,7 +95,6 @@ const ring = () => [
 	...Array.from({ length: 12 }, (_, i) => accented(panel(0.068, 0.056, 0.012, 0, 0.193, (i * Math.PI) / 6))),
 ];
 
-/** Two solar wings along +-Y: a blanket on each side of a mast, with a gimbal at the root. */
 const wings = () =>
 	[0, Math.PI].flatMap(angle => [
 		panel(0.03, 0.2, 0.003, -0.295, 0.15, angle),
@@ -121,7 +103,7 @@ const wings = () =>
 		accented(panel(0.024, 0.014, 0.014, -0.275, 0.048, angle)),
 	]);
 
-/** Two radiator fins along +-Z, each on a manifold that reaches into the truss. The manifold is shorter than the fin so their ends never share a plane. */
+/** The manifold is shorter than the fin so their ends never share a plane. */
 const fins = () => [QUARTER_TURN, QUARTER_TURN * 3].flatMap(angle => [panel(0.13, 0.11, 0.003, -0.165, 0.095, angle), accented(panel(0.12, 0.02, 0.008, -0.165, 0.035, angle))]);
 
 const STATION_LAMPS: readonly Lamp[] = [
@@ -133,9 +115,8 @@ const STATION_LAMPS: readonly Lamp[] = [
 ];
 
 /**
- * The orbital station of a colony, about as long as the ship, in scene units with the spin axis along X and the origin at the center of the
- * ring (nothing is farther than 0.4 from it). The spine builds first, then the ring that spins around it (`rotor`), the solar wings and
- * the radiators, each from a cyan wireframe to metal. The lamps light once the station is done.
+ * The orbital station of a colony, about as long as the ship: spin axis along X, origin at the center of the ring (nothing is farther
+ * than 0.4 from it). The spine builds first, then the ring (`rotor`), the wings and the radiators. The lamps light once it is done.
  */
 export class Station {
 	readonly group = new Group();
@@ -151,7 +132,6 @@ export class Station {
 		/** 48 windows put a gap center every 4 periods: the 12 collars, a twelfth of a turn apart, sit in the gaps. */
 		ring: new Buildable(ring(), 'r', paint('#e8ebef', '#3d4860', { gloss: 0.25, seams: { rings: [-0.02, 0.02] }, windows: { count: 48, x: [-0.012, 0.012] } })),
 	};
-	/** Holds the ring, which turns around X. */
 	readonly rotor = new Group();
 
 	constructor() {
@@ -159,7 +139,6 @@ export class Station {
 		this.group.add(this.parts.frame.group, this.rotor, this.parts.arrays.group, this.parts.radiators.group, this.lamps.mesh);
 	}
 
-	/** Builds the spine, the ring, the wings and the radiators in that order, a share of the colony piece each. */
 	set(fraction: number) {
 		const { arrays, frame, radiators, ring } = this.parts;
 		frame.set(share(fraction, 0, 0.35));
@@ -170,16 +149,12 @@ export class Station {
 	}
 }
 
-/**
- * Every piece of the base is modeled with its up along local +X, which the rings, circles, windows and cells of the paint are drawn
- * around. Its group turns that onto the base's +Y with a quarter turn around Z (local Y becomes base -X).
- */
+/** Every piece of the base is modeled with its up along local +X, which the paint's rings, circles, windows and cells are drawn around. Its group turns that onto the base's +Y. */
 const UPRIGHT = QUARTER_TURN;
 type Piece = 'berm' | 'habitat' | 'mast' | 'pad' | 'service';
-/** Where each piece stands on the base's ground, as base x and z. */
 const LAYOUT: Readonly<Record<Piece, readonly [x: number, z: number]>> = { berm: [-0.04, -0.006], habitat: [-0.04, -0.006], mast: [-0.022, 0.04], pad: [0.014, 0], service: [0.016, 0.044] };
 
-/** Landing pad: a chamfered slab with its marking ring and an H. The H's crossbar ends inside its bars. */
+/** The H's crossbar ends inside its bars. */
 const pad = () => [
 	revolve(
 		[
@@ -205,7 +180,6 @@ const pad = () => [
 	accented(new BoxGeometry(0.0005, 0.0018, 0.0072).translate(0.00185, 0, 0)),
 ];
 
-/** Fuel farm: two tanks with domed tops, a gantry beside them and a pipe to the pad. */
 const farm = () => [
 	...[1, -1].flatMap(side => [
 		rod(0.0045, FOOTING, 0.011, 16, true).translate(0, 0, side * 0.0055),
@@ -216,13 +190,11 @@ const farm = () => [
 	strut(new Vector3(0.0008, 0, -0.006), new Vector3(0.0008, 0, -0.016), 0.0006),
 ];
 
-/** The two modules of the habitat, their center in the plane of the ground as local y and z. */
 const MODULES = [
 	[0.018, 0.014],
 	[0.004, -0.024],
 ] as const;
 
-/** Dome with a window band and an apex hatch, two modules joined to it by tunnels, and an airlock on the side facing the pad. */
 const habitat = () => [
 	rod(0.011, FOOTING, 0.006, 24, true),
 	new SphereGeometry(0.011, 24, 6, 0, Math.PI * 2, 0, QUARTER_TURN).rotateZ(-QUARTER_TURN).translate(0.006, 0, 0),
@@ -237,7 +209,6 @@ const habitat = () => [
 	accented(new BoxGeometry(0.0035, 0.0006, 0.0035).translate(0.0022, -0.0222, 0)),
 ];
 
-/** Regolith heaped against the dome and the modules. */
 const berm = () => [
 	revolve(
 		[
@@ -260,10 +231,9 @@ const berm = () => [
 	),
 ];
 
-/** Dish, rotated to lean toward the sky from its own axis (+X, the way it faces) and set on top of the mast. */
+/** Leans a dish toward the sky from its own axis (+X, the way it faces) and sets it on top of the mast. */
 const dished = (geometry: BufferGeometry) => geometry.rotateZ(0.6).translate(0.0295, 0.0025, 0);
 
-/** Lattice comms tower: a plinth, three legs braced in four bays, a platform, a dish and an equipment box. */
 const mast = () => {
 	const bays = 4;
 	const level = (i: number) => 0.0012 + (i * (0.034 - 0.0012)) / bays;
@@ -299,7 +269,6 @@ const mast = () => {
 	];
 };
 
-/** The lamps of each piece in its own frame: the pad ring and the gantry light on the pad's piece, the airlock's on the habitat's and the beacon on the mast's. */
 const BASE_LAMPS: Readonly<Record<Piece, readonly Lamp[]>> = {
 	berm: [],
 	habitat: [{ at: new Vector3(0.0052, -0.0222, 0), color: '#ffffff', owner: 1, size: 0.0005 }],
@@ -308,10 +277,7 @@ const BASE_LAMPS: Readonly<Record<Piece, readonly Lamp[]>> = {
 	service: [{ at: new Vector3(0.0162, -0.008, 0), color: '#ffb347', owner: 0, size: 0.0007 }],
 };
 
-/**
- * The surface base of a colony, in units of its world's radius: a landing pad with a fuel farm, a habitat dome with two modules and a
- * berm, and a comms mast. It is a child of the world's mesh, so it turns with the surface.
- */
+/** The surface base of a colony in radii of its world: a landing pad with a fuel farm, a habitat with a berm, and a comms mast. A child of the world's mesh, it turns with the surface. */
 export class Base {
 	readonly group = new Group();
 	readonly lamps: Lamps;
@@ -337,14 +303,12 @@ export class Base {
 		this.group.add(this.lamps.mesh);
 	}
 
-	/** Stands the base on the surface at `normal` of a world of `radius`, pointing away from its center. */
 	place(normal: Vector3, radius: number) {
 		this.group.position.copy(normal).multiplyScalar(radius);
 		this.group.quaternion.setFromUnitVectors(UP, normal);
 		this.group.scale.setScalar(radius);
 	}
 
-	/** Build share of the pad, the habitat and the mast, in that order. The pad's piece also builds the fuel farm, the habitat's the berm. */
 	set([pad, habitat, mast]: readonly [number, number, number]) {
 		const { berm, habitat: dome, mast: tower, pad: slab, service } = this.parts;
 		slab.set(share(pad, 0, 0.6));

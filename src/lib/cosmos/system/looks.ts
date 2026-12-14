@@ -18,7 +18,6 @@ const MOON_CLEARANCE = 1.2;
 /** Every fit leaves this much room, so the strict clearances never sit on a boundary. */
 const MARGIN = 1.05;
 
-/** Star colors by effective temperature in kelvins, the Sun white, cool stars orange and hot ones blue. */
 const STAR_TINTS = [
 	[3000, '#ffb070'],
 	[4000, '#ffd0a0'],
@@ -28,7 +27,6 @@ const STAR_TINTS = [
 	[10000, '#c8d6ff'],
 ] as const;
 
-/** The finish of each archetype: haze and rim in the colors of its air, a gas giant bulges and darkens toward its limb. */
 export function finishOf(archetype: WorldArchetype, [, , third]: Palette): GlobeOptions {
 	switch (archetype) {
 		case 'desert':
@@ -47,9 +45,8 @@ export function finishOf(archetype: WorldArchetype, [, , third]: Palette): Globe
 }
 
 interface Layout {
-	/** AU of each planet, by body index: the planets come first, so a planet's index is its place in the list. */
+	/** AU of each planet by body index: the planets come first, so a planet's index is its place in the list. */
 	au: number[];
-	/** Scene distance of each planet, by body index. */
 	distances: number[];
 	/** Factor on the moons' real distances in planet radii, by planet index. */
 	spreads: number[];
@@ -58,19 +55,16 @@ interface Layout {
 const layouts = new WeakMap<GeneratedSystem, Layout>();
 
 const sceneRadius = ({ radius }: GeneratedBody) => radius * EARTH_RADIUS;
-/** A moon's scene distance from its planet at a spread of 1: its real distance in planet radii. */
 const reach = ({ orbit }: GeneratedBody) => (orbit.distance / AU_PER_EARTH_RADIUS) * EARTH_RADIUS;
 
 /**
- * Planets at their real AU, pushed out where the scene's oversized bodies would meet: a small star's planets sit a fraction of the star's
- * own radius from it, and its giant's moons sweep across the inner planets. In three passes:
- * 1. each planet sits at `sqrt(AU² + clearance²)`, the clearance keeping it and its closest point out of the star: it moves a Sun-like
- *    system's inner planets and nothing past them. Planets also keep a gap of their own radii.
+ * Planets at their real AU, pushed out where the scene's oversized bodies would meet: a small star's planets sit a fraction of its radius
+ * from it, and a giant's moons sweep across the inner planets. In three passes:
+ * 1. each planet sits at `sqrt(AU² + clearance²)`, the clearance keeping it and its closest point out of the star, with a gap of its radii.
  * 2. each moon system takes the Galilean spread, or less where half the gap to its neighbors (the whole way to the star for the innermost)
  *    can't hold it, never below the spread that keeps its innermost moon clear of the planet.
- * 3. the planets are pushed out where even that spread doesn't fit, so every moon system lies within half the gap to its neighbors.
- * The planets keep their order, and a moon's distance only scales with its real one. Belts, asteroids and comets are placed after it, see
- * `sceneDistanceOf`.
+ * 3. the planets are pushed out where even that spread doesn't fit.
+ * The planets keep their order. Belts, asteroids and comets are placed after it, see `sceneDistanceOf`.
  */
 function layoutOf(system: GeneratedSystem): Layout {
 	const cached = layouts.get(system);
@@ -79,7 +73,6 @@ function layoutOf(system: GeneratedSystem): Layout {
 	const planets = system.bodies.filter(body => body.kind === 'planet');
 	const moons = planets.map(planet => system.bodies.filter(body => body.parent === planet.index));
 	const radii = planets.map(sceneRadius);
-	/** Where the farthest moon ends, from its planet. */
 	const extent = (i: number, spread: number) => Math.max(0, ...moons[i].map(moon => reach(moon) * spread + sceneRadius(moon)));
 	const base = planets.map(() => 0);
 	planets.forEach(({ orbit }, i) => {
@@ -109,11 +102,7 @@ function layoutOf(system: GeneratedSystem): Layout {
 	return layout;
 }
 
-/**
- * Scene distance of a place `au` from the star, for what `layoutOf` doesn't place: it runs through the planets' own distances, in a straight
- * line between neighbours (from the star's clearance to the first planet), so a belt between two planets lies between them in the scene too.
- * Past the last planet it grows in proportion to the AU, so it keeps increasing and is never NaN.
- */
+/** Scene distance of a place `au` from the star, for what `layoutOf` doesn't place: linear between the planets' own distances, proportional to the AU past the last. */
 export function sceneDistanceOf(system: GeneratedSystem, au: number) {
 	const { au: orbits, distances } = layoutOf(system);
 	const next = orbits.findIndex(orbit => orbit >= au);
@@ -122,10 +111,7 @@ export function sceneDistanceOf(system: GeneratedSystem, au: number) {
 	return start + ((au - from) / (orbits[next] - from)) * (distances[next] - start);
 }
 
-/**
- * The bodies whose shadow falls on `body`: a giant gets its moons', a moon its planet's and its sibling's, any other planet none. Moons
- * orbit giants only and a giant has one or two (`generateSystem`), so a body has at most two occluders and its shader stays small.
- */
+/** The bodies whose shadow falls on `body`: a giant gets its moons', a moon its planet's and its sibling's. At most two, so the shader stays small. */
 export function occludersOf(body: GeneratedBody, system: GeneratedSystem) {
 	const planet = body.parent ?? body.index;
 	return system.bodies
@@ -133,17 +119,13 @@ export function occludersOf(body: GeneratedBody, system: GeneratedSystem) {
 		.map(other => ({ id: other.id, radius: sceneRadius(other) }));
 }
 
-/**
- * A generated body in the scene's own scale: planets at their real AU and size against the Earth's, so they are as oversized against
- * their orbits as the Solar System's, laid out by `layoutOf`. Moons keep their real distance in planet radii, spread like the Galilean moons.
- * Belts, asteroids and comets orbit the star at `sceneDistanceOf` their AU.
- */
+/** A generated body in the scene's scale: planets laid out by `layoutOf`, moons at their real distance in planet radii spread like the Galilean ones, the rest at `sceneDistanceOf` their AU. */
 export function lookOf(body: GeneratedBody, system: GeneratedSystem): BodyLook {
 	const { archetype, orbit, seed } = body;
 	const occluders = occludersOf(body, system);
 	const finish: GlobeOptions = { ...finishOf(archetype, worldParams(archetype, seed).colors), ...(occluders.length ? { shade: vec3(eclipse(occluders)) } : {}) };
 	const radius = sceneRadius(body);
-	/** The orbit's angles come from the stream apart from the surface's, which starts at `seed`: `orbitAnglesOf` reads them, the scanner reads them too. */
+	/** The orbit's angles come from a stream apart from the surface's (which starts at `seed`), shared with the scanner through `orbitAnglesOf`. */
 	const { inclination, node, perihelion } = orbitAnglesOf(body);
 	if (body.parent !== null)
 		return {
@@ -158,7 +140,6 @@ export function lookOf(body: GeneratedBody, system: GeneratedSystem): BodyLook {
 		};
 	const gas = archetype === 'gas';
 	const random = createRandom(seed + 1);
-	/** The perihelion, which `orbitAnglesOf` took. */
 	random();
 	const tilt = MathUtils.degToRad(random() * (gas ? 30 : 25));
 	const azimuth = random() * TURN;
@@ -179,10 +160,7 @@ export function lookOf(body: GeneratedBody, system: GeneratedSystem): BodyLook {
 	};
 }
 
-/**
- * Radius and color of a star's disc in the Sun's own scale, the tint blends between the table's colors by temperature. A missing
- * temperature (only EZ Aquarii, an M5 dwarf) takes the coolest tint.
- */
+/** Radius and color of a star's disc in the Sun's scale. A missing temperature (only EZ Aquarii) takes the coolest tint. */
 export function starLook({ radius, temperature = 0 }: NearbyStar) {
 	const kelvins = MathUtils.clamp(temperature, STAR_TINTS[0][0], STAR_TINTS.at(-1)![0]);
 	const upper = Math.max(1, STAR_TINTS.findIndex(([at]) => at >= kelvins));
