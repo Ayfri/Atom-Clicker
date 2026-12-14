@@ -9,8 +9,9 @@ import { RealmTypes, type RealmType } from '#data/realms.js';
 import { MAX_UNREAD } from '#data/sites.js';
 import { SKILL_UPGRADES, SYSTEM_SKILLS } from '#data/skillTree.js';
 import { STARS_BY_ID } from '#data/stars.js';
-import { CHARTS_PART, COLONY_PIECE_MS, COLONY_PIECES, SHIELDS } from '#data/starship.js';
+import { CHARTS_PART, COLONY_PIECES, SHIELDS } from '#data/starship.js';
 import { generateSystem, passOf } from '#data/systems.js';
+import { UPGRADES } from '#data/upgrades.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -21,6 +22,7 @@ import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 import { reveals } from '#helpers/reveals.svelte.js';
 import { APP_PRODUCTION_PERCENT, ELECTRONS_PROTONS_REQUIRED, PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
+import { formatDuration } from '#lib/utils.js';
 import { installStore } from '#stores/install.svelte.js';
 import { neutrino } from '#stores/neutrino.svelte.js';
 import type { TooltipPosition } from '#stores/tooltip.svelte.js';
@@ -64,6 +66,9 @@ const FAMILY_MEMBERS = FAMILY_IDS.map(family => ELEMENTS.filter(element => eleme
 /** Identified members of each family. */
 export const familyProgress = () =>
 	FAMILY_MEMBERS.map((members, i) => ({ family: FAMILY_IDS[i], lit: members.filter(z => periodicManager.identifiedSet.has(z)).length, size: members.length }));
+
+const STARSHIP_UPGRADES = Object.values(UPGRADES).filter(({ category }) => category === 'Starship');
+const affordableStarship = () => STARSHIP_UPGRADES.find(upgrade => upgrade.condition?.(gameManager) !== false && !gameManager.upgrades.includes(upgrade.id) && gameManager.canAfford(upgrade.cost));
 
 const colonyHere = () => galaxyManager.colonies.find(({ star }) => star === galaxyManager.visiting);
 
@@ -206,6 +211,19 @@ export const HINTS: Hint[] = [
 		targets: ['[data-hint="generator-elements"]'],
 		text: `Every element you identify boosts the generators made of it, +${ELEMENT_GENERATOR_PERCENT}% each.`,
 		title: 'Element affinities',
+	},
+	{
+		done: () => STARSHIP_UPGRADES.some(({ id }) => gameManager.upgrades.includes(id)),
+		id: 'atoms:ship-speed',
+		placement: 'right',
+		realm: RealmTypes.ATOMS,
+		show: () => affordableStarship() !== undefined,
+		/** The section lives under the Protons and Electrons tabs, so the tab of the level to buy stands in while the Atoms tab is open. */
+		get targets() {
+			return ['[data-hint="starship-upgrades"]', `[data-hint="upgrades-${affordableStarship()?.cost.currency}"]`, '[data-hint="upgrades-tab"]'];
+		},
+		text: 'Protons and Electrons now shorten flights and colony builds.',
+		title: 'Faster ship',
 	},
 	{
 		done: () => gameManager.skillUpgrades.includes('colonyAutoProtonize'),
@@ -490,7 +508,9 @@ export const HINTS: Hint[] = [
 		realm: 'system',
 		show: () => colonyHere()?.pieces.length === 0,
 		targets: ['[data-hint="system-build"]'],
-		text: `Each piece of the colony takes ${COLONY_PIECE_MS / 60_000} minutes to build. The ${COLONY_PIECES[0].name} comes first: it scans the system for worlds to survey.`,
+		get text() {
+			return `Each piece of the colony takes ${formatDuration(galaxyManager.pieceTime())} to build. The ${COLONY_PIECES[0].name} comes first: it scans the system for worlds to survey.`;
+		},
 		title: COLONY_PIECES[0].name,
 	},
 	{

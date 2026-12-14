@@ -7,7 +7,6 @@
 		CHARTS_NEEDED,
 		CHARTS_PART,
 		DRIVE,
-		FIRST_FLIGHT_MS,
 		flightLabel,
 		flightLeft,
 		flightProgress,
@@ -448,7 +447,7 @@
 			<p class="text-xs text-white/70">Click or hold a part to build it</p>
 		{/if}
 		{#if !galaxyManager.shipReady}
-			<p class="text-xs text-white/50">First flight: {flightLabel(FIRST_FLIGHT_MS)}, up to {DRIVE.reach} light-years</p>
+			<p class="text-xs text-white/50">First flight: {flightLabel(galaxyManager.flightTimeFrom('sol', 'tau_ceti'))}, up to {DRIVE.reach} light-years</p>
 		{:else if flight}
 			<p class="text-xs text-cosmos-workshop">In flight to {STARS_BY_ID[flight.to].name}, {formatDuration(flightLeft(flight, now))} left</p>
 			<span

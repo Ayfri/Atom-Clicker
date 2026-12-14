@@ -135,6 +135,8 @@ class GalaxyManager {
 	/** Body indices surveyed at each colony star, in survey order, the colony world included. */
 	surveyed = $state.raw<Record<string, number[]>>({});
 	tested = $state.raw<ShieldId[]>([]);
+	/** Share of the base time the speed-up upgrades leave, set by `GameManager.svelte.ts`. A running flight or piece keeps the time it started with. */
+	timeFactor = $state.raw<(stat: 'colony_build_time' | 'flight_time') => number>(() => 1);
 	trip = $state.raw<GalaxyTrip | null>(null);
 
 	/** Counted in tick time like `radiationManager.ionizeHold`: offline progress never ticks, so time away adds nothing. Not saved. */
@@ -244,7 +246,16 @@ class GalaxyManager {
 	}
 
 	flightTime(starId: string): number {
-		return flightMs(this.location, starId, this.homes);
+		return this.flightTimeFrom(this.location, starId);
+	}
+
+	flightTimeFrom(from: string, to: string): number {
+		return flightMs(from, to, this.homes, this.timeFactor('flight_time'));
+	}
+
+	/** What a piece bought now takes. */
+	pieceTime(): number {
+		return Math.round(COLONY_PIECE_MS * this.timeFactor('colony_build_time'));
 	}
 
 	launch(starId: string, now: number): boolean {
@@ -272,7 +283,7 @@ class GalaxyManager {
 		const { price } = COLONY_PIECES[colony.pieces.length];
 		if (currenciesManager.getAmount(price.currency) < price.amount) return false;
 		currenciesManager.remove(price.currency, price.amount);
-		this.colonies = this.colonies.map(entry => (entry === colony ? { ...entry, pieces: [...entry.pieces, { at: now, ms: COLONY_PIECE_MS }] } : entry));
+		this.colonies = this.colonies.map(entry => (entry === colony ? { ...entry, pieces: [...entry.pieces, { at: now, ms: this.pieceTime() }] } : entry));
 		return true;
 	}
 

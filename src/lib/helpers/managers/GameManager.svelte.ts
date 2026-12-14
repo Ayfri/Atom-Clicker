@@ -1179,5 +1179,6 @@ export class GameManager {
 }
 
 export const gameManager = new GameManager();
+galaxyManager.timeFactor = stat => gameManager.effects.value(stat, 1, gameManager);
 cosmosManager.currencyBoost = () => gameManager.getCurrencyBoostMultiplier(CurrenciesTypes.STARLIGHT);
 numberNotation.read = () => gameManager.settings.display.notation;

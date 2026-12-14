@@ -81,13 +81,15 @@ export const FIRST_FLIGHT_MS = 6 * 3_600_000;
 /** A jump back to a home system takes this long whatever the distance, the route is already known. */
 export const HOP_MS = 45_000;
 
-/** The leaderboard audit reads these: once released the reach never goes down and a flight time never goes up. `msPerLy` makes Tau Ceti exactly `FIRST_FLIGHT_MS`. */
+/** The leaderboard audit reads these: once released the reach never goes down and a flight time never goes up. `msPerLy` makes Tau Ceti exactly `FIRST_FLIGHT_MS` before any speed-up. */
 const DRIVES = {
 	orion: { msPerLy: FIRST_FLIGHT_MS / STARS_BY_ID.tau_ceti.distance, name: 'Orion', reach: 12, title: 'Nuclear pulse drive' },
 } as const satisfies Record<string, Drive>;
 export const DRIVE = DRIVES.orion;
 
-export const flightMs = (from: string, to: string, homes: readonly string[]) => (homes.includes(to) ? HOP_MS : Math.round(DRIVE.msPerLy * starDistance(from, to)));
+/** `factor` is the speed-up upgrades' share of the base time, a hop home is never sped up. */
+export const flightMs = (from: string, to: string, homes: readonly string[], factor = 1) =>
+	homes.includes(to) ? HOP_MS : Math.round(DRIVE.msPerLy * starDistance(from, to) * factor);
 
 /**
  * The charted stars of a supported kind linked to Sol by a chain of such stars, each hop within `DRIVE.reach`, in catalogue order. A save
@@ -131,7 +133,7 @@ export const mastReadyAt = (pieces: readonly GalaxyColonyPiece[]) => readyAt(pie
 export const isBuilt = (pieces: readonly GalaxyColonyPiece[], now: number) =>
 	pieces.length === COLONY_PIECES.length && pieces.every(({ at, ms }) => at + ms <= now);
 
-/** The audit keeps its own floor for a piece time (`PIECE_MS_FLOOR`), so a change here doesn't move what it accepts. */
+/** The time of a piece before Prefab Modules. The audit keeps its own floor for it (`PIECE_MS_FLOOR`), so a change here doesn't move what it accepts. */
 export const COLONY_PIECE_MS = 5 * 60_000;
 /** The shortest trip. The audit reads the live value to bound how fast a system is surveyed, so it never goes up. */
 export const MOON_TRIP_MS = 60_000;

@@ -27,6 +27,7 @@ import {
 } from '#data/starship.js';
 import { bearingAt } from '#data/systemLayout.js';
 import { generateSystem, passOf } from '#data/systems.js';
+import { UPGRADES } from '#data/upgrades.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -35,6 +36,7 @@ import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 import { loadSavedState, SAVE_KEY, serializeSaveState, validateAndRepairGameState } from '#helpers/save/saves.js';
+import { ELECTRONS_PROTONS_REQUIRED } from '#lib/constants.js';
 import type { GalaxyColony, GalaxyState } from '#lib/types/game.js';
 import { floodReactor, payEveryPart } from '../../../../tests/galaxyFixtures.js';
 import { useMemoryStorage } from '../../../../tests/memoryStorage.js';
@@ -2008,5 +2010,94 @@ describe('loadState sanitising', () => {
 		expect(galaxyManager.getState()).toEqual({ ...EMPTY, introSeen: true });
 		galaxyManager.loadState({} as GalaxyState);
 		expect(galaxyManager.getState()).toEqual(EMPTY);
+	});
+});
+
+describe('speed-ups', () => {
+	const levels = (family: string, count: number) => Array.from({ length: count }, (_, i) => `${family}_${i + 1}`);
+	const FLIGHT = [...levels('proton_pulse_yield', 5), ...levels('electron_drive_tuning', 3)];
+	const PREFAB = levels('electron_prefab_modules', 2);
+	const FASTEST = 0.9 ** 5 * 0.85 ** 3;
+
+	const buy = (id: string) => {
+		const { cost } = UPGRADES[id];
+		currenciesManager.add(cost.currency, cost.amount);
+		expect(gameManager.purchaseUpgrade(id)).toBe(true);
+	};
+
+	test('are hidden until the shipyard is unlocked and bought one level after the other', () => {
+		periodicManager.identified = [SHIPYARD_ELEMENTS[0]];
+		for (const id of [...FLIGHT, ...PREFAB]) expect(UPGRADES[id].condition!(gameManager)).toBe(false);
+		periodicManager.identified = ALL_ELEMENTS;
+		expect(UPGRADES.proton_pulse_yield_1.condition!(gameManager)).toBe(true);
+		expect(UPGRADES.proton_pulse_yield_2.condition!(gameManager)).toBe(false);
+		buy('proton_pulse_yield_1');
+		expect(UPGRADES.proton_pulse_yield_2.condition!(gameManager)).toBe(true);
+	});
+
+	test('every flight level shortens Tau Ceti to the floor of the audit, and a hop home stays HOP_MS', () => {
+		readyShip();
+		expect(galaxyManager.flightTime('tau_ceti')).toBe(FIRST_FLIGHT_MS);
+		FLIGHT.forEach(buy);
+		expect(galaxyManager.flightTime('tau_ceti')).toBe(Math.round(FIRST_FLIGHT_MS * FASTEST));
+		expect(galaxyManager.flightTimeFrom('sol', 'tau_ceti')).toBe(galaxyManager.flightTime('tau_ceti'));
+		landAndFound('tau_ceti', T);
+		expect(galaxyManager.flightTime('sol')).toBe(HOP_MS);
+		expect(galaxyManager.flightTime('epsilon_indi')).toBe(Math.round(DRIVE.msPerLy * starDistance('tau_ceti', 'epsilon_indi') * FASTEST));
+	});
+
+	test('a flight under way keeps its arrival when a level is bought, through a save and a load too', () => {
+		readyShip();
+		galaxyManager.launch('tau_ceti', T);
+		const { arrivesAt } = galaxyManager.flight!;
+		FLIGHT.forEach(buy);
+		expect(galaxyManager.flight!.arrivesAt).toBe(arrivesAt);
+		const state = structuredClone(galaxyManager.getState());
+		gameManager.resetLayer(4);
+		galaxyManager.loadState(state);
+		expect(galaxyManager.flight!.arrivesAt).toBe(arrivesAt);
+		galaxyManager.tick(T + 2 * DAY);
+		expect(galaxyManager.landed).toEqual({ at: arrivesAt, star: 'tau_ceti' });
+	});
+
+	test('a piece bought after both Prefab Modules takes 75 s, an earlier one keeps its 300 s, and the Colonists are paid once', () => {
+		landAndFound('tau_ceti', T);
+		starlight();
+		expect(galaxyManager.buildPiece(T)).toBe(true);
+		PREFAB.forEach(buy);
+		const times = [T + PIECE, T + PIECE + 75_000, T + PIECE + 150_000];
+		times.forEach(at => expect(galaxyManager.buildPiece(at)).toBe(true));
+		expect(galaxyManager.colonies[0].pieces.map(({ ms }) => ms)).toEqual([PIECE, 75_000, 75_000, 75_000]);
+		const found = earned();
+		const last = times[2] + 75_000;
+		galaxyManager.tick(last - 1);
+		expect(galaxyManager.systems).toBe(0);
+		galaxyManager.tick(last);
+		galaxyManager.tick(last + DAY);
+		expect(galaxyManager.systems).toBe(1);
+		expect(earned()).toBe(found + COLONY_COLONISTS);
+	});
+
+	test('survive every prestige layer, and the pieces of the build hint follow the live time', () => {
+		readyShip();
+		PREFAB.forEach(buy);
+		FLIGHT.forEach(buy);
+		currenciesManager.add(CurrenciesTypes.PROTONS, ELECTRONS_PROTONS_REQUIRED);
+		expect(gameManager.electronize()).toBe(true);
+		expect(galaxyManager.pieceTime()).toBe(PIECE * 0.25);
+		expect(galaxyManager.flightTimeFrom('sol', 'tau_ceti')).toBe(Math.round(FIRST_FLIGHT_MS * FASTEST));
+		expect(HINTS.find(({ id }) => id === 'system:build')!.text).toContain('1m 15s');
+	});
+
+	test('the ship-speed hint shows for an affordable level once the shipyard is open and is done once one is owned', () => {
+		const hint = HINTS.find(({ id }) => id === 'atoms:ship-speed')!;
+		periodicManager.identified = [];
+		currenciesManager.add(CurrenciesTypes.ELECTRONS, UPGRADES.electron_prefab_modules_1.cost.amount);
+		expect(hint.show!()).toBe(false);
+		periodicManager.identified = ALL_ELEMENTS;
+		expect(hint.show!()).toBe(true);
+		expect(hint.done!()).toBe(false);
+		buy('electron_prefab_modules_1');
+		expect(hint.done!()).toBe(true);
 	});
 });

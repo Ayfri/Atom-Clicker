@@ -515,7 +515,7 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 	}
 	/**
 	 * Colonies are never lost, so the founding count only grows, and each founding is a flight to a new star, never faster than
-	 * `MIN_NEW_FLIGHT_MS`. Server time bounds it, so the client clock margins of the shipyard rules don't help a forger here.
+	 * `MIN_NEW_FLIGHT_MS`, the shortest flight with every speed-up owned. Server time bounds it, so the client clock margins of the shipyard rules don't help a forger here.
 	 */
 	if (sameLineage && typeof previousSnapshot.colonies === 'number') {
 		const growth = colonies - previousSnapshot.colonies;

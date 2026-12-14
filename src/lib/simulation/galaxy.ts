@@ -4,7 +4,7 @@ import { bestTuning, ELEMENTS, lightCost } from '#data/elements.js';
 import { getRadiationUpgradePrice, RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 import { reactorCeiling } from '#data/rods.js';
 import { STARS_BY_ID } from '#data/stars.js';
-import { CHARTS_PART, COLONY_PIECES, flightMs, HOP_MS, PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIELDS, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
+import { CHARTS_PART, COLONY_PIECES, HOP_MS, PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIELDS, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -236,7 +236,7 @@ export class GalaxyBot {
 			let arrival = reachable.includes(star) ? galaxyManager.flightTime(star) : Infinity;
 			let leg = star;
 			for (const home of homes) {
-				const viaHome = HOP_MS + flightMs(home, star, homes);
+				const viaHome = HOP_MS + galaxyManager.flightTimeFrom(home, star);
 				if (home !== location && viaHome < arrival && galaxyManager.reachableFrom(home).includes(star)) {
 					arrival = viaHome;
 					leg = home;

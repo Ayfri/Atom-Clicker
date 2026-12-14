@@ -33,10 +33,14 @@ import type { GalaxyColony, GalaxyState, GameState } from '#lib/types/game.js';
 export type AuditedGalaxy = Pick<GalaxyState, 'charts' | 'colonies' | 'parts' | 'shields' | 'studies' | 'surveyed' | 'tested'>;
 
 /**
- * The shortest piece time the game ever gave, a literal on purpose: it never follows `COLONY_PIECE_MS` up. A speed upgrade lowers it, it never
- * goes up. `STUDY_MS` and `MOON_TRIP_MS` are read live and follow the same rule, because the survey and study bounds divide by them.
+ * Share of the base flight time left by every Pulse Yield and Drive Tuning level together (0.9^5 * 0.85^3 = 0.3626), a literal on purpose.
+ * Proton and Electron prices need no budget: nothing bounds those currencies, so a forged owner only reaches this floor. A stronger level means
+ * lowering it first, or honest saves are refused. `STUDY_MS` and `MOON_TRIP_MS` are read live and never go up.
  */
-const PIECE_MS_FLOOR = 5 * 60_000;
+export const MIN_FLIGHT_FACTOR = 0.36;
+
+/** The piece time with both Prefab Modules levels (300 s * 0.25 = 75 s), a literal on purpose: it never follows `COLONY_PIECE_MS` up. */
+export const PIECE_MS_FLOOR = 60_000;
 
 /** Frozen at the parts and chart targets that existed when colonies shipped: a later one never applies to colonies already founded. Prices are read live. */
 const COLONY_PARTS: readonly PaidPartId[] = [
@@ -59,9 +63,9 @@ const COLONY_PARTS: readonly PaidPartId[] = [
 ];
 const COLONY_CHARTS: readonly string[] = ['alpha_centauri', 'barnards_star', 'sirius', 'epsilon_eridani', 'epsilon_indi', 'tau_ceti'];
 
-const flight = (from: string, to: string) => flightMs(from, to, []);
+const flight = (from: string, to: string) => flightMs(from, to, [], MIN_FLIGHT_FACTOR);
 
-/** Fastest flight that can found a colony from any chart target. A founding is a flight to a star that was never a home, so it never takes `HOP_MS`. */
+/** Fastest flight that can found a colony from any chart target, with every speed-up. A founding is a flight to a star that was never a home, so it never takes `HOP_MS`. */
 export const MIN_NEW_FLIGHT_MS = Math.min(
 	...STAR_CHART_TARGETS.flatMap(to => ['sol', ...STAR_CHART_TARGETS].filter(from => from !== to).map(from => flight(from, to))),
 );

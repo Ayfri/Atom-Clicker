@@ -19,6 +19,7 @@ import {
 	STAR_CHART_TARGETS,
 } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
+import { UPGRADES } from '#data/upgrades.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -123,6 +124,21 @@ describe('the path to two colonies', () => {
 		const now = gameManager.clock();
 		const state = JSON.parse(JSON.stringify(gameManager.getCurrentState())) as GameState;
 		expect(galaxyIssues(state, now, readGalaxy(state.galaxy))).toEqual([]);
+	}, 120_000);
+
+	test('with every speed-up owned the bot flies and builds at the shortened times, and the audit accepts the colony', () => {
+		const speedUps = ['proton_pulse_yield', 'electron_drive_tuning', 'electron_prefab_modules'];
+		gameManager.upgrades = Object.keys(UPGRADES).filter(id => speedUps.some(family => id.startsWith(family)));
+		for (const id of PAID_PART_IDS) grant(id);
+		currenciesManager.add(STARLIGHT, 5.2e16);
+		const bot = new GalaxyBot();
+		let flight: GalaxyFlight | null = null;
+		play(bot, () => galaxyManager.systems === 1, 100_000, () => (flight ??= galaxyManager.flight));
+
+		expect(flight!.arrivesAt - flight!.departedAt).toBe(flightMs('sol', 'epsilon_indi', ['sol'], 0.9 ** 5 * 0.85 ** 3));
+		expect(galaxyManager.colonies[0].pieces.map(({ ms }) => ms)).toEqual(COLONY_PIECES.map(() => 75_000));
+		const state = JSON.parse(JSON.stringify(gameManager.getCurrentState())) as GameState;
+		expect(galaxyIssues(state, gameManager.clock(), readGalaxy(state.galaxy))).toEqual([]);
 	}, 120_000);
 });
 

@@ -14,7 +14,7 @@
 	import { clamp } from '#helpers/math.js';
 	import { bloomPurchase, buyAllFamilies } from '#helpers/upgradeFx.js';
 	import { autoUpgradeManager } from '#stores/autoUpgrade.svelte.js';
-	import { Bot, ChevronDown, Eye, EyeOff, Factory, MousePointerClick, ShieldCheck, TrendingUp, Wrench, Zap } from '@lucide/svelte';
+	import { Bot, ChevronDown, Eye, EyeOff, Factory, MousePointerClick, Rocket, ShieldCheck, TrendingUp, Wrench, Zap } from '@lucide/svelte';
 	import { untrack } from 'svelte';
 
 	const CATEGORY_ICONS = {
@@ -24,6 +24,7 @@
 		Generators: Factory,
 		Production: TrendingUp,
 		'Stability Field': ShieldCheck,
+		Starship: Rocket,
 		Utility: Wrench,
 	} as const satisfies Record<UpgradeCategory, typeof Factory>;
 
@@ -40,7 +41,7 @@
 	const showElectrons = $derived(gameManager.electrons > 0 || gameManager.totalElectronizesAllTime > 0 || hasElectronUpgrades);
 
 	const currencyTabs = $derived(
-		[CurrenciesTypes.ATOMS, ...(showProtons ? [CurrenciesTypes.PROTONS] : []), ...(showElectrons ? [CurrenciesTypes.ELECTRONS] : [])].map(id => ({ id, title: CURRENCIES[id].name })),
+		[CurrenciesTypes.ATOMS, ...(showProtons ? [CurrenciesTypes.PROTONS] : []), ...(showElectrons ? [CurrenciesTypes.ELECTRONS] : [])].map(id => ({ hint: `upgrades-${id}`, id, title: CURRENCIES[id].name })),
 	);
 
 	const hasAutomation = $derived(gameManager.effects.has('auto_upgrade'));
@@ -178,7 +179,7 @@
 					{@const open = !collapsed[key]}
 					{@const Icon = CATEGORY_ICONS[group.category]}
 					{@const buyable = realmManager.live(RealmTypes.ATOMS, () => group.views.filter(view => view.affordable).length)}
-					<section class="flex flex-col gap-1.5">
+					<section class="flex flex-col gap-1.5" data-hint={group.category === 'Starship' ? 'starship-upgrades' : undefined}>
 						<button
 							aria-expanded={open}
 							class="-mb-2 flex min-h-10 cursor-pointer items-center gap-1.5 text-start text-[11px] font-semibold tracking-wider text-white/60 uppercase"

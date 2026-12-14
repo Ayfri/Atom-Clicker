@@ -25,7 +25,9 @@ const ADD_TOTALS: Partial<Record<EffectStat, (value: number) => string>> = {
 const MUL_LABELS: Partial<Record<EffectStat, string>> = {
 	chromatic_damage: 'colored photon damage',
 	click: 'click power',
+	colony_build_time: 'colony piece build time',
 	electron_gain: 'electrons from Electronize',
+	flight_time: 'flight time',
 	global: 'production',
 	power_up_duration: 'power-up duration',
 	power_up_interval: 'power-up interval',

@@ -40,12 +40,15 @@ import { IONIZE_CPM, IONIZE_CPM_STEP, IONIZE_HOLD_SECONDS, radiationManager } fr
 import { measureRunBounds } from '#helpers/audit/runBounds.js';
 import { statsConfig } from '#helpers/stats.js';
 import { GENERATOR_COST_MULTIPLIER, PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
-import { MIN_NEW_FLIGHT_MS } from '#lib/server/audit/galaxyAudit.server.js';
+import { MIN_FLIGHT_FACTOR, MIN_NEW_FLIGHT_MS, PIECE_MS_FLOOR } from '#lib/server/audit/galaxyAudit.server.js';
 import { CLOCK_TOLERANCE_MS, DATE_TOLERANCE_MS } from '#lib/server/audit/guards.server.js';
 import { auditScore, inspectScore, keptSpending, type PreviousScore, runSpending, type ScoreAudit, type ScoreInspection } from '#lib/server/audit/scoreAudit.server.js';
-import type { GalaxyColony, GameState } from '#lib/types/game.js';
+import type { EffectStat, GalaxyColony, GameState } from '#lib/types/game.js';
 import { floodReactor, payEveryPart } from '../../../../tests/galaxyFixtures.js';
 import { playHonestRun } from '../../../../tests/simulatedRun.js';
+
+/** The flight time the audit allows, with every speed-up owned. */
+const fast = (from: string, to: string) => flightMs(from, to, [], MIN_FLIGHT_FACTOR);
 
 /** The bot plays on a clock starting at 0, its states are moved to a real date so the date checks see a plausible save. */
 const OFFSET = Date.UTC(2026, 0, 1);
@@ -989,7 +992,7 @@ describe('galaxy', () => {
 				const [first, second] = state.galaxy.colonies[0].pieces;
 				second.at = first.at + first.ms - CLOCK_TOLERANCE_MS - 1;
 			}],
-			['a piece built faster than the floor', 'systems', state => (state.galaxy.colonies[0].pieces[0].ms = COLONY_PIECE_MS - 1)],
+			['a piece built faster than the floor', 'systems', state => (state.galaxy.colonies[0].pieces[0].ms = PIECE_MS_FLOOR - 1)],
 			['a colony settled with three pieces', 'systems', state => {
 				const colony = state.galaxy.colonies[0];
 				colony.pieces = colony.pieces.slice(0, 3);
@@ -1049,9 +1052,34 @@ describe('galaxy', () => {
 	/** Each rule refuses one step past its limit and passes at it. */
 	describe('limits', () => {
 		test('the first colony may predate the flight by the date margin and no more', () => {
-			const first = (offset: number) => (state: GameState) => shift(state.galaxy.colonies[0], state.startDate + FIRST_FLIGHT_MS - DATE_TOLERANCE_MS + offset);
+			const first = (offset: number) => (state: GameState) => shift(state.galaxy.colonies[0], state.startDate + fast('sol', 'tau_ceti') - DATE_TOLERANCE_MS + offset);
 			expect(issuesOf(first(0))).toEqual([]);
 			expect(issuesOf(first(-1))).toContain('systems');
+		});
+
+		test('the first flight may be as short as every speed-up makes it, and no shorter', () => {
+			expect(fast('sol', 'tau_ceti')).toBe(Math.round(FIRST_FLIGHT_MS * MIN_FLIGHT_FACTOR));
+			const flown = (ms: number) => (state: GameState) => shift(state.galaxy.colonies[0], state.startDate + ms - DATE_TOLERANCE_MS);
+			expect(issuesOf(flown(Math.round(FIRST_FLIGHT_MS * 0.3626)))).toEqual([]);
+			expect(issuesOf(flown(Math.round(FIRST_FLIGHT_MS * 0.3)))).toContain('systems');
+		});
+
+		test('a piece may take the 75 s of both Prefab Modules levels, the audit floor is 60 s', () => {
+			const piece = (ms: number) => (state: GameState) => (state.galaxy.colonies[0].pieces[0].ms = ms);
+			expect(issuesOf(piece(COLONY_PIECE_MS * 0.25))).toEqual([]);
+			expect(issuesOf(piece(PIECE_MS_FLOOR))).toEqual([]);
+			expect(issuesOf(piece(PIECE_MS_FLOOR - 1))).toContain('systems');
+		});
+
+		/** The floors hold the product of every speed-up level, a stronger level or a new one has to lower them first. */
+		test('the floors sit under the strongest speed-ups the game sells', () => {
+			const product = (stat: EffectStat) =>
+				Object.values(UPGRADES)
+					.flatMap(({ effects }) => effects)
+					.filter(effect => effect.stat === stat)
+					.reduce((total, { amount }) => total * (amount as number), 1);
+			expect(product('flight_time')).toBeGreaterThanOrEqual(MIN_FLIGHT_FACTOR);
+			expect(COLONY_PIECE_MS * product('colony_build_time')).toBeGreaterThanOrEqual(PIECE_MS_FLOOR);
 		});
 
 		test('a colony may be founded up to the date margin past the server clock and no later', () => {
@@ -1062,8 +1090,8 @@ describe('galaxy', () => {
 
 		test('a colony follows the previous one by the fastest way out of it, a hop home first included', () => {
 			const [, indi] = fixture.state.galaxy.colonies;
-			const direct = flightMs('epsilon_indi', 'epsilon_eridani', []);
-			const viaTau = HOP_MS + flightMs('tau_ceti', 'epsilon_eridani', []);
+			const direct = fast('epsilon_indi', 'epsilon_eridani');
+			const viaTau = HOP_MS + fast('tau_ceti', 'epsilon_eridani');
 			/** The test only tells the two ways apart when the hop home is the faster one. */
 			expect(viaTau).toBeLessThan(direct);
 			const third = (offset: number) => (state: GameState) => shift(state.galaxy.colonies[2], indi.at + viaTau - DATE_TOLERANCE_MS + offset);
@@ -1071,7 +1099,7 @@ describe('galaxy', () => {
 			expect(issuesOf(third(-1))).toContain('systems');
 
 			const second = (offset: number) => (state: GameState) =>
-				shift(state.galaxy.colonies[1], state.galaxy.colonies[0].at + flightMs('tau_ceti', 'epsilon_indi', []) - DATE_TOLERANCE_MS + offset);
+				shift(state.galaxy.colonies[1], state.galaxy.colonies[0].at + fast('tau_ceti', 'epsilon_indi') -DATE_TOLERANCE_MS + offset);
 			expect(issuesOf(second(0))).toEqual([]);
 			expect(issuesOf(second(-1))).toContain('systems');
 		});
