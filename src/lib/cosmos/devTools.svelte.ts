@@ -3,8 +3,8 @@ import { CurrenciesTypes } from '#data/currencies.js';
 import { ELEMENTS } from '#data/elements.js';
 import { ROD_TIERS, RODS_ELEMENT } from '#data/rods.js';
 import { CHAINS, FORGED_BY } from '#data/sites.js';
-import { STARS_BY_ID } from '#data/stars.js';
-import { COLONY_PIECES, isBuilt, PAID_PART_IDS, PAID_PARTS, PART_IDS, type PartId, SHIELDS, type ShieldId, STAR_CHART_TARGETS } from '#data/starship.js';
+import { NEARBY_STARS, STARS_BY_ID } from '#data/stars.js';
+import { COLONY_PIECES, type DriveId, isBuilt, PAID_PART_IDS, PAID_PARTS, PART_IDS, type PartId, SHIELDS, type ShieldId, STAR_CHART_TARGETS } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -181,6 +181,19 @@ export function parkAt(star: string) {
 	galaxyManager.body = null;
 	galaxyManager.location = star;
 	galaxyManager.landed = null;
+}
+
+/** Measures, for free, every star within range of Sol and the settled colonies. */
+export function measureAll() {
+	for (let next = NEARBY_STARS.find(({ id }) => galaxyManager.measurable(id)); next; next = NEARBY_STARS.find(({ id }) => galaxyManager.measurable(id))) {
+		currenciesManager.add(CurrenciesTypes.STARLIGHT, galaxyManager.chartPrice(next.id));
+		galaxyManager.measure(next.id);
+	}
+}
+
+/** Fits a drive without its gas giant or Colonists. */
+export function ownDrive(id: DriveId) {
+	if (!galaxyManager.drives.includes(id)) galaxyManager.drives = [...galaxyManager.drives, id];
 }
 
 /** Readies the ship, then completes the system of every star of the frontier and parks the ship back where it was. */

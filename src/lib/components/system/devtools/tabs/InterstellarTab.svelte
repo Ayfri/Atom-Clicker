@@ -5,7 +5,7 @@
 	import { HINTS } from '#data/hints.js';
 	import { ROD_MATERIALS } from '#data/rods.js';
 	import { SKILL_UPGRADES, SYSTEM_SKILLS } from '#data/skillTree.js';
-	import { STARS_BY_ID } from '#data/stars.js';
+	import { NEARBY_STARS, STARS_BY_ID } from '#data/stars.js';
 	import { CHARTS_NAME, CHARTS_PART, COLONY_PIECES, flightLabel, PAID_PARTS, PART_IDS, SHIELD_HOLD_MS, SHIELD_IDS, SHIELDS } from '#data/starship.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -24,6 +24,8 @@
 		landNow,
 		launchShip,
 		locateSignals,
+		measureAll,
+		ownDrive,
 		ownShield,
 		parkAt,
 		readyShip,
@@ -81,6 +83,7 @@
 	const readouts = $derived([
 		['Ship', `${shipBuilt} / ${PART_IDS.length} parts, ${galaxyManager.charts.length} charts${nextPart ? `, next ${nextPart === 'charts' ? CHARTS_NAME : PAID_PARTS[nextPart].name}` : ''}`],
 		['Where', where],
+		['Drive', `${galaxyManager.drive.name}, reach ${galaxyManager.drive.reach} ly, ${galaxyManager.charts.length - galaxyManager.shipCharts} stars measured from the map`],
 		['Systems', `${galaxyManager.systems} settled / ${galaxyManager.colonies.length} founded`],
 		['Frontier', galaxyManager.frontier.filter(id => id !== 'sol').map(starName).join(', ') || 'none'],
 		['Kinds', galaxyManager.supportedKinds.join(', ')],
@@ -191,6 +194,10 @@
 			Replay measure
 		</button>
 		<button class={btn} onclick={() => (galaxyManager.introSeen = false)}>Replay intro</button>
+		<button class={btn} disabled={galaxyManager.drives.includes('daedalus')} onclick={() => ownDrive('daedalus')} title="Fits Daedalus without a gas giant or Colonists">Fit Daedalus</button>
+		<button class={btn} disabled={!NEARBY_STARS.some(({ id }) => galaxyManager.measurable(id))} onclick={measureAll} title="Measures every star within range of Sol and the settled colonies, for free">
+			Measure all in range
+		</button>
 	</div>
 </Section>
 
