@@ -5,6 +5,7 @@ import { SKILL_UPGRADES, SYSTEM_SKILLS } from '#data/skillTree.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+import { MIN_AUTO_RUN_MS } from '#helpers/managers/autoPrestige.js';
 import { PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
 
 const PROTONIZE = 'colonyAutoProtonize';
@@ -13,7 +14,11 @@ const ELECTRONIZE = 'colonyAutoElectronize';
 const hold = (currency: CurrencyName, amount: number) => (currenciesManager.currencies[currency].amount = amount);
 /** Atoms for a Protonize that gives exactly `gain` Protons. */
 const withProtonGain = (gain: number) => hold(CurrenciesTypes.ATOMS, gain ** 2 * PROTONS_ATOMS_REQUIRED);
-const tick = () => gameManager.tick(1000, true, true);
+/** A tick on a run old enough for an automatic prestige. */
+const tick = () => {
+	gameManager.runStartedAt = gameManager.clock() - MIN_AUTO_RUN_MS;
+	gameManager.tick(1000, true, true);
+};
 
 beforeEach(() => {
 	gameManager.resetAll();
@@ -58,6 +63,17 @@ describe('auto Protonize', () => {
 		tick();
 		expect(gameManager.totalProtonisesAllTime).toBe(0);
 		withProtonGain(150);
+		tick();
+		expect(gameManager.totalProtonisesAllTime).toBe(1);
+	});
+
+	test('never ends a run younger than MIN_AUTO_RUN_MS, whatever the gain', () => {
+		withProtonGain(1);
+		tick();
+		withProtonGain(1000);
+		gameManager.runStartedAt = gameManager.clock() - MIN_AUTO_RUN_MS + 60_000;
+		gameManager.tick(1000, true, true);
+		expect(gameManager.totalProtonisesAllTime).toBe(0);
 		tick();
 		expect(gameManager.totalProtonisesAllTime).toBe(1);
 	});
