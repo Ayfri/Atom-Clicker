@@ -88,16 +88,17 @@ describe('currentGoal', () => {
 		let furthest = 0;
 		const timeline = [
 			...ids.slice(0, ids.indexOf('galaxy:colony')),
-			...['galaxy:colony', 'radiation:rods', 'galaxy:settle', 'galaxy:survey', 'galaxy:shield', 'galaxy:colonies', 'cosmos:sky', 'table:all'],
+			...['galaxy:colony', 'radiation:rods', 'galaxy:settle', 'galaxy:survey', 'galaxy:shield', 'galaxy:colonies', 'cosmos:sky', 'table:all', 'galaxy:daedalus'],
 		];
 		const expected: Record<string, string> = {
 			'galaxy:colonies': 'cosmos:sky',
 			'galaxy:colony': 'galaxy:settle',
+			'galaxy:daedalus': 'end',
 			'galaxy:settle': 'galaxy:survey',
 			'galaxy:shield': 'galaxy:colonies',
 			'galaxy:survey': 'galaxy:body-study',
 			'radiation:rods': 'galaxy:settle',
-			'table:all': 'end',
+			'table:all': 'galaxy:daedalus',
 		};
 		for (const id of timeline) {
 			finished.add(id);

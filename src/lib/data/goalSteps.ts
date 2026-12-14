@@ -6,8 +6,8 @@ import { RealmTypes, type RealmType } from '#data/realms.js';
 import { reactorCeiling, RODS_ELEMENT } from '#data/rods.js';
 import { CHAINS, FORGED_BY, SITES, type SiteId } from '#data/sites.js';
 import { SKILL_UPGRADES } from '#data/skillTree.js';
-import { STARS_BY_ID } from '#data/stars.js';
-import { CHARTS_NEEDED, COLONY_PIECES, flightLeft, PAID_PARTS, PART_IDS, SHIELD_HOLD_MS, SHIELDS } from '#data/starship.js';
+import { NEARBY_STARS, STARS_BY_ID } from '#data/stars.js';
+import { CHARTS_NEEDED, COLONY_PIECES, DRIVES, flightLeft, hasGasGiant, PAID_PARTS, PART_IDS, SHIELD_HOLD_MS, SHIELDS } from '#data/starship.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -226,6 +226,17 @@ export function rodsStep(): GoalStep {
 		place: { realm: RealmTypes.RADIATION },
 		progress: { current: currenciesManager.getAmount(next.price.currency), currency: next.price.currency, target: next.price.amount },
 	};
+}
+
+/** A gas giant surveyed fuels it, then its Colonists come from new colonies, at stars measured from the map once the reachable ones are settled. */
+export function daedalusStep(): GoalStep {
+	const { name, price } = DRIVES.daedalus;
+	if (!hasGasGiant(galaxyManager.surveyed)) return atColonyStep('Survey a gas giant for its helium 3');
+	const colonists = currenciesManager.getAmount(CurrenciesTypes.COLONISTS);
+	const progress: GoalProgress = { current: colonists, currency: CurrenciesTypes.COLONISTS, target: price };
+	if (colonists >= price) return { label: `Fit ${name}`, place: 'ship', progress };
+	const measurable = NEARBY_STARS.some(({ id, kind }) => galaxyManager.supportedKinds.includes(kind) && galaxyManager.measurable(id));
+	return { ...(measurable ? { label: 'Measure a star near a colony', place: 'map' as const } : colonyStep()), progress };
 }
 
 export function shieldStep(): GoalStep {

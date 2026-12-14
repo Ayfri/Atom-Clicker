@@ -7,6 +7,7 @@ import {
 	atColonyStep,
 	colonyStep,
 	cosmosStep,
+	daedalusStep,
 	elementsStep,
 	familyStep,
 	type GoalPlace,
@@ -175,6 +176,8 @@ export const GOALS: Goal[] = [
 		},
 		title: 'All 118 elements',
 	},
+	/** After the whole sky and the Table, which are side goals: whichever the player finishes first, the drive never moves the goal back. */
+	{ done: () => galaxyManager.drives.includes('daedalus'), id: 'galaxy:daedalus', step: daedalusStep, title: 'Daedalus drive' },
 	{ done: () => false, id: 'end', step: () => ({ label: 'More of the universe is on its way' }), title: 'Everything found' },
 ];
 
