@@ -41,7 +41,8 @@ const TAP_SLOP = { mouse: 4, touch: 8 } as const;
  * camera's orbit, so the view never flips upside down.
  */
 const TILT = { default: 0.55, pole: Math.PI / 2 - 0.01, tall: 0.9 } as const;
-const ZOOM = { max: 4, min: 0.6 } as const;
+/** At `min` the view spans about 110 ly from the focus, the farthest stars of the catalogue with their labels. */
+const ZOOM = { max: 4, min: 0.12 } as const;
 /** The zoom in asked past `ZOOM.max` (natural log of the factor, about three wheel notches) that calls `onZoomIn`. A pull idle for `resetMs` starts over. */
 const ZOOM_IN_PULL = { amount: 0.45, resetMs: 600 } as const;
 

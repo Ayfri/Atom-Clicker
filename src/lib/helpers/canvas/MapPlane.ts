@@ -21,19 +21,27 @@ const CORE = (() => {
 })();
 const CORE_LABEL = 'Galactic core';
 const CORE_MARGIN = 4;
+/** The core's tick runs from the disc's edge to this share of its radius. */
+const CORE_TICK = 1.08;
 /** Mirrors the `--color-cosmos-reticle` token: a 2D canvas does not read CSS variables on every draw. */
 export const CYAN = '#8ff5ff';
 const CYAN_DASH = 'rgba(143, 245, 255, 0.6)';
 export const DASH = [4, 4];
 /** The blue of the Cosmos orbit lines, so the plane reads as the same space the scene draws. */
 const PLANE = 'rgba(111, 140, 255, 0.24)';
-const PLANE_DISC = 12.6;
+/** The plane's disc ends this far past its outermost ring shown. */
+const DISC_MARGIN = 0.6;
 const PLANE_LABEL = 'rgba(140, 162, 255, 0.75)';
+/** The first three always show, a farther one once the view at the focus spans it: the map zooms out to the farthest stars. */
 const RINGS = [
 	{ label: '4 ly', radius: 4 },
 	{ label: '8 ly', radius: 8 },
 	{ label: '12 ly', radius: 12 },
+	{ label: '25 ly', radius: 25 },
+	{ label: '50 ly', radius: 50 },
+	{ label: '100 ly', radius: 100 },
 ] as const;
+const ALWAYS_RINGS = 3;
 /** Scratch point and position of the plane grid, so a draw allocates nothing. */
 const SCRATCH: Projected = { depth: 0, footX: 0, footY: 0, id: '', scale: 0, x: 0, y: 0 };
 const SCRATCH_AT: [number, number, number] = [0, 0, 0];
@@ -92,13 +100,17 @@ export class MapPlane {
 	draw(ctx: CanvasRenderingContext2D, frame: MapFrame, reach: number, obstacles: LabelRect[], width: number, height: number) {
 		const { cosYaw, cx, cy, sinYaw } = frame;
 		const { widths } = this;
+		/** Light-years the view spans from the focus to the nearest canvas edge, at the focus's depth. */
+		const seen = ((Math.min(width, height) / 2) * frame.distance) / frame.focal;
+		const shown = Math.max(ALWAYS_RINGS, RINGS.filter(({ radius }) => radius <= seen).length);
+		const disc = RINGS[shown - 1].radius + DISC_MARGIN;
 		/** The glow maps the unit-circle gradient onto the disc by an affine transform, close to the true perspective while the camera stays outside the disc. */
-		onPlane(1, 0, PLANE_DISC, frame);
+		onPlane(1, 0, disc, frame);
 		const acrossX = SCRATCH.x - cx;
 		const acrossY = SCRATCH.y - cy;
 		const acrossShown = SCRATCH.scale > 0;
-		onPlane(0, 1, PLANE_DISC, frame);
-		if (this.disc && acrossShown && SCRATCH.scale > 0 && frame.distance > PLANE_DISC) {
+		onPlane(0, 1, disc, frame);
+		if (this.disc && acrossShown && SCRATCH.scale > 0 && frame.distance > disc) {
 			ctx.save();
 			ctx.transform(acrossX, acrossY, SCRATCH.x - cx, SCRATCH.y - cy, cx, cy);
 			ctx.fillStyle = this.disc;
@@ -117,7 +129,7 @@ export class MapPlane {
 			if (SCRATCH.scale === 0) continue;
 			const fromX = SCRATCH.x;
 			const fromY = SCRATCH.y;
-			onPlane(Math.cos(angle), Math.sin(angle), PLANE_DISC, frame);
+			onPlane(Math.cos(angle), Math.sin(angle), disc, frame);
 			if (SCRATCH.scale === 0) continue;
 			ctx.moveTo(fromX, fromY);
 			ctx.lineTo(SCRATCH.x, SCRATCH.y);
@@ -126,7 +138,7 @@ export class MapPlane {
 
 		ctx.strokeStyle = PLANE;
 		ctx.beginPath();
-		for (const { radius } of RINGS) traceCircle(ctx, radius, frame);
+		for (const { radius } of RINGS.slice(0, shown)) traceCircle(ctx, radius, frame);
 		ctx.stroke();
 		ctx.fillStyle = PLANE_LABEL;
 		ctx.font = this.ringFont;
@@ -134,7 +146,7 @@ export class MapPlane {
 		for (let i = 0; i < RINGS.length; i++) {
 			const { label, radius } = RINGS[i];
 			/** The reach circle is drawn around the ship's star like the rings, so the ring it sits on already carries the reach label. */
-			if (radius === reach) {
+			if (i >= shown || radius === reach) {
 				textBox(obstacles[i], 0, 0, 0, 'left');
 				continue;
 			}
@@ -145,10 +157,10 @@ export class MapPlane {
 			textBox(obstacles[i], SCRATCH.x, y, widths.rings[i], 'center');
 		}
 
-		onPlane(CORE[0], CORE[1], PLANE_DISC, frame);
+		onPlane(CORE[0], CORE[1], disc, frame);
 		const coreX = SCRATCH.x;
 		const coreY = SCRATCH.y;
-		onPlane(CORE[0], CORE[1], PLANE_DISC + 1, frame);
+		onPlane(CORE[0], CORE[1], disc * CORE_TICK, frame);
 		ctx.strokeStyle = PLANE_LABEL;
 		ctx.beginPath();
 		ctx.moveTo(coreX, coreY);
