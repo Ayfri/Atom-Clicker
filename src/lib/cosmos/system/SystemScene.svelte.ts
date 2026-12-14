@@ -97,7 +97,7 @@ export class SystemScene {
 	faint = $state(false);
 	/** The body the camera orbits, null for the star. The ship's view keeps the body the ship is at. */
 	focused = $state<number | null>(null);
-	/** The camera is in a flight, the Sky button only starts from a settled view. */
+	/** The camera is in a flight, the Ship and Find the Sun buttons only start from a settled view. */
 	flying = $state(false);
 	/** The pointer is over something a tap picks. */
 	hovered = $state(false);

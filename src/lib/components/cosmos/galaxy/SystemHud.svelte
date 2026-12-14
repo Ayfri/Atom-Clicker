@@ -15,7 +15,7 @@
 	import BodyCard from '#components/cosmos/galaxy/BodyCard.svelte';
 	import Scanner from '#components/cosmos/Scanner.svelte';
 	import Currency from '#components/ui/Currency.svelte';
-	import { Flag, Hammer, Orbit, Rocket, Telescope, X } from '@lucide/svelte';
+	import { Crosshair, Flag, Hammer, Orbit, Rocket, Telescope, X } from '@lucide/svelte';
 
 	interface Props {
 		/** The body list is open: on phones it takes the bottom, where this HUD's stack gives way to it. */
@@ -26,7 +26,9 @@
 	let { listOpen, scene }: Props = $props();
 
 	const CARD = 'flex w-full max-w-sm shrink-0 flex-col gap-3 rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10';
-	const ROW = 'relative flex h-14 w-full max-w-sm shrink-0 items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 px-4 ring-1 ring-cosmos-workshop/40';
+	const VIEW_BUTTON =
+		'flex min-h-11 items-center gap-2 rounded-lg bg-cosmos-hud/80 px-3 text-xs font-semibold text-cosmos-reticle ring-1 ring-cosmos-reticle/40';
+	const ROW ='relative flex h-14 w-full max-w-sm shrink-0 items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 px-4 ring-1 ring-cosmos-workshop/40';
 
 	const star = $derived(STARS_BY_ID[scene.star]);
 	const system = $derived(generateSystem(star));
@@ -151,20 +153,37 @@
 		/>
 		{formatNumber(currenciesManager.getAmount(CurrenciesTypes.COLONISTS))} Colonists
 	</p>
-	{#if colony && scene.mode === 'overview' && !scene.flying}
-		<button
-			class="pointer-events-auto mt-1 flex min-h-11 items-center gap-2 self-start rounded-lg bg-cosmos-hud/80 px-3 text-xs font-semibold text-cosmos-reticle ring-1 ring-cosmos-reticle/40"
-			aria-label="Look for the Sun from {world.name}"
-			data-hint="system-sky"
-			onclick={() => scene.observeSun()}
-			type="button"
-		>
-			<Telescope
-				aria-hidden="true"
-				size={16}
-			/>
-			Sky
-		</button>
+	{#if scene.mode === 'overview' && !scene.flying}
+		<div class="pointer-events-auto mt-1 flex gap-2">
+			<button
+				class={VIEW_BUTTON}
+				aria-label="Fly the camera back to the ship"
+				onclick={() => scene.focusShip()}
+				type="button"
+			>
+				<Crosshair
+					aria-hidden="true"
+					size={16}
+				/>
+				Ship
+			</button>
+			<!-- The Sun is a discovery made once per colony star, the button leaves once it is found. -->
+			{#if colony && !galaxyManager.sunFound.includes(scene.star)}
+				<button
+					class={VIEW_BUTTON}
+					aria-label="Look for the Sun from {world.name}"
+					data-hint="system-sky"
+					onclick={() => scene.observeSun()}
+					type="button"
+				>
+					<Telescope
+						aria-hidden="true"
+						size={16}
+					/>
+					Find the Sun
+				</button>
+			{/if}
+		</div>
 	{/if}
 </div>
 
