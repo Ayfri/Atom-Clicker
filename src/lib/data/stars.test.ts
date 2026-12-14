@@ -61,12 +61,13 @@ describe('NEARBY_STARS', () => {
 		expect(new Set(ids).size).toBe(ids.length);
 		for (const star of NEARBY_STARS) {
 			expect(star.id).toMatch(/^[a-z0-9]+(_[a-z0-9]+)*$/);
-			expect(star.distance).toBeLessThanOrEqual(12.5);
+			expect(star.distance).toBeLessThanOrEqual(100);
 			expect(starColor(star)).toBeDefined();
 			expect(COSMOS_OBJECTS_BY_ID[star.id]).toBeUndefined();
 		}
-		expect(NEARBY_STARS.filter(star => star.kind === 'sunlike' && star !== SOL).map(star => star.id)).toEqual(['epsilon_indi', 'tau_ceti']);
-		expect(NEARBY_STARS.filter(star => star.kind === 'active').map(star => star.id)).toEqual(['epsilon_eridani']);
+		const near = NEARBY_STARS.filter(star => star.distance <= 12.5 && star !== SOL);
+		expect(near.filter(star => star.kind === 'sunlike').map(star => star.id)).toEqual(['epsilon_indi', 'tau_ceti']);
+		expect(near.filter(star => star.kind === 'active').map(star => star.id)).toEqual(['epsilon_eridani']);
 	});
 
 	test('starDistance is symmetric and measures from the Sun like `distance`', () => {

@@ -85,9 +85,10 @@ describe('catalogue contract', () => {
 			expect(moons.filter(moon => moon.parent === giant.index).length).toBeLessThanOrEqual(2);
 		}
 
-		/** Eight stats cannot give every body of a system its own, so only the planets and moons are unique. */
+		/** Eight stats cannot give every body of a system its own: the planets and moons take every stat once before any repeats. */
 		const stats = [...planets, ...moons].map(body => body.boost.stat);
-		expect(new Set(stats).size).toBe(stats.length);
+		const most = Math.ceil(stats.length / BOOST_STATS.length);
+		for (const stat of BOOST_STATS) expect(stats.filter(each => each === stat).length).toBeLessThanOrEqual(most);
 		bodies.forEach((body, index) => {
 			expect(body.id).toBe(`${id}:${index}`);
 			expect(body.index).toBe(index);

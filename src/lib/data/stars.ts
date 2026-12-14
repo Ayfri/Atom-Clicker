@@ -1,4 +1,6 @@
-export type StarKind = 'active' | 'binary' | 'giant' | 'hot' | 'neutron' | 'reddwarf' | 'sunlike' | 'whitedwarf';
+import { CATALOGUE } from '#data/starCatalogue.js';
+
+export type StarKind ='active' | 'binary' | 'giant' | 'hot' | 'neutron' | 'reddwarf' | 'sunlike' | 'whitedwarf';
 
 interface KnownPlanet {
 	/** Semi-major axis, in AU. */
@@ -146,7 +148,8 @@ const ENTRIES: readonly StarEntry[] = [
 	{ absMagnitude: 17.22, dec: 16.8814, id: 'teegardens_star', kind: 'reddwarf', mass: 0.097, name: "Teegarden's Star", parallax: 260.9884, planets: [], ra: 43.2538, radius: 0.12, spectral: 'M7.0V', temperature: 3034 },
 ];
 
-export const NEARBY_STARS: readonly NearbyStar[] = ENTRIES.map(entry => {
+/** The hand-checked systems to 12.5 light-years, then the catalogue out to 100 (`starCatalogue.ts`), nearest first in each. */
+export const NEARBY_STARS: readonly NearbyStar[] = [...ENTRIES, ...CATALOGUE].map(entry => {
 	const distance = LIGHT_YEARS_PER_KILOPARSEC / entry.parallax;
 	return { ...entry, distance, position: equatorial(entry.ra, entry.dec).map(axis => axis * distance) as [number, number, number] };
 });

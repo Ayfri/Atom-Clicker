@@ -103,16 +103,14 @@ describe('the path to two colonies', () => {
 			galaxyManager.colonies.every(({ star }) => galaxyManager.surveyed[star]?.length === generateSystem(STARS_BY_ID[star]).bodies.length) &&
 			galaxyManager.systems === 2;
 
-		/** The ship stays at a colony until its mast is built and the deep bodies are surveyed, then flies home. */
-		play(bot, () => surveyedAll() && galaxyManager.home, 200_000, watch);
+		/** The ship stays at a colony until its mast is built and the deep bodies are surveyed, then the bot measures the stars around and goes on. */
+		play(bot, surveyedAll, 200_000, watch);
 
 		expect(PAID_PART_IDS.every(id => galaxyManager.progress[id] === 1)).toBe(true);
 		expect(sixthChartAt - telescopeAt).toBeGreaterThanOrEqual(STAR_CHART_TARGETS.length * CHART_OBSERVE_MS);
 		expect(flights[0]).toMatchObject({ from: 'sol', to: 'epsilon_indi' });
 		expect(flights[0].arrivesAt - flights[0].departedAt).toBe(flightMs('sol', 'epsilon_indi', ['sol']));
-		/** Every reachable star is a home once both colonies stand, so the ship ends back at Sol where the Cosmos is. */
-		expect(landings.map(({ star }) => star)).toEqual(['epsilon_indi', 'tau_ceti', 'sol']);
-		expect(galaxyManager.home).toBe(true);
+		expect(landings.map(({ star }) => star)).toEqual(['epsilon_indi', 'tau_ceti']);
 		expect(landings[0].at).toBe(flights[0].arrivesAt);
 		for (const { deepScanAt, pieces } of galaxyManager.colonies) {
 			pieces.forEach((piece, index) => expect(index === 0 || piece.at >= pieces[index - 1].at + pieces[index - 1].ms).toBe(true));
@@ -417,19 +415,21 @@ describe('body studies', () => {
 		currenciesManager.add(STARLIGHT, 1e30);
 		const cheapest = galaxyManager.surveyedBodies.reduce((best, body) => (body.starlight < best.starlight ? body : best));
 		const bot = new GalaxyBot();
+		/** A reserve over all the Starlight keeps the bot from measuring the stars around, which would send it on to them. */
+		const act = () => bot.act(STEP_MS, () => true, Infinity);
 
 		galaxyManager.studying = { at: 0, id: cheapest.id };
 		expect(bot.bodyStudy(0, null)).toBeNull();
-		bot.act(STEP_MS, () => true, 0);
+		act();
 		expect(galaxyManager.flight).toBeNull();
 
 		galaxyManager.studying = null;
 		bot.bodyStudy(1e31, null);
-		bot.act(STEP_MS, () => true, 0);
+		act();
 		expect(galaxyManager.flight).toBeNull();
 
 		expect(bot.bodyStudy(0, null)).toBeNull();
-		bot.act(STEP_MS, () => true, 0);
+		act();
 		expect(galaxyManager.flight?.to).toBe(cheapest.id.split(':')[0]);
 		expect(galaxyManager.flight!.arrivesAt).toBe(HOP_MS);
 		gameManager.tick(HOP_MS, true);
@@ -437,11 +437,11 @@ describe('body studies', () => {
 		expect(bot.bodyStudy(0, null)).toBe(cheapest.id);
 		expect(galaxyManager.study(cheapest.id, gameManager.clock())).toBe(true);
 		bot.bodyStudy(0, null);
-		bot.act(STEP_MS, () => true, 0);
+		act();
 		expect(galaxyManager.flight).toBeNull();
 
 		bot.bodyStudy(1e31, null);
-		bot.act(STEP_MS, () => true, 0);
+		act();
 		expect(galaxyManager.flight?.to).toBe('sol');
 	});
 });
