@@ -27,6 +27,7 @@ import {
 } from '#data/starship.js';
 import { bearingAt } from '#data/systemLayout.js';
 import { generateSystem, passOf } from '#data/systems.js';
+import { worldGenerator } from '#data/worldGenerators.js';
 import { UPGRADES } from '#data/upgrades.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -1207,12 +1208,28 @@ describe('worlds', () => {
 		expect(clickValue() / base).toBeCloseTo(1.04, 10);
 		expect(galaxyManager.effectSources).toHaveLength(1);
 		expect(galaxyManager.effectSources[0].id).toBe('galaxy_bodies');
-		expect(galaxyManager.effectSources[0].effects).toHaveLength(3);
+		expect(galaxyManager.effectSources[0].effects.filter(effect => !('target' in effect && effect.target))).toHaveLength(3);
 
 		grantStarlight(bodyStudyCost(body, 0));
 		expect(galaxyManager.study(BODY, T)).toBe(true);
 		galaxyManager.tick(T + STUDY_MS);
 		expect(clickValue() / base).toBeCloseTo(1.06, 10);
+	});
+
+	test('a world feeds its generator tier by kind, a study level adds one more share, belts feed none', () => {
+		load();
+		const feed = worldGenerator(body)!;
+		const before = galaxyManager.generatorBoosts.get(feed.tier) ?? 0;
+		expect(before).toBeGreaterThanOrEqual(feed.amount);
+
+		grantStarlight(bodyStudyCost(body, 0));
+		expect(galaxyManager.study(BODY, T)).toBe(true);
+		galaxyManager.tick(T + STUDY_MS);
+		expect(galaxyManager.generatorBoosts.get(feed.tier)).toBeCloseTo(before + feed.amount, 10);
+
+		const belt = CETI.bodies.findIndex(({ kind }) => kind === 'belt');
+		loadCeti({ surveyed: { tau_ceti: [belt] } });
+		expect([...galaxyManager.generatorBoosts]).toEqual([[worldGenerator(CETI.bodies[CETI.colony])!.tier, worldGenerator(CETI.bodies[CETI.colony])!.amount]]);
 	});
 
 	describe('Starlight', () => {

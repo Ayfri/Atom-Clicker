@@ -1,5 +1,6 @@
 import { bodyStudyCost, STUDY_MS } from '#data/cosmos.js';
 import { CurrenciesTypes } from '#data/currencies.js';
+import type { GeneratorType } from '#data/generators.js';
 import { starDistance, STARS_BY_ID } from '#data/stars.js';
 import {
 	CHARTS_NEEDED,
@@ -35,6 +36,7 @@ import {
 	tripMs,
 } from '#data/starship.js';
 import { type GeneratedBody, type GeneratedSystem, generateSystem, passOf } from '#data/systems.js';
+import { worldGenerator } from '#data/worldGenerators.js';
 import { mul } from '#helpers/effects.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -177,11 +179,22 @@ class GalaxyManager {
 
 	bodyStarlight = $derived(this.surveyedBodies.reduce((rate, body) => rate + body.starlight * (1 + this.level(body.id)), 0));
 
+	/** The boost each generator tier gets from the surveyed worlds that feed it. */
+	generatorBoosts = $derived.by(() => {
+		const sums = new Map<GeneratorType, number>();
+		for (const body of this.surveyedBodies) {
+			const feed = worldGenerator(body);
+			if (feed) sums.set(feed.tier, (sums.get(feed.tier) ?? 0) + feed.amount * (1 + this.level(body.id)));
+		}
+		return sums;
+	});
+
 	/** Worlds add up inside one `mul` per stat, because a hundred systems multiplied together would compound past any balance. */
 	effectSources = $derived.by((): EffectSource[] => {
 		const totals = new Map<EffectStat, number>();
 		for (const { boost, id } of this.surveyedBodies) totals.set(boost.stat, (totals.get(boost.stat) ?? 0) + boost.amount * (1 + this.level(id)));
-		return [{ effects: [...totals].map(([stat, sum]) => mul(stat, 1 + sum)), id: 'galaxy_bodies', name: 'Surveyed worlds' }];
+		const tiers = [...this.generatorBoosts].map(([tier, sum]) => mul('generator', 1 + sum, tier));
+		return [{ effects: [...[...totals].map(([stat, sum]) => mul(stat, 1 + sum)), ...tiers], id: 'galaxy_bodies', name: 'Surveyed worlds' }];
 	});
 
 	get heldMs() {

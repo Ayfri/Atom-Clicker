@@ -213,6 +213,15 @@ export const HINTS: Hint[] = [
 		title: 'Element affinities',
 	},
 	{
+		id: 'atoms:world-boost',
+		placement: 'left',
+		realm: RealmTypes.ATOMS,
+		show: () => galaxyManager.generatorBoosts.size > 0,
+		targets: ['[data-hint="generator-worlds"]'],
+		text: 'Every planet or moon you survey boosts one of your six smallest generators, by the kind of world it is.',
+		title: 'World boosts',
+	},
+	{
 		done: () => STARSHIP_UPGRADES.some(({ id }) => gameManager.upgrades.includes(id)),
 		id: 'atoms:ship-speed',
 		placement: 'right',

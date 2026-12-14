@@ -18,6 +18,7 @@
 	import { AmbientField, ELECTRON_FLIGHT } from '#helpers/canvas/AmbientField.js';
 	import { AtomRenderer } from '#helpers/canvas/AtomRenderer.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
@@ -28,6 +29,7 @@
 	import HelpIcon from '#components/ui/HelpIcon.svelte';
 	import Tabs from '#components/ui/Tabs.svelte';
 	import Value from '#components/ui/Value.svelte';
+	import { Orbit } from '@lucide/svelte';
 	import { fade, fly, scale } from 'svelte/transition';
 
 	/** A bulk purchase sends one comet per new electron, up to this many spread over the new slots. */
@@ -208,6 +210,7 @@
 			{const affordable = $derived(affordableGenerators.has(type))}
 			{const obfuscated = $derived(obfuscatedGenerators.has(type))}
 			{const affinities = $derived(periodicManager.unlocked && !obfuscated ? GENERATOR_ELEMENTS[type] : undefined)}
+			{const worlds = $derived(galaxyManager.generatorBoosts.get(type))}
 			{const level = $derived(saveData?.level ?? 0)}
 			{const color = $derived(getGeneratorColor(level))}
 			{const nextColor = $derived(getGeneratorColor(level + 1))}
@@ -271,6 +274,16 @@
 								{#if lit > 0}
 									<span class="text-white/50">+{lit * ELEMENT_GENERATOR_PERCENT}%</span>
 								{/if}
+							</p>
+						{/if}
+						{#if worlds}
+							<p
+								class="flex items-center gap-1 whitespace-nowrap text-[10px] font-semibold leading-snug"
+								data-hint="generator-worlds"
+								title="The worlds you surveyed boost this generator"
+							>
+								<Orbit color="#ff9e7a" size={10} />
+								<span class="text-white/50">+{formatNumber(worlds * 100, 0)}%</span>
 							</p>
 						{/if}
 						<p class="flex items-center gap-1 whitespace-nowrap text-xs text-white/50">

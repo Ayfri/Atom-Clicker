@@ -2,7 +2,11 @@
 	import { bodyStudyCost, STUDY_MS } from '#data/cosmos.js';
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { STAT_LABELS } from '#data/elements.js';
+	import { GENERATORS } from '#data/generators.js';
+	import { ICONS } from '#data/icons.js';
+	import { GENERATOR_ICON_NAMES } from '#data/iconNames.js';
 	import type { GeneratedBody, GeneratedSystem, WorldArchetype } from '#data/systems.js';
+	import { worldGenerator } from '#data/worldGenerators.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -45,6 +49,7 @@
 		if (body.kind === 'comet') return 'Comet';
 		return KINDS[body.archetype];
 	});
+	const feeds = $derived(worldGenerator(body));
 	const boost = $derived(bodyBoostPercent(body, level));
 	const radiates = $derived(bodyStarlightRate(body, level));
 </script>
@@ -86,6 +91,20 @@
 			<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Boost</dt>
 			<dd class="font-semibold text-white">+{boost}% {STAT_LABELS[body.boost.stat] ?? body.boost.stat}</dd>
 		</div>
+		{#if feeds}
+			{@const Icon = ICONS[GENERATOR_ICON_NAMES[feeds.tier]]}
+			<div title={feeds.flavor}>
+				<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Generator</dt>
+				<dd class="flex items-center gap-1 font-semibold text-white">
+					+{formatNumber(feeds.amount * (level + 1) * 100, 0)}%
+					<Icon
+						color="currentColor"
+						size={14}
+					/>
+					{GENERATORS[feeds.tier].name}
+				</dd>
+			</div>
+		{/if}
 		<div>
 			<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Colonists</dt>
 			<dd class="flex items-center gap-1 font-mono tabular-nums text-[#ff9e7a]">
