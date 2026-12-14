@@ -3,11 +3,7 @@ import { type LabelRect, textBox } from '#helpers/canvas/mapLabels.js';
 import { clamp, type MapFrame, project, type Projected } from '#helpers/canvas/mapProjection.js';
 import { TAU } from '#helpers/canvas/nucleus.js';
 
-/**
- * The far sky around the map, like the Cosmos sky: directions spread evenly over the sphere, each with a size and a brightness, fixed so
- * every opening matches. They lie at infinity, so the camera's turn moves them and its zoom never does. A screen sees about a fifteenth
- * of the sphere, hence the count.
- */
+/** The far sky, like the Cosmos sky: fixed directions spread evenly over the sphere. A screen sees about a fifteenth of it, hence the count. */
 const BACKDROP = Array.from({ length: 2400 }, (_, i) => {
 	const up = 2 * ((0.5 + i * 0.5698403) % 1) - 1;
 	const around = TAU * ((0.5 + i * 0.7548777) % 1);
@@ -16,20 +12,19 @@ const BACKDROP = Array.from({ length: 2400 }, (_, i) => {
 });
 const BACKDROP_TINT = '#dfe6ff';
 const CIRCLE_STEPS = 72;
-/** The galactic core seen from the Sun, laid on the ecliptic plane: real star charts point it out, and it orients the map. */
+/** The galactic core seen from the Sun, laid on the ecliptic plane to orient the map. */
 const CORE = (() => {
 	const [x, , z] = equatorial(266.40499, -28.93617);
 	const length = Math.hypot(x, z);
 	return [x / length, z / length] as const;
 })();
 const CORE_LABEL = 'Galactic core';
-/** The label keeps this far from the canvas edges, in pixels. */
 const CORE_MARGIN = 4;
 /** Mirrors the `--color-cosmos-reticle` token: a 2D canvas does not read CSS variables on every draw. */
 export const CYAN = '#8ff5ff';
 const CYAN_DASH = 'rgba(143, 245, 255, 0.6)';
 export const DASH = [4, 4];
-/** The blue of the Cosmos orbit lines (`#6f8cff`), so the plane reads as the same space the scene draws. */
+/** The blue of the Cosmos orbit lines, so the plane reads as the same space the scene draws. */
 const PLANE = 'rgba(111, 140, 255, 0.24)';
 const PLANE_DISC = 12.6;
 const PLANE_LABEL = 'rgba(140, 162, 255, 0.75)';
@@ -38,7 +33,7 @@ const RINGS = [
 	{ label: '8 ly', radius: 8 },
 	{ label: '12 ly', radius: 12 },
 ] as const;
-/** Scratch point and position of the plane grid, so a draw projects it without allocating. */
+/** Scratch point and position of the plane grid, so a draw allocates nothing. */
 const SCRATCH: Projected = { depth: 0, footX: 0, footY: 0, id: '', scale: 0, x: 0, y: 0 };
 const SCRATCH_AT: [number, number, number] = [0, 0, 0];
 export const SOLID: number[] = [];
@@ -48,10 +43,7 @@ const SPOKES = 12;
 /** How many label boxes `MapPlane.draw` fills, at the start of the obstacles it is given: the rings, the galactic core, then the reach. */
 export const PLANE_BOXES = RINGS.length + 2;
 
-/**
- * Projects into `SCRATCH` the point of the map's plane, the level plane through the ship's star, at `radius` light-years from that star along
- * the unit direction (`x`, `z`).
- */
+/** Projects into `SCRATCH` the point of the map's plane at `radius` light-years from the ship's star along the unit direction (`x`, `z`). */
 function onPlane(x: number, z: number, radius: number, frame: MapFrame) {
 	SCRATCH_AT[0] = frame.focus[0] + x * radius;
 	SCRATCH_AT[1] = frame.focus[1];
@@ -59,7 +51,7 @@ function onPlane(x: number, z: number, radius: number, frame: MapFrame) {
 	project(SCRATCH_AT, frame, '', SCRATCH);
 }
 
-/** Traces the circle of `radius` light-years around the ship's star on the map's plane, broken where it passes behind the camera. */
+/** Traces the circle of `radius` light-years around the ship's star, broken where it passes behind the camera. */
 function traceCircle(ctx: CanvasRenderingContext2D, radius: number, frame: MapFrame) {
 	let drawing = false;
 	for (let i = 0; i <= CIRCLE_STEPS; i++) {
@@ -76,14 +68,13 @@ function traceCircle(ctx: CanvasRenderingContext2D, radius: number, frame: MapFr
 
 /** What the map draws under its stars: the far sky, then the plane through the ship's star with its glow, spokes, rings, galactic core and reach. */
 export class MapPlane {
-	/** The plane's glow, a unit circle squashed into the plane's ellipse by the transform: built once, never in a draw. */
+	/** A unit circle the transform squashes into the plane's ellipse, built once in `prepare`. */
 	private disc: CanvasGradient | null = null;
 	private reachLabel = '';
 	private ringFont = '';
-	/** The widths of the plane's labels in the ring font, measured with the font. */
 	private readonly widths = { core: 0, reach: 0, rings: RINGS.map(() => 0) };
 
-	/** The far sky through the camera's turn alone: it lies at infinity, so neither the zoom nor the pan moves it. */
+	/** The far sky lies at infinity: only the camera's turn moves it, neither the zoom nor the pan. */
 	backdrop(ctx: CanvasRenderingContext2D, { cosTilt, cosYaw, focal, sinTilt, sinYaw }: MapFrame, width: number, height: number) {
 		ctx.fillStyle = BACKDROP_TINT;
 		for (const { alpha, size, x, y, z } of BACKDROP) {
@@ -96,17 +87,11 @@ export class MapPlane {
 		ctx.globalAlpha = 1;
 	}
 
-	/**
-	 * Draws the plane, its rings, spokes and core tick center on the ship's star, which the frame draws at (`cx`, `cy`), and writes the boxes
-	 * of the ring, core and reach labels into the first `PLANE_BOXES` of `obstacles`, so the star labels keep off them.
-	 */
+	/** Draws the plane centered on the ship's star and writes the boxes of its labels into the first `PLANE_BOXES` of `obstacles`. */
 	draw(ctx: CanvasRenderingContext2D, frame: MapFrame, reach: number, obstacles: LabelRect[], width: number, height: number) {
 		const { cosYaw, cx, cy, sinYaw } = frame;
 		const { widths } = this;
-		/**
-		 * The plane's glow: the unit-circle gradient mapped onto the disc by the affine transform through its centre and two of its radii, close
-		 * to the true perspective as long as the camera stays outside the disc's own size.
-		 */
+		/** The glow maps the unit-circle gradient onto the disc by an affine transform, close to the true perspective while the camera stays outside the disc. */
 		onPlane(1, 0, PLANE_DISC, frame);
 		const acrossX = SCRATCH.x - cx;
 		const acrossY = SCRATCH.y - cy;
@@ -194,7 +179,7 @@ export class MapPlane {
 		textBox(obstacles[RINGS.length + 1], reachX, reachY, widths.reach, 'left');
 	}
 
-	/** Label widths only change with the reach or the font, so a draw never measures text. Leaves the ring font on `ctx`. */
+	/** Measures here, not per draw: widths only change with the reach or the font. Leaves the ring font on `ctx`. */
 	measure(ctx: CanvasRenderingContext2D, ringFont: string, reachLabel: string) {
 		this.reachLabel = reachLabel;
 		this.ringFont = ringFont;
@@ -204,7 +189,6 @@ export class MapPlane {
 		for (let i = 0; i < RINGS.length; i++) this.widths.rings[i] = ctx.measureText(RINGS[i].label).width;
 	}
 
-	/** Builds the glow once, from the first size on. */
 	prepare(ctx: CanvasRenderingContext2D) {
 		if (this.disc) return;
 		this.disc = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);

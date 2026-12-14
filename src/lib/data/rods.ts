@@ -30,7 +30,6 @@ export interface RodTier extends RodMaterial {
  */
 export const RODS_ELEMENT = zs('Pb')[0];
 
-/** The starting material, fitted from the beginning and free. */
 const STEEL: RodMaterial = {
 	cap: 1,
 	colors: { stops: ['#1b2126', '#59636b', '#3a4249', '#14191d'], tip: null },
@@ -40,17 +39,14 @@ const STEEL: RodMaterial = {
 };
 
 /**
- * The tiers over steel, in fitting order. The reactor holds its tier as a count, so the list never reorders and a tier is never inserted. The
- * leaderboard audit reads it: a tier price never goes up and a tier cap never goes down, or it refuses honest saves. The ceilings with every
- * upgrade maxed are 126,000 (steel), 157,500, 189,000, 252,000 and 315,000 CPM: Flare shield I tests at 300,000, which only the last tier reaches.
- * A higher cap also lets an Ionize flash peak higher: the flash grows with `(peak / line)^2`, up to x6.25 with europium oxide, and the radiation
- * multiplier on atoms goes up to x2.5. `maxStarlightEarned` bounds both through the save's own rods. A 30-day balanced simulation fits the
- * europium oxide rods at 435 h and passes the shield test at 447 h, makes 135 Ionizes by day 30 against 58 for the old cap and ends at 2.69T Starlight/s.
- * The ladder's prices spread over the three Lights so they don't all compete with the Shadow shield's Red Light at Lead.
- * Each tier costs several times the one before it, so the first fit comes at once and the last one is a goal of its own. The four prices
- * total 425 billion Light, 5.9 days of the Light a balanced run earns in the 24 hours before Lead (71.6 billion), which already holds
- * 256 billion in reserve when Lead is identified: the first two tiers are fitted that hour (334 h), hafnium at 398 h and europium oxide at
- * 435 h. The shield is still bought at 483 h, its Colonists are the later wait.
+ * The tiers over steel, in fitting order. The reactor holds its tier as a count, so the list never reorders and a tier is never inserted.
+ * The leaderboard audit reads it: a tier price never goes up and a tier cap never goes down, or it refuses honest saves.
+ * Ceilings with every upgrade maxed: 126,000 (steel), 157,500, 189,000, 252,000 and 315,000 CPM, so Flare shield I (300,000) needs the last tier.
+ * A higher cap also raises the Ionize flash (`(peak / line)^2`, up to x6.25 with europium oxide) and the atom multiplier (up to x2.5):
+ * `maxStarlightEarned` bounds both through the save's own rods.
+ * Prices spread over the three Lights so they don't all compete with the Shadow shield's Red Light, and each is several times the one before:
+ * the four total 425 billion Light, 5.9 days of a balanced run's Light in the 24 hours before Lead. A balanced 30-day simulation fits
+ * europium oxide at 435 h and passes the shield test at 447 h.
  */
 export const ROD_TIERS: readonly RodTier[] = [
 	{

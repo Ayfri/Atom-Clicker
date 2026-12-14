@@ -1,6 +1,6 @@
 import { clamp } from '#helpers/canvas/mapProjection.js';
 
-/** Clear space around a label and a named star's dot that no other label may enter, in pixels. */
+/** Clear space around a named star's dot that no other label may enter, in pixels. */
 const LABEL_DOT_RADIUS = 5;
 export const LABEL_GAP = { above: 10, below: 10, side: 8 } as const;
 export const LABEL_HEIGHT = 13;
@@ -10,13 +10,13 @@ const LABEL_SPOTS = 4;
 const OTHER_RECT: LabelRect = { bottom: 0, left: 0, right: 0, top: 0 };
 const OWN_RECT: LabelRect = { bottom: 0, left: 0, right: 0, top: 0 };
 
-/** A label to place: `x`, `y` and the size are inputs, the rest is filled by `placeLabels`, in place, so a draw loop places without allocating. */
+/** A label to place: `x`, `y`, the size and `always` are inputs, the rest is filled by `placeLabels` in place. */
 export interface Label {
 	/** The anchor side of the text: `left` puts the label right of the star, `right` left of it, `center` below or above. */
 	align: 'center' | 'left' | 'right';
-	/** Set for a label that is drawn even where it overlaps: the selected star and the ship's. */
+	/** Drawn even where it overlaps: the selected star and the ship's. */
 	always: boolean;
-	/** Pixels added to the side and vertical gaps of every spot, 0 for a normal label. */
+	/** Pixels added to the side and vertical gaps of every spot. */
 	gap: number;
 	height: number;
 	hidden: boolean;
@@ -57,13 +57,13 @@ function anchorLabel(label: Label, spot: number) {
 	}
 }
 
+const overlaps = (a: LabelRect, b: LabelRect) => a.left < b.right + LABEL_PAD && b.left < a.right + LABEL_PAD && a.top < b.bottom + LABEL_PAD && b.top < a.bottom + LABEL_PAD;
+
 /** Whether the label at `index`, anchored, covers another label's dot or a label placed before it (those at lower indexes). */
 function clashes(labels: readonly Label[], index: number, bounds: LabelBounds | null, obstacles: readonly LabelRect[]) {
 	const rect = labelRect(labels[index], OWN_RECT);
 	if (outside(rect, bounds)) return true;
-	for (const placed of obstacles) {
-		if (rect.left < placed.right + LABEL_PAD && placed.left < rect.right + LABEL_PAD && rect.top < placed.bottom + LABEL_PAD && placed.top < rect.bottom + LABEL_PAD) return true;
-	}
+	for (const placed of obstacles) if (overlaps(rect, placed)) return true;
 	for (let other = 0; other < labels.length; other++) {
 		if (other === index) continue;
 		const { hidden, x, y } = labels[other];
@@ -71,8 +71,7 @@ function clashes(labels: readonly Label[], index: number, bounds: LabelBounds | 
 		const dy = y - clamp(y, rect.top, rect.bottom);
 		if (dx * dx + dy * dy < LABEL_DOT_RADIUS * LABEL_DOT_RADIUS) return true;
 		if (other > index || hidden) continue;
-		const placed = labelRect(labels[other], OTHER_RECT);
-		if (rect.left < placed.right + LABEL_PAD && placed.left < rect.right + LABEL_PAD && rect.top < placed.bottom + LABEL_PAD && placed.top < rect.bottom + LABEL_PAD) return true;
+		if (overlaps(rect, labelRect(labels[other], OTHER_RECT))) return true;
 	}
 	return false;
 }
@@ -87,7 +86,6 @@ export function textBox(out: LabelRect, x: number, y: number, width: number, ali
 
 const outside = (rect: LabelRect, bounds: LabelBounds | null) => bounds !== null && (rect.left < 0 || rect.top < 0 || rect.right > bounds.width || rect.bottom > bounds.height);
 
-/** The rectangle the label covers, written into `out`. */
 export function labelRect(label: Label, out: LabelRect): LabelRect {
 	out.left = label.align === 'left' ? label.textX : label.align === 'right' ? label.textX - label.width : label.textX - label.width / 2;
 	out.right = out.left + label.width;

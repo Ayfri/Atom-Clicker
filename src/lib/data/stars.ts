@@ -49,8 +49,8 @@ const TEN_PARSECS = 32.6156;
 const RADIANS = Math.PI / 180;
 
 /**
- * Equatorial J2000 direction as a unit vector in the scene frame of the Cosmos. The equatorial vector (cos δ cos α, cos δ sin α, sin δ) is
- * rotated about x by the obliquity into ecliptic axes, then mapped like `ecliptic()` does: x stays, the ecliptic pole goes up, y flips.
+ * Equatorial J2000 direction as a unit vector in the scene frame of the Cosmos: the equatorial vector is rotated about x by the obliquity into
+ * ecliptic axes, then mapped like `ecliptic()` does (x stays, the ecliptic pole goes up, y flips).
  */
 export const equatorial = (ra: number, dec: number): [number, number, number] => {
 	const [a, d, e] = [ra * RADIANS, dec * RADIANS, OBLIQUITY * RADIANS];
@@ -159,10 +159,10 @@ const gap = (a: NearbyStar, b: NearbyStar) => Math.hypot(a.position[0] - b.posit
 /** Apparent V magnitude of `star` seen from `from`, which must be another star. */
 export const apparentMagnitude = (star: NearbyStar, from: NearbyStar) => star.absMagnitude + 5 * Math.log10(gap(star, from) / TEN_PARSECS);
 
-/** Straight-line distance between two catalogue stars, in light-years. */
+/** In light-years. */
 export const starDistance = (a: string, b: string) => gap(STARS_BY_ID[a], STARS_BY_ID[b]);
 
-/** Unit direction, in the Cosmos' scene frame, from one catalogue star to another: where `to` shows in the sky of `from`. They must be two different stars. */
+/** Unit direction, in the Cosmos' scene frame, where `to` shows in the sky of `from`, two different stars. */
 export const directionFrom = (from: NearbyStar, to: NearbyStar): [number, number, number] => {
 	const [x, y, z] = [to.position[0] - from.position[0], to.position[1] - from.position[1], to.position[2] - from.position[2]];
 	const length = Math.hypot(x, y, z);

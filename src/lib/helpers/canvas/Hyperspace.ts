@@ -1,11 +1,12 @@
 import { CanvasLoop, easeOut, RadialGlow } from '#helpers/canvas/CanvasLoop.js';
+import { clamp } from '#helpers/canvas/mapProjection.js';
 import { paintStar } from '#helpers/canvas/starSprite.js';
 import { createRandom } from '#helpers/random.js';
 import { prefersReducedMotion } from 'svelte/motion';
 
 /** The arrival drops out of warp at this second, then the destination star grows while the streaks shrink back to points. */
 const ARRIVE_DROP_S = 0.6;
-/** Depth bands, far to near: the far streaks stay dim and blueshifted, the near ones bright and thicker, so the field reads in depth. */
+/** Depth bands, far to near: far streaks are dim and blueshifted, near ones bright and thicker, so the field reads in depth. */
 const BANDS = [
 	{ alpha: 0.55, color: '#9cc3ff', from: 0.6, to: 2, width: 0.9 },
 	{ alpha: 0.75, color: '#d6e8ff', from: 0.3, to: 0.6, width: 1.2 },
@@ -20,18 +21,12 @@ const BLOOM = new RadialGlow(
 	{ size: 128 },
 );
 const BLOOM_FADE_S = 0.25;
-/** Seconds of motion a streak shows at full warp, see `trail` in `draw` for slower speeds. */
+/** Seconds of motion a streak shows at full warp. */
 const BLUR_S = 0.12;
 const CENTER_Y = 0.42;
-/**
- * Depth over which a star fades in at the far end of the field, so none pops in. Near the camera it stays lit and flies off the edge of
- * the screen: a fade there showed as streaks vanishing right in front of a turned view.
- */
+/** Depth over which a star fades in at the far end of the field. It never fades near the camera: that showed as streaks vanishing in front of a turned view. */
 const FADE_FAR = 0.35;
-/**
- * The layer behind the streaks: faint points drifting out at `speed` times the streaks' pace, which puts depth behind the field. They
- * spread `spread` times wider so they reach the corners while still far.
- */
+/** The layer behind the streaks: faint points drifting at `speed` times their pace, `spread` times wider so they reach the corners while still far. */
 const FAR = { alpha: 0.32, color: '#b4c2ea', count: 240, size: 1.3, speed: 0.2, spread: 2.6 } as const;
 const FLASH_FADE_S = 0.12;
 const HALO = new RadialGlow(
@@ -44,17 +39,14 @@ const HALO = new RadialGlow(
 );
 const JUMP = { at: 1.8, peak: 2.05 } as const;
 /**
- * The view turns at most `yaw` and `pitch` radians toward the cursor, or with a drag on a touch screen, and eases toward that at `ease` per
- * second. It also slides `sway` field units sideways with the turn, so near stars shift more than far ones and the field reads in 3D.
+ * The view turns at most `yaw` and `pitch` radians toward the cursor (or a touch drag), easing at `ease` per second. It also slides `sway`
+ * field units sideways with the turn, so near stars shift more than far ones.
  */
 const LOOK = { ease: 4, pitch: 0.28, sway: 0.05, yaw: 0.42 } as const;
-/**
- * Depth a star wraps back to the far end at, in units of the field depth: that close it is past the edge of a turned view on screens up to
- * about 2.5:1, a wider one can see the last stars of a turn wrap at its side.
- */
+/** Depth a star wraps back to the far end at: that close it is past the edge of a turned view up to about 2.5:1, a wider screen sees the wrap at its side. */
 const NEAR = 0.02;
 const PLAY_S = 3.5;
-/** The Orion drive pushes with nuclear charges behind its plate: each one flashes from behind the ship and kicks the speed up a notch. */
+/** Each Orion pulse flashes from behind the ship and kicks the speed up a notch. */
 const PULSES = [0.3, 0.75, 1.1, 1.38, 1.6] as const;
 const PULSE_KICK = 0.07;
 const SHAKE_PX = 5;
@@ -63,13 +55,10 @@ const SLICE_COUNT = 16;
 const SPEED = 2.2;
 const STAR_SIZE = { arrived: 120, cruise: 30 } as const;
 const STILL_WARP = 0.18;
-/** A cruise surge, played as the flight screen comes up over the Cosmos or leaves it: the warp jumps to `warp` and eases back over `seconds`. */
+/** A cruise surge as the flight screen comes up over the Cosmos or leaves it: the warp jumps to `warp` and eases back over `seconds`. */
 const SURGE = { seconds: 1.2, warp: 0.75 } as const;
 const STREAKS = 420;
-/**
- * The looks a streak draws from, with the share of the field each one takes: a tint mixed into its band's color by `mix` and a width
- * factor, so the streaks differ a little in color and thickness. Each look strokes apart, a stroke takes a single color and width.
- */
+/** The looks a streak draws from, each with its share of the field: a tint mixed into its band's color by `mix` and a width factor. Each look strokes apart. */
 const VARIANTS = [
 	{ mix: 0.45, share: 0.3, tint: '#8fb4ff', width: 0.7 },
 	{ mix: 0, share: 0.55, tint: '#ffffff', width: 1 },
@@ -78,14 +67,12 @@ const VARIANTS = [
 const WARM = 'rgba(255, 170, 90, 0.6)';
 
 const smoothstep = (t: number) => {
-	const x = Math.min(1, Math.max(0, t));
+	const x = clamp(t, 0, 1);
 	return x * x * (3 - 2 * x);
 };
 
-/** How much of a star at depth `z` shows, from 0 at the far end of the field to 1 past `FADE_FAR`. */
 const fadeAt = (z: number) => smoothstep((1 - z) / FADE_FAR);
 
-/** `#rrggbb` colors mixed `t` of the way from `from` to `to`. */
 const mixHex = (from: string, to: string, t: number) => {
 	const channel = (offset: number) => Math.round(parseInt(from.slice(offset, offset + 2), 16) * (1 - t) + parseInt(to.slice(offset, offset + 2), 16) * t);
 	return `rgb(${channel(1)}, ${channel(3)}, ${channel(5)})`;
@@ -105,10 +92,7 @@ const SLICES = Array.from({ length: SLICE_COUNT }, (_, i) => {
 	};
 });
 
-/**
- * Seeded, so the field is the same on every load. Plain random spreads the stars without the rows and spirals a low-discrepancy
- * sequence draws in a field this sparse.
- */
+/** Seeded, so the field is the same on every load. Plain random avoids the rows and spirals a low-discrepancy sequence draws in a field this sparse. */
 const random = createRandom(0x5eed1e);
 
 /** Stars on a disc around the centre, each with a length factor and a look from `VARIANTS`. */
@@ -127,7 +111,6 @@ for (let i = 0; i < STREAKS; i++) {
 	let pick = random();
 	SEED_LOOK[i] = VARIANTS.findIndex(variant => (pick -= variant.share) < 0);
 }
-/** One stroke per slice and look, see `Hyperspace.bucket`. */
 const BUCKETS = SLICE_COUNT * VARIANTS.length;
 
 const FAR_X = new Float32Array(FAR.count);
@@ -141,9 +124,8 @@ for (let i = 0; i < FAR.count; i++) {
 	FAR_Z[i] = NEAR + (1 - NEAR) * random();
 }
 
-/** Where `Hyperspace.project` writes, so a frame projects every star without allocating. */
+/** Where `Hyperspace.project` writes, so a frame allocates nothing. */
 const AT = { x: 0, y: 0, z: 0 };
-/** Points this close to the view plane or behind it are not drawn. */
 const MIN_Z = 0.005;
 
 const paintRim = (ctx: CanvasRenderingContext2D, half: number) => {
@@ -164,13 +146,12 @@ const paintVignette = (ctx: CanvasRenderingContext2D, half: number) => {
 
 /**
  * The flight seen from the ship, a starfield in perspective rushing out of the star it heads for. A departure fires the Orion pulses, then
- * jumps; an arrival drops out of warp and the destination grows. Between the two the field keeps cruising at `STILL_WARP`, the speed a
- * departure settles to, because a frozen field read as a stuck screen: the loop runs while the flight screen is on screen and stops when
- * it is hidden or covered. Under reduced motion the cruise is a still frame.
+ * jumps; an arrival drops out of warp and the destination grows. Between the two the field cruises at `STILL_WARP` (a frozen field read as
+ * a stuck screen), and the loop stops when the canvas is hidden or covered. Under reduced motion the cruise is a still frame.
  */
 export class Hyperspace extends CanvasLoop {
 	private readonly abort = new AbortController();
-	/** Scratch of `bucket`: the next write position per bucket, each streak's bucket, the sorted streaks and the bucket bounds. */
+	/** Scratch of `bucket`. */
 	private readonly buckets = {
 		next: new Uint16Array(BUCKETS + 1),
 		of: new Uint16Array(STREAKS),
@@ -180,20 +161,19 @@ export class Hyperspace extends CanvasLoop {
 	private color = '#ffffff';
 	private cruising = false;
 	private readonly depths = Float32Array.from(SEED_Z);
-	/** Where a touch drag started, in client px, null without one. */
+	/** Where a touch drag started, in client px. */
 	private drag: { x: number; y: number } | null = null;
 	/** Seconds into the run, `PLAY_S` once it ended. */
 	private elapsed = PLAY_S;
 	private readonly farDepths = Float32Array.from(FAR_Z);
 	private height = 0;
 	private kind: 'arrive' | 'depart' | null = null;
-	/** The view's turn and the turn it eases toward, see `LOOK`. */
+	/** The view's turn and the turn it eases toward. */
 	private readonly look = { goalPitch: 0, goalYaw: 0, pitch: 0, yaw: 0 };
 	/** Before the first size, a canvas that can't run yet is not a hidden one: the run waits for the observers instead of skipping. */
 	private measured = false;
 	private onDone: (() => void) | null = null;
 	private star: HTMLCanvasElement | null = null;
-	/** Seconds left of the cruise surge, 0 without one. */
 	private surgeLeft = 0;
 	/** The view's turn of this frame, read by `project`. */
 	private readonly turn = { cosPitch: 1, cosYaw: 1, sinPitch: 0, sinYaw: 0, swayX: 0, swayY: 0 };
@@ -228,7 +208,7 @@ export class Hyperspace extends CanvasLoop {
 		this.update();
 	}
 
-	/** The field between runs, moving on from where the last run left the stars, or from their seed after a load. */
+	/** The field between runs, moving on from where the last run left the stars. */
 	cruise(color: string) {
 		this.paint(color);
 		this.cruising = !prefersReducedMotion.current;
@@ -236,7 +216,7 @@ export class Hyperspace extends CanvasLoop {
 		this.redraw();
 	}
 
-	/** Plays the cruise surge, see `SURGE`. A run in progress keeps its own speed. */
+	/** A run in progress keeps its own speed. */
 	surge() {
 		if (prefersReducedMotion.current) return;
 		this.surgeLeft = SURGE.seconds;
@@ -278,7 +258,7 @@ export class Hyperspace extends CanvasLoop {
 		const cx = width / 2 + shake * Math.sin(t * 97);
 		const cy = height * CENTER_Y + shake * Math.cos(t * 83);
 		const focal = 0.22 * Math.hypot(width, height);
-		/** The length grows faster than the speed: short dashes at cruise, long streaks only near full warp. */
+		/** Grows faster than the speed: short dashes at cruise, long streaks only near full warp. */
 		const trail = warp * (0.25 + 0.75 * warp) * SPEED * BLUR_S;
 
 		ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
@@ -361,7 +341,7 @@ export class Hyperspace extends CanvasLoop {
 		this.redraw();
 	}
 
-	/** The white bloom of the jump into warp, and a softer one when the arrival drops out of it. */
+	/** The jump into warp blooms white, the arrival's drop out of it softer. */
 	private bloom(): number {
 		if (this.kind === null) return 0;
 		const since = this.elapsed - (this.kind === 'depart' ? JUMP.peak : ARRIVE_DROP_S);
@@ -387,14 +367,14 @@ export class Hyperspace extends CanvasLoop {
 	/** Turns the view toward `x`, `y`, from -1 to 1 across the canvas. Reduced motion keeps it straight ahead. */
 	private aim(x: number, y: number) {
 		const reach = prefersReducedMotion.current ? 0 : 1;
-		this.look.goalYaw = Math.min(1, Math.max(-1, x)) * LOOK.yaw * reach;
-		this.look.goalPitch = Math.min(1, Math.max(-1, y)) * LOOK.pitch * reach;
+		this.look.goalYaw = clamp(x, -1, 1) * LOOK.yaw * reach;
+		this.look.goalPitch = clamp(y, -1, 1) * LOOK.pitch * reach;
 		this.update();
 	}
 
 	/**
-	 * Sorts the streaks by slice and look into `order` with a counting sort, `starts[b]` to `starts[b + 1]` being bucket b: one pass instead of
-	 * scanning every streak for each of the `BUCKETS` strokes, and no allocation.
+	 * Counting-sorts the streaks into one bucket per slice and look (`BUCKETS` strokes), `order[starts[b]]` to `order[starts[b + 1]]` being
+	 * bucket b: one pass instead of scanning every streak per stroke, and no allocation.
 	 */
 	private bucket() {
 		const { next, of, order, starts } = this.buckets;
@@ -435,10 +415,7 @@ export class Hyperspace extends CanvasLoop {
 		this.star = this.sprite(`star:${color}`, paintStar(color), 128);
 	}
 
-	/**
-	 * Writes into `AT` the point at `x`, `y` (field units) and depth `z` as the turned view sees it, after the sway: `AT.x / AT.z` and
-	 * `AT.y / AT.z` are its screen offsets in focal lengths, `AT.z` its depth along the view.
-	 */
+	/** Writes into `AT` the point `x`, `y` (field units) at depth `z` as the turned view sees it: `AT.x / AT.z` and `AT.y / AT.z` are its screen offsets in focal lengths. */
 	private project(x: number, y: number, z: number) {
 		const { cosPitch, cosYaw, sinPitch, sinYaw, swayX, swayY } = this.turn;
 		const px = x - swayX;
@@ -457,7 +434,7 @@ export class Hyperspace extends CanvasLoop {
 
 	/**
 	 * Warp strength from 0 to 1. A departure creeps forward, steps up with each pulse, jumps to 1 between `JUMP.at` and `JUMP.peak` then settles
-	 * to cruise; an arrival punches back to 1 by `ARRIVE_DROP_S` then falls to a standstill. Between runs the cruise speed, raised by a surge.
+	 * to cruise; an arrival punches back to 1 by `ARRIVE_DROP_S` then falls to a standstill. Between runs it is the cruise speed plus a surge.
 	 */
 	private warp(): number {
 		const t = this.elapsed;

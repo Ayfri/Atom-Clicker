@@ -751,7 +751,7 @@ export const CLICKABLE_OBJECTS = COSMOS_OBJECTS.filter(object => !object.orbits)
 
 export const SKY_CLICK_TIERS = [10, 500, 10_000] as const;
 
-/** Seconds of the current Starlight income a tap pays: the game counts at most `MAX_CLICKS_PER_SECOND` taps per second (the server's bound), so even macros add only 10 seconds of income per second. */
+/** Seconds of the current Starlight income a tap pays. The game counts at most `MAX_CLICKS_PER_SECOND` taps per second (the server's bound), so macros add 10 s of income per second. */
 export const SKY_CLICK_STARLIGHT_SECONDS = 0.1;
 
 /** Stored in the saves and claimed server-side, never rename. */
@@ -809,10 +809,7 @@ export const ionizeStarlightMultiplier = (ionizes: number): number => 1 + IONIZE
 
 export const studyCost = (object: Pick<CosmosObject, 'starlight'>, level: number): number => object.starlight * STUDY_COST_SECONDS * STUDY_COST_GROWTH ** level;
 
-/**
- * A surveyed world's level costs twice an object's with the same Starlight, so the studies of worlds, which are bought by the dozen once
- * the colonies stand, don't outrun the Starlight of the sky. The leaderboard audit prices them through it, so it never goes down.
- */
+/** Twice an object's cost for the same Starlight, so the dozens of world studies don't outrun the sky's Starlight. The leaderboard audit prices them through it, so it never goes down. */
 export const bodyStudyCost = (body: Pick<CosmosObject, 'starlight'>, level: number): number => 2 * studyCost(body, level);
 
 /** Discovery counts as the first step, so a freshly discovered object already boosts its stat. */

@@ -6,13 +6,13 @@ export const GUEST_STAR_REWARD_SECONDS = 90;
 
 export const GUEST_STAR_TIERS = [1, 25, 250] as const;
 
-/** Seconds a flare stays in the sky: it rises until 1.2, holds until 6.5, then fades. */
+/** Seconds a flare stays in the sky: it rises until `RISE`, holds until `HOLD`, then fades. */
 export const GUEST_STAR_LIFE = 9;
 
 /** Stored in the saves and claimed server-side, never rename. */
 export const guestStarAchievementId = (tier: number): string => `cosmos_guest_stars_${tier}`;
 
-/** Real novae and supernovae, "guest star" is what the old Chinese astronomers called a new star appearing where none was seen. Shown one per catch, in order. */
+/** Real novae and supernovae, shown one per catch in order. "Guest star" is what Chinese astronomers called a new star appearing where none was seen. */
 export const GUEST_STARS: readonly { name: string; text: string }[] = [
 	{ name: 'SN 185', text: 'Chinese astronomers recorded it in 185 and it stayed visible for about 8 months, the oldest supernova on record.' },
 	{ name: 'SN 1006', text: 'The brightest stellar event in recorded history, around magnitude -7.5, described by Ali ibn Ridwan in Egypt.' },
@@ -26,7 +26,6 @@ export const GUEST_STARS: readonly { name: string; text: string }[] = [
 
 const RISE = 1.2;
 const HOLD = 6.5;
-/** Random points tried before a spawn gives up until the next second. */
 const SPOT_TRIES = 8;
 /** Band of the view a spot is drawn from, as shares of its height: under the Starlight counter and above the bottom dock. */
 const SPOT_BAND = [0.2, 0.7] as const;
@@ -41,10 +40,7 @@ export function flareIntensity(age: number, still: boolean): number {
 	return smooth(1 - (age - HOLD) / (GUEST_STAR_LIFE - HOLD));
 }
 
-/**
- * First of a few random points in the view, `margin` px from its left and right edges, that `isFree` accepts, null when none does.
- * Panels over the sky differ per screen, so the caller asks what is really visible there instead of this assuming a layout.
- */
+/** First of a few random points `margin` px from the view's side edges that `isFree` accepts, null when none does: panels over the sky differ per screen. */
 export function guestStarSpot(
 	width: number,
 	height: number,

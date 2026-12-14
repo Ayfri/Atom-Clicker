@@ -26,10 +26,7 @@
 
 	/** Fades between screens, so the map, the flight screen and the scene behind never cut into each other. */
 	const FADE_MS = 400;
-	/**
-	 * How the scene behind moves as the panel covers it: it shrinks to `map` around its Sun, which the map then opens from, or rushes
-	 * forward to `flight` into the screen when a flight is under way. It plays backwards over `exitMs` as the panel leaves.
-	 */
+	/** The scene behind shrinks to `map` around its Sun (the map opens from it) or rushes to `flight` into the screen during a flight, and plays backwards over `exitMs`. */
 	const SCENE_MOVE = { exitMs: 500, flight: 2.2, map: 0.15, openMs: 650 } as const;
 
 	const wide = new MediaQuery('(min-width: 768px)');
@@ -44,14 +41,13 @@
 	/** The flight a run started from and the landing it answered: a change from these is what starts an animation, a mount never does. */
 	let lastFlight = untrack(() => galaxyManager.flight);
 	let lastLanded = untrack(() => galaxyManager.landed);
-	/** The map that replaces an arrival run fades in. */
 	let fadeMapIn = false;
-	/** The panel opened over the Cosmos overview, the view it moves away from and back to, and whether a flight was already under way. */
+	/** Opened over the Cosmos overview, the view the panel moves away from and back to, and over a flight already under way. */
 	const overScene = untrack(() => cosmosFx.scene?.mode === 'overview');
 	const flying = untrack(() => galaxyManager.flight !== null);
 	/**
-	 * Where the scene showed the Sun when the map opened, in client px, null for a flight, without an overview to open from or with the Sun off
-	 * screen. A scene still growing back from the last panel is measured where it lands.
+	 * Where the scene showed the Sun when the map opened, in client px, null for a flight, without an overview or with the Sun off screen.
+	 * A scene still growing back from the last panel is measured where it lands.
 	 */
 	const sun = untrack(() => {
 		if (!overScene || flying) return null;
@@ -64,7 +60,6 @@
 	/** The panel's fade out once `close` started it, cancelled if the panel goes another way first so it never closes a later one. */
 	let exit: Animation | null = null;
 	let panel: HTMLElement | undefined;
-	/** The scene's move under the panel, played backwards as the panel leaves. */
 	let sceneMove: Animation | null = null;
 
 	/** The map gives way to the flight screen for the whole flight, and for the arrival run that follows it. */
@@ -120,8 +115,8 @@
 	};
 
 	/**
-	 * The panel fades in while the scene behind moves away, see `SCENE_MOVE`. The scene is paused under the panel, so only its last frame
-	 * moves, on the compositor. A panel removed without `close` (the Cosmos closing) still brings the scene back.
+	 * The panel fades in while the scene behind moves away (see `SCENE_MOVE`): the scene is paused, so only its last frame moves, on the
+	 * compositor. A panel removed without `close` (the Cosmos closing) still brings the scene back.
 	 */
 	const openOverScene: Attachment<HTMLElement> = node =>
 		untrack(() => {
@@ -142,10 +137,7 @@
 			};
 		});
 
-	/**
-	 * Every way out of the panel, the dock's Map button included: it fades while the scene plays its move backwards and a flight surges, then it
-	 * closes. It takes no input while it fades, a tap on Launch then would start a flight on a closing panel.
-	 */
+	/** Every way out of the panel, the dock's Map button included. It takes no input while it fades: a tap on Launch then would start a flight on a closing panel. */
 	export function close() {
 		if (exit) return;
 		if (!panel || prefersReducedMotion.current) return onClose();
@@ -245,11 +237,11 @@
 				<ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-white/55">
 					<li class="flex items-center gap-1"><span class="text-[#ffe9c4]" aria-hidden="true">✦</span> Safe</li>
 					<li
-							class="flex items-center gap-1"
-							data-hint="map-harsh"
-						>
-							<span class="text-white/60" aria-hidden="true">◎</span> Too harsh
-						</li>
+						class="flex items-center gap-1"
+						data-hint="map-harsh"
+					>
+						<span class="text-white/60" aria-hidden="true">◎</span> Too harsh
+					</li>
 					<li class="flex items-center gap-1"><span class="text-[#c8d6ff]/60" aria-hidden="true">•</span> Not measured</li>
 				</ul>
 			{/if}

@@ -17,22 +17,15 @@ const HARSH_LABEL = 'rgba(255, 255, 255, 0.5)';
 const HARSH_RING = 'rgba(255, 255, 255, 0.4)';
 const LABEL = 'rgba(255, 255, 255, 0.92)';
 const LABEL_SHADOW = 'rgba(0, 0, 0, 0.9)';
-/**
- * A map opened from the Cosmos starts on the Sun where the scene showed it, this many times closer, and eases out to the player's view:
- * the solar system reads as shrinking into the Sun of the map.
- */
+/** A map opened from the Cosmos starts on the Sun where the scene showed it, `zoom` times closer, and eases out: the solar system shrinks into the map's Sun. */
 const OPENING = { seconds: 1.1, zoom: 3 } as const;
 const PAN_SECONDS = 0.3;
-/**
- * The ring of a colony star: a faint track, an arc in the Colonists' color for the share of its bodies surveyed, and a workshop tick per
- * colony piece paid while the colony builds. Its radius grows with the star's depth size, `tick` is the length of a piece tick past it.
- */
+/** The ring of a colony star: a track, an arc for the share of bodies surveyed, and a workshop tick of length `tick` per colony piece paid. */
 const PROGRESS = { arc: '#ff9e7a', radius: 7, tick: 3, track: 'rgba(255, 255, 255, 0.15)', workshop: '#ffd27a' } as const;
-/** Radius of the reticle ring and where its ticks end, in pixels. */
 const RETICLE = { ring: 14, tick: 8 } as const;
-/** Scratch point of the opening's Sun, so a draw projects it without allocating. */
+/** Scratch point of the opening's Sun, so a draw allocates nothing. */
 const SCRATCH: Projected = { depth: 0, footX: 0, footY: 0, id: '', scale: 0, x: 0, y: 0 };
-/** The selected star wears the reticle ring, wider than the label gap: its label starts this much further out, on every side. */
+/** The label of the selected star clears its reticle ring on every side. */
 const SELECTED_GAP = RETICLE.ring - LABEL_GAP.side + 3;
 /** A colony star's label clears its progress ring at the largest depth size, ticks included. */
 const RING_GAP = Math.ceil(PROGRESS.radius * DEPTH_SIZE.max + PROGRESS.tick) - LABEL_GAP.side + 2;
@@ -43,16 +36,12 @@ const STEM_FADE = [0.45, 0.22, 0.08] as const;
 export const TAP_RADIUS = { mouse: 12, touch: 24 } as const;
 const TAP_SLOP = { mouse: 4, touch: 8 } as const;
 /**
- * The camera's angle above the plane it opens at, `tall` on a portrait phone, closer to top-down: the plane then fills its height instead
- * of a thin band across the middle. A drag goes from straight above to straight below, stopping at `pole` like the Cosmos camera's orbit,
- * so the view never flips upside down.
+ * The camera's angle above the plane, `tall` on a portrait phone so the plane fills its height. A drag stops at `pole`, like the Cosmos
+ * camera's orbit, so the view never flips upside down.
  */
 const TILT = { default: 0.55, pole: Math.PI / 2 - 0.01, tall: 0.9 } as const;
 const ZOOM = { max: 4, min: 0.6 } as const;
-/**
- * Zoom in asked past `ZOOM.max`, as the natural log of the factor, that calls `onZoomIn` and goes back down into the system: about three
- * wheel notches. A pull stopped for `resetMs` starts over.
- */
+/** The zoom in asked past `ZOOM.max` (natural log of the factor, about three wheel notches) that calls `onZoomIn`. A pull idle for `resetMs` starts over. */
 const ZOOM_IN_PULL = { amount: 0.45, resetMs: 600 } as const;
 
 export interface MapStar {
@@ -62,18 +51,17 @@ export interface MapStar {
 	look: 'grey' | 'harsh' | 'home' | 'lit';
 	/** Light-years, scene frame, y is ecliptic north. */
 	position: readonly [number, number, number];
-	/** How far the colony at this star has come, null without one. */
 	progress: MapProgress | null;
 }
 
-export interface MapProgress {
+interface MapProgress {
 	bodies: number;
 	pieces: number;
 	settled: boolean;
 	surveyed: number;
 }
 
-export interface MapState {
+interface MapState {
 	reach: number;
 	selected: string | null;
 	ship: string;
@@ -89,7 +77,7 @@ interface Pointer {
 
 interface Slot {
 	point: Projected;
-	/** The four-ray sprite of a lit star or the Sun, painted once when the stars change. */
+	/** Of a lit star or the Sun, painted once when the stars change. */
 	sprite: HTMLCanvasElement | null;
 	star: MapStar;
 }
@@ -110,7 +98,7 @@ const pointerKind = (event: PointerEvent) => (event.pointerType === 'touch' || e
 
 /**
  * The star map: the nearby stars in perspective around the ship's star, on a level plane through it that their measured heights stand on.
- * Draws on demand only: a gesture, a changed state, a new inset or a resize ask for one frame, and the loop only runs during the pan tween and the opening zoom.
+ * Draws on demand: a gesture, a changed state, a new inset or a resize ask for one frame, and the loop only runs during the pan tween and the opening.
  */
 export class StarMap extends CanvasLoop {
 	private readonly abort = new AbortController();
@@ -126,12 +114,12 @@ export class StarMap extends CanvasLoop {
 	private height = 0;
 	private inset = 0;
 	private labelFont = '';
-	/** One per named star, re-sorted by priority on each draw. */
+	/** Re-sorted by priority on each draw. */
 	private labels: StarLabel[] = [];
 	private readonly mapped: MapFrame = { cosTilt: 0, cosYaw: 0, cx: 0, cy: 0, distance: 0, focal: 0, focus: ORIGIN, sinTilt: 0, sinYaw: 0 };
 	/** The boxes of the ring, galactic core, reach and route labels, filled by each draw: the star labels keep off them. */
 	private readonly obstacles: LabelRect[] = Array.from({ length: PLANE_BOXES + 1 }, () => ({ bottom: 0, left: 0, right: 0, top: 0 }));
-	/** Seconds into the opening, `OPENING.seconds` when settled, and where the Sun starts from the canvas center. It adds to the view, so a gesture during it never fights it. */
+	/** Seconds into the opening (`OPENING.seconds` when settled) and where the Sun starts from the canvas center. It adds to the view, so a gesture never fights it. */
 	private readonly opening = { elapsed: OPENING.seconds as number, x: 0, y: 0 };
 	private readonly pan = { x: 0, y: 0 };
 	private readonly panFrom = { x: 0, y: 0 };
@@ -140,20 +128,18 @@ export class StarMap extends CanvasLoop {
 	private pinched = false;
 	private readonly plane = new MapPlane();
 	private readonly pointers = new Map<number, Pointer>();
-	/** Zoom in asked past the closest view, see `ZOOM_IN_PULL`. */
 	private readonly pull = new ZoomPull(ZOOM_IN_PULL.amount, ZOOM_IN_PULL.resetMs);
 	private reachLabel = '';
 	private ringFont = '';
 	/** The distance from the ship to the selected star, empty without a route. */
 	private routeLabel = '';
-	/** The width of the route label in the ring font, measured with the font. */
 	private routeTextWidth = 0;
 	private slots: Slot[] = [];
 	private state: MapState = { reach: 0, selected: null, ship: '', stars: [] };
 	private readonly view: MapView = { tilt: TILT.default, yaw: 0, zoom: 1 };
 	private width = 0;
 
-	/** `onZoomIn` runs when the player keeps zooming in past the closest view, see `ZOOM_IN_PULL`. */
+	/** `onZoomIn` runs when the player keeps zooming in past the closest view. */
 	constructor(
 		canvas: HTMLCanvasElement,
 		private readonly onSelect: (id: string | null) => void,
@@ -276,7 +262,6 @@ export class StarMap extends CanvasLoop {
 
 		let selected: Slot | null = null;
 		let ship: Projected | null = null;
-		/** A star behind the camera has nothing to mark. */
 		for (const slot of slots) {
 			if (slot.point.scale === 0) continue;
 			if (slot.star.id === state.selected) selected = slot;
@@ -295,7 +280,7 @@ export class StarMap extends CanvasLoop {
 			ctx.setLineDash(SOLID);
 		}
 
-		/** Stars nearer the camera than the focus draw bigger and farther ones smaller, within `DEPTH_SIZE`: the main cue that the map is in 3D. */
+		/** Stars nearer the camera than the focus draw bigger and farther ones smaller, within `DEPTH_SIZE`: the main cue of 3D. */
 		const focusScale = frame.focal / frame.distance;
 		for (const { point, sprite, star } of slots) {
 			if (point.scale === 0) continue;
@@ -323,7 +308,6 @@ export class StarMap extends CanvasLoop {
 			if (star.progress) this.drawProgress(point, star.progress, near);
 		}
 
-		/** The Cosmos reticle: a ring with four ticks pointing in. */
 		if (selected) {
 			const { x, y } = selected.point;
 			const { ring, tick } = RETICLE;
@@ -405,7 +389,7 @@ export class StarMap extends CanvasLoop {
 		this.redraw();
 	}
 
-	/** The frame around the ship's star, then, during the opening, closer and with the Sun eased in from where the scene showed it. */
+	/** The frame around the ship's star, during the opening closer and with the Sun eased in from where the scene showed it. */
 	private currentFrame() {
 		const frame = mapFrame(this.view, this.width, this.height, this.pan, this.focus, this.mapped);
 		const { elapsed, x, y } = this.opening;
@@ -419,7 +403,7 @@ export class StarMap extends CanvasLoop {
 		return frame;
 	}
 
-	/** The colony's ring around its star, see `PROGRESS`. The arc starts at 12 o'clock and runs clockwise, the piece ticks sit at 12, 3, 6 and 9. */
+	/** The arc starts at 12 o'clock and runs clockwise, the piece ticks sit at 12, 3, 6 and 9. */
 	private drawProgress({ x, y }: Projected, { bodies, pieces, settled, surveyed }: MapProgress, near: number) {
 		const { ctx } = this;
 		const radius = PROGRESS.radius * near;
@@ -453,7 +437,7 @@ export class StarMap extends CanvasLoop {
 		return star ? keepInView(star.position, this.focus, this.view, this.width, this.height, this.inset) : { x: 0, y: 0 };
 	}
 
-	/** Label widths only change with the stars or the font, so a draw never measures text. Before the first size there is no font to measure with. */
+	/** Measures here, not per draw: widths only change with the stars or the font. Before the first size there is no font. */
 	private measureLabels() {
 		if (!this.labelFont) return;
 		const { ctx } = this;
@@ -504,8 +488,7 @@ export class StarMap extends CanvasLoop {
 		const start = performance.now();
 		const rect = this.canvas.getBoundingClientRect();
 		this.projectAll(this.currentFrame());
-		const pickable: Projected[] = [];
-		for (const { point, star } of this.slots) if (star.look !== 'grey') pickable.push(point);
+		const pickable = this.slots.filter(({ star }) => star.look !== 'grey').map(({ point }) => point);
 		this.onSelect(pickStar(pickable, event.clientX - rect.left, event.clientY - rect.top, TAP_RADIUS[pointerKind(event)]));
 		perfTracker.track('input:map-tap', start);
 	};
@@ -515,7 +498,7 @@ export class StarMap extends CanvasLoop {
 		this.zoomTo(this.view.zoom * Math.exp(-event.deltaY * 0.0015), event.timeStamp);
 	};
 
-	/** Zooms within `ZOOM`, and adds a zoom in asked past the closest view to the pull toward `onZoomIn`. Anything else starts the pull over. */
+	/** Zooms within `ZOOM`, and adds a zoom in asked past the closest view to the pull toward `onZoomIn`. */
 	private zoomTo(wanted: number, time: number) {
 		this.view.zoom = clamp(wanted, ZOOM.min, ZOOM.max);
 		this.redraw();

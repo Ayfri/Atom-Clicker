@@ -35,7 +35,6 @@
 		/** What the player holds of the price's currency, empty for the charts. */
 		have: string;
 		id: PartId;
-		/** Elements of the part that are not identified yet. */
 		missing: readonly number[];
 		name: string;
 		/** The player holds less than what is left to pay. */
@@ -62,11 +61,11 @@
 
 	/** Share of the price a short press (a click or a tap) builds. */
 	const CHUNK = 0.1;
-	/** Seconds a short press takes to fill its chunk, spent by the frame loop so the gauge slides without a CSS transition. */
+	/** Seconds a short press takes to fill its chunk, paid by the frame loop so the gauge slides without a CSS transition. */
 	const CHUNK_SECONDS = 0.2;
-	/** Seconds of holding that pay a whole part from nothing, the same pace as reading an element in the Periodic Table. */
+	/** Seconds of holding that pay a whole part, the same pace as reading an element in the Periodic Table. */
 	const HOLD_SECONDS = 4;
-	/** A hold pays nothing for this long, so the start of a scroll on a phone usually costs nothing: the browser cancels the pointer before it pays. */
+	/** A hold pays nothing for this long, so the start of a scroll on a phone costs nothing: the browser cancels the pointer first. */
 	const HOLD_DELAY_MS = 150;
 	const NOTICE_MS = 1800;
 	const ICONS: Record<PartId, typeof Check> = {
@@ -101,7 +100,7 @@
 	let building = $state<PaidPartId | null>(null);
 	/** Why a part took no more payment, shown in its row for a moment. */
 	let notice = $state<{ id: PaidPartId; text: string } | null>(null);
-	/** The part that just reached 100 %, its built row plays the completion pop once. */
+	/** The part that just reached 100 %: its built row plays the completion pop once. */
 	let popped = $state<PartId | null>(null);
 
 	/** Over a star system the scene is not the Solar System's, which is where the stars are measured from. */
@@ -153,7 +152,6 @@
 	/** Rounded, since a click's 10 % lands a hair under after float sums, and held under 100 because only an unfinished part shows a percentage. */
 	const percent = (fraction: number) => Math.min(99, Math.round(fraction * 100));
 
-	/** The check lands with a short overshoot. */
 	const pop: Attachment<HTMLElement> = node => {
 		if (!prefersReducedMotion.current) node.animate([{ opacity: 0, transform: 'scale(0.3)' }, { offset: 0.6, opacity: 1, transform: 'scale(1.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 450, easing: 'ease-out' });
 	};

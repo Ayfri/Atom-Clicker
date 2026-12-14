@@ -1,4 +1,4 @@
-/** A star as the Cosmos draws the chart stars: a white core in a halo of the star's color, crossed by four thin rays. For `CanvasLoop.sprite`. */
+/** A chart star as the Cosmos draws it: a white core in a halo of `color`, crossed by four thin rays. A painter for `CanvasLoop.sprite`. */
 export const paintStar = (color: string) => (ctx: CanvasRenderingContext2D, half: number) => {
 	const size = half * 2;
 	const halo = ctx.createRadialGradient(half, half, 0, half, half, half * 0.6);

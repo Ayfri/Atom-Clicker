@@ -1,11 +1,9 @@
 /** Light-years from the camera to the focus at zoom 1: close enough that near stars look bigger and the view reads in depth. */
 const CAMERA_DISTANCE = 40;
-/** Points closer to the camera than this, in light-years, or behind it are not drawn. */
 const NEAR_CLIP = 0.5;
 /** Where a point behind the camera lands: far off every edge, so no label, tap or line ever reaches it. */
 export const OFF_SCREEN = -1e5;
 export const ORIGIN = [0, 0, 0] as const;
-/** The pan keeps the selected star at least this far from the sheet and from the edges of the canvas. */
 const PAN_MARGIN = 48;
 /** The 12 ly ring and its label fit at zoom 1: 12 ly plus a margin for the label on each side. */
 const VIEW_RADIUS = 13.5;
@@ -43,14 +41,9 @@ export interface Projected {
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-/** The shift that brings `value` back into `min`..`max`, 0 inside. */
 const shiftInto = (value: number, min: number, max: number) => (value < min ? min - value : value > max ? max - value : 0);
 
-/**
- * The camera of `view` around `focus`: `focal` gives zoom 1 the pixels per light-year that fit `VIEW_RADIUS` at the focus, and the zoom
- * moves the camera closer instead of scaling the picture, so the perspective deepens as the player zooms in. `out` is filled and returned
- * instead of a new object, so a draw loop builds its frame without allocating.
- */
+/** The camera of `view` around `focus`: the zoom moves the camera closer instead of scaling the picture, so the perspective deepens as the player zooms in. */
 export function mapFrame(
 	view: MapView,
 	width: number,
@@ -98,7 +91,6 @@ export function project(
 	out.scale = ahead > NEAR_CLIP ? focal / ahead : 0;
 	out.x = out.scale === 0 ? OFF_SCREEN : cx + xr * out.scale;
 	out.y = out.scale === 0 ? OFF_SCREEN : cy + (zr * sinTilt - y * cosTilt) * out.scale;
-	/** The plane is level through the focus, so the foot is the same point at the focus's height. */
 	const footAhead = distance - zr * cosTilt;
 	const footScale = footAhead > NEAR_CLIP ? focal / footAhead : 0;
 	out.footX = footScale === 0 ? OFF_SCREEN : cx + xr * footScale;
@@ -107,8 +99,8 @@ export function project(
 }
 
 /**
- * The smallest pan that keeps the star `PAN_MARGIN` away from the canvas edges and above the sheet, `{ x: 0, y: 0 }` when it already is.
- * A star-centred pan would drag the ship's star off a phone screen, so the map only moves as far as the selection needs.
+ * The smallest pan that keeps the star `PAN_MARGIN` away from the canvas edges and above the sheet, `{ x: 0, y: 0 }` when it already is:
+ * a star-centred pan would drag the ship's star off a phone screen.
  */
 export function keepInView(
 	position: readonly [number, number, number],
