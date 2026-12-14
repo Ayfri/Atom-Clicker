@@ -555,7 +555,11 @@
 						<X size={18} />
 					</button>
 				</header>
-				{@render send(selected.index)}
+				{#if selected.index === here && trip === null}
+					<p class="text-sm text-white/60">The ship is here, survey it to find out what it is.</p>
+				{:else}
+					{@render send(selected.index)}
+				{/if}
 			</article>
 		{/if}
 	{/if}

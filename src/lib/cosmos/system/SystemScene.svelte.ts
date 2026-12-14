@@ -263,8 +263,12 @@ export class SystemScene {
 		this.stage.dispose();
 	}
 
-	/** Flies to the ship and follows it from then on, also along a trip. Does nothing when the camera is already on it. */
+	/**
+	 * Flies to the ship and follows it from then on, also along a trip. Does nothing when the camera is already on it. On a trip the ship
+	 * belongs to no body, so the card of the selected one closes.
+	 */
 	focusShip() {
+		if (this.#trip) this.selected = null;
 		if (this.#shipView && !this.#flight.active) return;
 		this.#flyToShip(FLY_SECONDS);
 	}
@@ -609,7 +613,8 @@ export class SystemScene {
 		const start = performance.now();
 		const onShip = this.#shipAt(event.clientX, event.clientY);
 		const target = onShip ? this.#shipBody : this.#system.pick(this.stage.camera, this.#canvas.getBoundingClientRect(), event.clientX, event.clientY);
-		if (target === null) this.overview();
+		if (onShip && this.#trip) this.focusShip();
+		else if (target === null) this.overview();
 		else if (target !== undefined) {
 			/** A body the camera already frames (or the one the parked ship is at, in the ship's view) is only selected, not flown to again. */
 			const framed = this.#shipView ? !this.#trip && target === this.#shipBody : target === this.focused;
