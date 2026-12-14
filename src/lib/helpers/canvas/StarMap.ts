@@ -23,12 +23,19 @@ const LABEL_SHADOW = 'rgba(0, 0, 0, 0.9)';
  */
 const OPENING = { seconds: 1.1, zoom: 3 } as const;
 const PAN_SECONDS = 0.3;
+/**
+ * The ring of a colony star: a faint track, an arc in the Colonists' color for the share of its bodies surveyed, and a workshop tick per
+ * colony piece paid while the colony builds. Its radius grows with the star's depth size, `tick` is the length of a piece tick past it.
+ */
+const PROGRESS = { arc: '#ff9e7a', radius: 7, tick: 3, track: 'rgba(255, 255, 255, 0.15)', workshop: '#ffd27a' } as const;
 /** Radius of the reticle ring and where its ticks end, in pixels. */
 const RETICLE = { ring: 14, tick: 8 } as const;
 /** Scratch point of the opening's Sun, so a draw projects it without allocating. */
 const SCRATCH: Projected = { depth: 0, footX: 0, footY: 0, id: '', scale: 0, x: 0, y: 0 };
 /** The selected star wears the reticle ring, wider than the label gap: its label starts this much further out, on every side. */
 const SELECTED_GAP = RETICLE.ring - LABEL_GAP.side + 3;
+/** A colony star's label clears its progress ring at the largest depth size, ticks included. */
+const RING_GAP = Math.ceil(PROGRESS.radius * DEPTH_SIZE.max + PROGRESS.tick) - LABEL_GAP.side + 2;
 const STAR_SPRITE_SIZE = { home: 38, lit: 46 } as const;
 const STEM = '#8ca2ff';
 /** Alpha of each third of a height line, from the star down to the plane. */
@@ -55,6 +62,15 @@ export interface MapStar {
 	look: 'grey' | 'harsh' | 'home' | 'lit';
 	/** Light-years, scene frame, y is ecliptic north. */
 	position: readonly [number, number, number];
+	/** How far the colony at this star has come, null without one. */
+	progress: MapProgress | null;
+}
+
+export interface MapProgress {
+	bodies: number;
+	pieces: number;
+	settled: boolean;
+	surveyed: number;
 }
 
 export interface MapState {
@@ -304,6 +320,7 @@ export class StarMap extends CanvasLoop {
 				const size = STAR_SPRITE_SIZE[star.look] * near;
 				ctx.drawImage(sprite, point.x - size / 2, point.y - size / 2, size, size);
 			}
+			if (star.progress) this.drawProgress(point, star.progress, near);
 		}
 
 		/** The Cosmos reticle: a ring with four ticks pointing in. */
@@ -400,6 +417,34 @@ export class StarMap extends CanvasLoop {
 		frame.cx += (this.width / 2 + x - SCRATCH.x) * left;
 		frame.cy += (this.height / 2 + y - SCRATCH.y) * left;
 		return frame;
+	}
+
+	/** The colony's ring around its star, see `PROGRESS`. The arc starts at 12 o'clock and runs clockwise, the piece ticks sit at 12, 3, 6 and 9. */
+	private drawProgress({ x, y }: Projected, { bodies, pieces, settled, surveyed }: MapProgress, near: number) {
+		const { ctx } = this;
+		const radius = PROGRESS.radius * near;
+		ctx.lineWidth = 1;
+		ctx.strokeStyle = PROGRESS.track;
+		ctx.beginPath();
+		ctx.arc(x, y, radius, 0, TAU);
+		ctx.stroke();
+		if (surveyed > 0) {
+			ctx.lineWidth = 1.5;
+			ctx.strokeStyle = PROGRESS.arc;
+			ctx.beginPath();
+			ctx.arc(x, y, radius, -Math.PI / 2, -Math.PI / 2 + (TAU * Math.min(surveyed, bodies)) / bodies);
+			ctx.stroke();
+		}
+		if (settled || pieces === 0) return;
+		ctx.lineWidth = 1.5;
+		ctx.strokeStyle = PROGRESS.workshop;
+		ctx.beginPath();
+		for (let piece = 0; piece < Math.min(pieces, 4); piece++) {
+			const angle = -Math.PI / 2 + (piece * Math.PI) / 2;
+			ctx.moveTo(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius);
+			ctx.lineTo(x + Math.cos(angle) * (radius + PROGRESS.tick), y + Math.sin(angle) * (radius + PROGRESS.tick));
+		}
+		ctx.stroke();
 	}
 
 	/** Where the pan rests: the ship's star at the middle, shifted only as far as the selected star needs to clear the sheet. */
@@ -503,7 +548,7 @@ export class StarMap extends CanvasLoop {
 			label.y = point.y;
 			label.rank = star.id === selected ? 0 : star.id === ship ? 1 : star.look === 'home' ? 2 : star.look === 'lit' ? 3 : 4;
 			label.always = label.rank < 2;
-			label.gap = label.rank === 0 ? SELECTED_GAP : 0;
+			label.gap = label.rank === 0 ? SELECTED_GAP : star.progress ? RING_GAP : 0;
 		}
 		this.labels.sort(byRank);
 		placeLabels(this.labels, this.bounds, this.obstacles);

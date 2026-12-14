@@ -18,7 +18,7 @@
 
 <script lang="ts">
 	import { STAR_KINDS } from '#data/stars.js';
-	import { flightLabel } from '#data/starship.js';
+	import { COLONY_PIECES, flightLabel } from '#data/starship.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { X } from '@lucide/svelte';
@@ -31,6 +31,7 @@
 	let { onClose, starId }: Props = $props();
 
 	const star = $derived(STARS_BY_ID[starId]);
+	const progress = $derived(galaxyManager.systemProgress(starId));
 	const safe = $derived(galaxyManager.supportedKinds.includes(star.kind));
 	const status = $derived(blocker(starId));
 	const subline = $derived(
@@ -92,6 +93,27 @@
 			<dd class={['font-mono text-sm', safe ? 'text-cosmos-reticle' : 'text-white/50']}>{SUPPORTED_BY_HULL.includes(star.kind) ? 'Safe' : safe ? 'Shielded' : 'Too harsh'}</dd>
 		</div>
 	</dl>
+
+	{#if progress}
+		<dl class="mt-2 grid grid-cols-2 gap-2">
+			<div>
+				<dt class="text-[11px] uppercase text-white/50">Colony</dt>
+				<dd class={['font-mono text-sm', progress.settled ? 'text-cosmos-reticle' : 'text-cosmos-workshop']}>
+					{progress.settled ? 'Settled' : progress.pieces > 0 ? `Building ${progress.pieces} of ${COLONY_PIECES.length}` : 'Founded'}
+				</dd>
+			</div>
+			<div data-hint="map-progress">
+				<dt class="text-[11px] uppercase text-white/50">Surveyed</dt>
+				<dd class="font-mono text-sm tabular-nums">{progress.surveyed} of {progress.bodies}</dd>
+				<div class="mt-1 h-0.5 rounded-full bg-white/15">
+					<div
+						class="h-full rounded-full bg-[#ff9e7a]"
+						style:width="{(100 * progress.surveyed) / progress.bodies}%"
+					></div>
+				</div>
+			</div>
+		</dl>
+	{/if}
 
 	{#if status}
 		<p class={['mt-2 text-xs', starId === galaxyManager.location ? 'text-cosmos-reticle' : 'text-white/60']}>{status}</p>

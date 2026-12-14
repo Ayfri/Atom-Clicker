@@ -255,9 +255,9 @@ interface FakePointer {
 const CANVAS_SIZE = 400;
 
 const STARS: readonly MapStar[] = [
-	{ color: '#ffe9a0', id: 'sol', label: 'Sun', look: 'home', position: [0, 0, 0] },
-	{ color: '#ffd9a0', id: 'tau_ceti', label: 'Tau Ceti', look: 'lit', position: [8, 3, -6] },
-	{ color: '#ffffff', id: 'hidden', label: null, look: 'grey', position: [-6, 0, 4] },
+	{ color: '#ffe9a0', id: 'sol', label: 'Sun', look: 'home', position: [0, 0, 0], progress: null },
+	{ color: '#ffd9a0', id: 'tau_ceti', label: 'Tau Ceti', look: 'lit', position: [8, 3, -6], progress: null },
+	{ color: '#ffffff', id: 'hidden', label: null, look: 'grey', position: [-6, 0, 4], progress: null },
 ];
 
 const STATE = { reach: 12, selected: null, ship: 'sol', stars: STARS };
@@ -297,14 +297,15 @@ function fire(type: string, pointer: Partial<FakePointer> & { pointerId: number 
 	handlers.get(type)?.({ clientX: 0, clientY: 0, pointerType: 'mouse', ...pointer });
 }
 
-/** A 2D context where every call is a no-op, gradients included, for the map canvas and the sprites it paints. */
-function fakeContext() {
+/** A 2D context where every call is a no-op, gradients included, for the map canvas and the sprites it paints. `calls` records each `arc`. */
+function fakeContext(calls?: number[][]) {
 	return new Proxy(
 		{},
 		{
 			get: (_target, name) => {
 				if (name === 'measureText') return () => ({ width: 0 });
 				if (name === 'createLinearGradient' || name === 'createRadialGradient') return () => ({ addColorStop() {} });
+				if (name === 'arc' && calls) return (...args: number[]) => calls.push(args);
 				return () => {};
 			},
 			set: () => true,
@@ -312,8 +313,8 @@ function fakeContext() {
 	);
 }
 
-function createMap() {
-	const context = fakeContext();
+function createMap(arcs?: number[][]) {
+	const context = fakeContext(arcs);
 	const canvas = {
 		addEventListener: (type: string, handler: (event: unknown) => void, options: AddEventListenerOptions) => {
 			handlers.set(type, handler);
@@ -394,6 +395,36 @@ describe('StarMap frames', () => {
 		expect(frames.size).toBe(1);
 		expect(drain()).toBeGreaterThan(1);
 		expect(frames.size).toBe(0);
+	});
+});
+
+describe('StarMap colony progress', () => {
+	const settled = { bodies: 12, pieces: 4, settled: true, surveyed: 3 };
+
+	test('a colony star gets a full track and an arc from 12 o\'clock for the share of its bodies surveyed', () => {
+		const arcs: number[][] = [];
+		const map = createMap(arcs);
+		show();
+		map.setState({ ...STATE, stars: STARS.map(star => (star.id === 'tau_ceti' ? { ...star, progress: settled } : star)) });
+		drain();
+		const ring = arcs.filter(([, , radius]) => radius > 0 && arcs.some(other => other[2] === radius && other[3] === -Math.PI / 2));
+		expect(ring).toHaveLength(2);
+		const [track, arc] = ring;
+		expect(track[4] - track[3]).toBeCloseTo(2 * Math.PI, 9);
+		expect(arc[4] - arc[3]).toBeCloseTo((2 * Math.PI * 3) / 12, 9);
+	});
+
+	test('no surveyed body draws the track alone, and a star without a colony no ring', () => {
+		const arcs: number[][] = [];
+		const map = createMap(arcs);
+		show();
+		map.setState(STATE);
+		drain();
+		const before = arcs.length;
+		arcs.length = 0;
+		map.setState({ ...STATE, stars: STARS.map(star => (star.id === 'tau_ceti' ? { ...star, progress: { ...settled, surveyed: 0 } } : star)) });
+		drain();
+		expect(arcs.length).toBe(before + 1);
 	});
 });
 

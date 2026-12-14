@@ -76,11 +76,13 @@
 		return galaxyManager.supportedKinds.includes(star.kind) ? 'lit' : 'harsh';
 	}
 
-	/** A new array only when the measured stars or the shields change: the canvas skips its redraw while this identity holds. */
+	/** A new array only when the measured stars, the shields or a colony's progress change: the canvas skips its redraw while this identity holds. */
 	const stars = $derived(
 		NEARBY_STARS.map((star): MapStar => {
 			const look = lookOf(star);
-			return { color: starColor(star), id: star.id, label: look === 'grey' ? null : star.name, look, position: star.position };
+			const progress = galaxyManager.systemProgress(star.id);
+			const label = look === 'grey' ? null : progress ? `${star.name} · ${progress.surveyed}/${progress.bodies}` : star.name;
+			return { color: starColor(star), id: star.id, label, look, position: star.position, progress };
 		}),
 	);
 	const pickable = $derived(stars.filter(star => star.look !== 'grey'));

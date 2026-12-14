@@ -426,6 +426,20 @@ export const HINTS: Hint[] = [
 		title: 'Launch',
 	},
 	{
+		done: () =>
+			galaxyManager.colonies.some(({ star }) => {
+				const progress = galaxyManager.systemProgress(star);
+				return progress !== null && progress.settled && progress.surveyed === progress.bodies;
+			}),
+		id: 'map:progress',
+		placement: 'top',
+		realm: 'map',
+		show: () => galaxyManager.colonies.length > 0,
+		targets: ['[data-hint="map-progress"]'],
+		text: 'The ring around a star fills as you survey its system.',
+		title: 'Progress',
+	},
+	{
 		done: () => galaxyManager.colonies.length > 0,
 		id: 'system:colony',
 		placement: 'top',
