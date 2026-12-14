@@ -240,6 +240,7 @@
 		<nav
 			aria-label="Realms"
 			class={desktop ? 'pointer-events-none fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-46' : 'fixed inset-x-0 bottom-(--mobile-dock-height) z-46'}
+			data-hud-obstacle
 			id={desktop ? undefined : 'realm-dock'}
 			transition:fade={{ duration: prefersReducedMotion.current ? 0 : 200 }}
 		>

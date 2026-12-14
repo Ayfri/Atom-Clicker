@@ -59,6 +59,8 @@
 	const from = $derived(here ?? system.colony);
 	const selected = $derived(scene.selected === null ? undefined : system.bodies[scene.selected]);
 	const views = $derived(scene.mode === 'overview' && !scene.flying);
+	/** Below `md` the ship sheet and the body list take the bottom, where this HUD's stack gives way to them. */
+	const stackHidden = $derived(realmManager.cosmosPanel === 'ship' || listOpen);
 	/** On a trip the ship is at no body, so the one it left keeps its label. */
 	const labelled = $derived([...scan.detected, ...scan.located].filter(index => trip !== null || index !== here).sort((a, b) => a - b));
 
@@ -129,9 +131,9 @@
 		};
 	}
 
-	/** Reads the HUD's fixed panels (`data-hud-obstacle`, each the box around its children) into the label obstacles, again whenever one resizes. */
+	/** Reads the fixed panels over the scene (`data-hud-obstacle`, each the box around its children) into the label obstacles, again whenever one resizes. */
 	const obstacles: Attachment<HTMLElement> = layer => {
-		const panels = [...layer.parentElement!.querySelectorAll<HTMLElement>('[data-hud-obstacle]')];
+		const panels = [...document.querySelectorAll<HTMLElement>('[data-hud-obstacle]')];
 		const boxes = scene.signalLabels.obstacles;
 		const read = () => {
 			const origin = layer.getBoundingClientRect();
@@ -250,7 +252,8 @@
 		{formatNumber(currenciesManager.getAmount(CurrenciesTypes.COLONISTS))} Colonists
 	</p>
 	{#if views}
-		<div class="pointer-events-auto mt-1 flex gap-2 max-sm:hidden">
+		<!-- On a phone they stay here only while a panel hides the bottom stack. -->
+		<div class={['pointer-events-auto mt-1 flex gap-2', !stackHidden && 'max-sm:hidden']}>
 			{@render viewButtons()}
 		</div>
 	{/if}
@@ -384,7 +387,7 @@
 <div
 	class={[
 		'pointer-events-none absolute inset-x-3 bottom-(--cosmos-dock-height) z-10 flex max-h-[45%] min-h-0 flex-col items-center gap-2 pt-6 pb-3 *:pointer-events-auto md:inset-x-6 lg:pb-6',
-		(realmManager.cosmosPanel === 'ship' || listOpen) && 'max-md:invisible',
+		stackHidden && 'max-md:invisible',
 		scene.observing && 'invisible',
 	]}
 	data-hud-obstacle
