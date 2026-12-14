@@ -132,9 +132,9 @@
 	function buyPiece() {
 		if (!colony) galaxyManager.foundColony(now);
 		finishPiece();
-		const piece = COLONY_PIECES[galaxyManager.colonies.find(({ star }) => star === galaxyManager.location)?.pieces.length ?? COLONY_PIECES.length];
-		if (!piece) return;
-		currenciesManager.add(piece.price.currency, piece.price.amount);
+		const price = galaxyManager.nextPiecePrice(galaxyManager.location);
+		if (!price) return;
+		currenciesManager.add(price.currency, price.amount);
 		galaxyManager.buildPiece(gameManager.clock());
 	}
 

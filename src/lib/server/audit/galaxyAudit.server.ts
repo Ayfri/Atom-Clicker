@@ -8,6 +8,7 @@ import {
 	CHARTS_PART,
 	COLONY_COLONISTS,
 	COLONY_PIECES,
+	colonyPiecePrice,
 	crossingOf,
 	deepScanReadyAt,
 	DRIVES,
@@ -130,7 +131,12 @@ export function galaxySpending({ charts, colonies, parts, studies }: AuditedGala
 	const spent: Partial<Record<CurrencyName, number>> = {};
 	const add = (currency: CurrencyName, amount: number) => (spent[currency] = (spent[currency] ?? 0) + amount);
 	for (const [id, paid] of Object.entries(parts)) add(PAID_PARTS[id as PaidPartId].price.currency, paid);
-	for (const { pieces } of colonies) for (const { price } of COLONY_PIECES.slice(0, pieces.length)) add(price.currency, price.amount);
+	colonies.forEach(({ pieces }, colony) => {
+		for (let piece = 0; piece < pieces.length; piece++) {
+			const { amount, currency } = colonyPiecePrice(colony, piece);
+			add(currency, amount);
+		}
+	});
 	/** Every colony counts as an observatory, settled or not: the cheapest a measured star could have cost. */
 	const observatories = ['sol', ...colonies.map(({ star }) => star)];
 	for (const id of charts) if (!STAR_CHART_TARGETS.includes(id)) add(CurrenciesTypes.STARLIGHT, chartPrice(id, observatories));

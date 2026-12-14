@@ -10,6 +10,8 @@ import {
 	COLONY_COLONISTS,
 	COLONY_PIECE_MS,
 	COLONY_PIECES,
+	colonyPiecePrice,
+	colonyWeight,
 	crossingOf,
 	deepScanReadyAt,
 	type DriveId,
@@ -48,7 +50,7 @@ import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
-import type { EffectSource, EffectStat, GalaxyColony, GalaxyColonyPiece, GalaxyFlight, GalaxyScan, GalaxyState, GalaxyTrip } from '#lib/types/game.js';
+import type { EffectSource, EffectStat, GalaxyColony, GalaxyColonyPiece, GalaxyFlight, GalaxyScan, GalaxyState, GalaxyTrip, Price } from '#lib/types/game.js';
 
 /** Whether the sweep that hears the body has started: a load has no clock. */
 const isOpen = ({ bodies }: GeneratedSystem, index: number, colony: GalaxyColony) =>
@@ -195,14 +197,17 @@ class GalaxyManager {
 
 	surveyedBodies = $derived(Object.entries(this.surveyed).flatMap(([star, indices]): GeneratedBody[] => indices.map(index => generateSystem(STARS_BY_ID[star]).bodies[index])));
 
-	bodyStarlight = $derived(this.surveyedBodies.reduce((rate, body) => rate + body.starlight * (1 + this.level(body.id)), 0));
+	/** How much a surveyed world counts: its study levels plus one, times its colony's `colonyWeight`. */
+	#yield = (id: string) => (1 + this.level(id)) * this.weightOf(id);
+
+	bodyStarlight = $derived(this.surveyedBodies.reduce((rate, body) => rate + body.starlight * this.#yield(body.id), 0));
 
 	/** The boost each generator tier gets from the surveyed worlds that feed it. */
 	generatorBoosts = $derived.by(() => {
 		const sums = new Map<GeneratorType, number>();
 		for (const body of this.surveyedBodies) {
 			const feed = worldGenerator(body);
-			if (feed) sums.set(feed.tier, (sums.get(feed.tier) ?? 0) + feed.amount * (1 + this.level(body.id)));
+			if (feed) sums.set(feed.tier, (sums.get(feed.tier) ?? 0) + feed.amount * this.#yield(body.id));
 		}
 		return sums;
 	});
@@ -210,7 +215,7 @@ class GalaxyManager {
 	/** Worlds add up inside one `mul` per stat, because a hundred systems multiplied together would compound past any balance. */
 	effectSources = $derived.by((): EffectSource[] => {
 		const totals = new Map<EffectStat, number>();
-		for (const { boost, id } of this.surveyedBodies) totals.set(boost.stat, (totals.get(boost.stat) ?? 0) + boost.amount * (1 + this.level(id)));
+		for (const { boost, id } of this.surveyedBodies) totals.set(boost.stat, (totals.get(boost.stat) ?? 0) + boost.amount * this.#yield(id));
 		const tiers = [...this.generatorBoosts].map(([tier, sum]) => mul('generator', 1 + sum, tier));
 		return [{ effects: [...[...totals].map(([stat, sum]) => mul(stat, 1 + sum)), ...tiers], id: 'galaxy_bodies', name: 'Surveyed worlds' }];
 	});
@@ -264,6 +269,19 @@ class GalaxyManager {
 
 	level(bodyId: string): number {
 		return this.studies[bodyId] ?? 0;
+	}
+
+	/** The `colonyWeight` of the colony a body (`star:index`) belongs to, by founding order. */
+	weightOf(bodyId: string): number {
+		const star = bodyId.slice(0, bodyId.lastIndexOf(':'));
+		return colonyWeight(this.colonies.findIndex(colony => colony.star === star));
+	}
+
+	/** The price of the next piece of the colony at `star`, null when it has them all or there is none. */
+	nextPiecePrice(star: string): Price | null {
+		const index = this.colonies.findIndex(colony => colony.star === star);
+		const built = this.colonies[index]?.pieces.length ?? COLONY_PIECES.length;
+		return built < COLONY_PIECES.length ? colonyPiecePrice(index, built) : null;
 	}
 
 	study(bodyId: string, now: number): boolean {
@@ -352,7 +370,7 @@ class GalaxyManager {
 		if (!colony || this.flight !== null || colony.pieces.length === COLONY_PIECES.length) return false;
 		const previous = colony.pieces.at(-1);
 		if (previous && now < previous.at + previous.ms) return false;
-		const { price } = COLONY_PIECES[colony.pieces.length];
+		const price = this.nextPiecePrice(colony.star)!;
 		if (currenciesManager.getAmount(price.currency) < price.amount) return false;
 		currenciesManager.remove(price.currency, price.amount);
 		this.colonies = this.colonies.map(entry => (entry === colony ? { ...entry, pieces: [...entry.pieces, { at: now, ms: this.pieceTime() }] } : entry));

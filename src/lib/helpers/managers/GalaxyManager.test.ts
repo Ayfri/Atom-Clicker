@@ -11,6 +11,7 @@ import {
 	COLONY_COLONISTS,
 	COLONY_PIECE_MS,
 	COLONY_PIECES,
+	colonyPiecePrice,
 	DRIVES,
 	FIRST_FLIGHT_MS,
 	HOP_MS,
@@ -2218,5 +2219,29 @@ describe('drives', () => {
 		expect(galaxyManager.charts).toEqual([...STAR_CHART_TARGETS, 'wolf_359']);
 		galaxyManager.loadState({ ...galaxyManager.getState(), drives: undefined as unknown as GalaxyState['drives'] });
 		expect(galaxyManager.drives).toEqual([]);
+	});
+});
+
+describe('colonies past the first three', () => {
+	const STARS = ['tau_ceti', 'epsilon_indi', 'epsilon_eridani', 'omicron2_eridani', '82_g_eridani'];
+	const settle = (stars: readonly string[]) => {
+		galaxyManager.colonies = stars.map(star => ({ at: 0, pieces: COLONY_PIECES.map(() => ({ at: 0, ms: 1 })), settled: true, star }));
+		galaxyManager.surveyed = Object.fromEntries(stars.map(star => [star, [generateSystem(STARS_BY_ID[star]).colony]]));
+	};
+
+	test('pay the listed price once more than the colony before them', () => {
+		const base = COLONY_PIECES[1].price.amount;
+		expect([0, 1, 2, 3, 4].map(index => colonyPiecePrice(index, 1).amount)).toEqual([base, base, base, 2 * base, 3 * base]);
+		galaxyManager.colonies = STARS.slice(0, 4).map((star, index) => ({ at: 0, pieces: index === 3 ? [] : COLONY_PIECES.map(() => ({ at: 0, ms: 1 })), settled: index < 3, star }));
+		expect(galaxyManager.nextPiecePrice('omicron2_eridani')).toEqual({ ...COLONY_PIECES[0].price, amount: 2 * COLONY_PIECES[0].price.amount });
+		expect(galaxyManager.nextPiecePrice('tau_ceti')).toBeNull();
+	});
+
+	test('add their worlds at 1/sqrt of their rank past the first three, the first three in full', () => {
+		settle(STARS);
+		const worldOf = (star: string) => generateSystem(STARS_BY_ID[star]).bodies[generateSystem(STARS_BY_ID[star]).colony];
+		const expected = STARS.reduce((sum, star, index) => sum + worldOf(star).starlight * (index < 3 ? 1 : 1 / Math.sqrt(index - 1)), 0);
+		expect(galaxyManager.bodyStarlight).toBeCloseTo(expected, 6);
+		expect(STARS.map(star => galaxyManager.weightOf(worldOf(star).id))).toEqual([1, 1, 1, 1 / Math.SQRT2, 1 / Math.sqrt(3)]);
 	});
 });

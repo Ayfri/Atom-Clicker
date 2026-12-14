@@ -90,11 +90,9 @@ export class GalaxyBot {
 		if (galaxyManager.visiting !== null && can() && galaxyManager.foundColony(now)) details.push(`found ${galaxyManager.location}`);
 
 		const colony = this.colony;
-		if (colony && colony.pieces.length < COLONY_PIECES.length && galaxyManager.flight === null) {
-			const { id, price } = COLONY_PIECES[colony.pieces.length];
-			if (currenciesManager.getAmount(price.currency) - starlightReserve >= price.amount && can() && galaxyManager.buildPiece(now)) {
-				details.push(`piece ${id} ${galaxyManager.location}`);
-			}
+		const price = colony && galaxyManager.flight === null ? galaxyManager.nextPiecePrice(colony.star) : null;
+		if (colony && price && currenciesManager.getAmount(price.currency) - starlightReserve >= price.amount && can() && galaxyManager.buildPiece(now)) {
+			details.push(`piece ${COLONY_PIECES[colony.pieces.length].id} ${galaxyManager.location}`);
 		}
 
 		if (galaxyManager.visiting !== null && can() && galaxyManager.startDeepScan(now)) details.push(`deep scan ${galaxyManager.location}`);
@@ -108,8 +106,7 @@ export class GalaxyBot {
 		if (!galaxyManager.unlocked) return 0;
 		const part = PAID_PART_IDS.find(id => PAID_PARTS[id].price.currency === CurrenciesTypes.STARLIGHT && payable(id));
 		if (part) return PAID_PARTS[part].price.amount - (galaxyManager.parts[part] ?? 0);
-		const colony = this.colony;
-		return colony && colony.pieces.length < COLONY_PIECES.length ? COLONY_PIECES[colony.pieces.length].price.amount : 0;
+		return this.colony ? (galaxyManager.nextPiecePrice(this.colony.star)?.amount ?? 0) : 0;
 	}
 
 	/**

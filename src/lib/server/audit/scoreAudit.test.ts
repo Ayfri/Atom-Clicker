@@ -41,7 +41,7 @@ import { IONIZE_CPM, IONIZE_CPM_STEP, IONIZE_HOLD_SECONDS, radiationManager } fr
 import { measureRunBounds } from '#helpers/audit/runBounds.js';
 import { statsConfig } from '#helpers/stats.js';
 import { GENERATOR_COST_MULTIPLIER, PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
-import { MIN_FLIGHT_FACTOR, minNewFlightMs, PIECE_MS_FLOOR, readGalaxy } from '#lib/server/audit/galaxyAudit.server.js';
+import { type AuditedGalaxy, galaxySpending, MIN_FLIGHT_FACTOR, minNewFlightMs, PIECE_MS_FLOOR, readGalaxy } from '#lib/server/audit/galaxyAudit.server.js';
 import { CLOCK_TOLERANCE_MS, DATE_TOLERANCE_MS } from '#lib/server/audit/guards.server.js';
 import { auditScore, inspectScore, keptSpending, type PreviousScore, runSpending, type ScoreAudit, type ScoreInspection } from '#lib/server/audit/scoreAudit.server.js';
 import type { EffectStat, GalaxyColony, GameState } from '#lib/types/game.js';
@@ -1150,6 +1150,14 @@ describe('galaxy', () => {
 			expect(inspection.issues).toContain('bodies');
 			expect(inspection.issues).not.toContain('starlight');
 		});
+	});
+
+	test('a colony founded past the first three is charged the listed pieces once more than the one before it', () => {
+		const built = (star: string) => ({ at: 0, pieces: COLONY_PIECES.map(() => ({ at: 0, ms: 1 })), settled: true, star });
+		const stars = ['tau_ceti', 'epsilon_indi', 'epsilon_eridani', 'omicron2_eridani', '82_g_eridani'];
+		const galaxy: AuditedGalaxy = { charts: [], colonies: stars.map(built), drives: [], parts: {}, shields: [], studies: {}, surveyed: {}, tested: [] };
+		const full = COLONY_PIECES.reduce((sum, { price }) => sum + price.amount, 0);
+		expect(galaxySpending(galaxy, Infinity)[CurrenciesTypes.STARLIGHT]).toBe(8 * full);
 	});
 
 	describe('drives and measured stars', () => {

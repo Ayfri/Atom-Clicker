@@ -188,8 +188,8 @@ export function colonyStep(): GoalStep {
 	if (colony.pieces.length === COLONY_PIECES.length) return { label: `Settling ${name}` };
 	if (galaxyManager.flight) return flyingStep(galaxyManager.flight);
 	if (galaxyManager.location !== colony.star) return { label: `Fly back to ${name}`, place: 'map' };
-	const piece = COLONY_PIECES[colony.pieces.length];
-	return { label: `Build ${piece.name}`, place: SKY, progress: { current: starlight(), currency: piece.price.currency, target: piece.price.amount } };
+	const { amount, currency } = galaxyManager.nextPiecePrice(colony.star)!;
+	return { label: `Build ${COLONY_PIECES[colony.pieces.length].name}`, place: SKY, progress: { current: starlight(), currency, target: amount } };
 }
 
 export function partStep(): GoalStep {

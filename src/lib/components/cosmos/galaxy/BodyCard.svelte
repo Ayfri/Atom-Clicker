@@ -96,7 +96,7 @@
 			<div title={feeds.flavor}>
 				<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Generator</dt>
 				<dd class="flex items-center gap-1 font-semibold text-white">
-					{boostLabel(feeds.amount * (level + 1))}
+					{boostLabel(feeds.amount * (level + 1) * galaxyManager.weightOf(body.id))}
 					<Icon
 						color="currentColor"
 						size={14}

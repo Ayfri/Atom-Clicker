@@ -52,7 +52,7 @@
 	const pieces = $derived(colony ? pieceKey.split(' ').map(Number) : null);
 	const last = $derived(entry?.pieces.at(-1));
 	const building = $derived(last !== undefined && last.at + last.ms > now ? last : null);
-	const nextPiece = $derived(building === null && paid < COLONY_PIECES.length ? COLONY_PIECES[paid] : null);
+	const nextPiece = $derived(building === null && paid < COLONY_PIECES.length ? { name: COLONY_PIECES[paid].name, price: galaxyManager.nextPiecePrice(scene.star)! } : null);
 	const stationReady = $derived(galaxyManager.colonyBuilt(scene.star, now) > 0);
 	const trip = $derived(galaxyManager.trip);
 	const here = $derived(galaxyManager.body);

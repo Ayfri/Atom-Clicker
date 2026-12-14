@@ -151,7 +151,25 @@ export const COLONY_PIECES = [
 	{ id: 'habitat', name: 'Habitat dome', price: { amount: 7.5e15, currency: CurrenciesTypes.STARLIGHT } },
 	{ id: 'mast', name: 'Comms mast', price: { amount: 1e16, currency: CurrenciesTypes.STARLIGHT } },
 ] as const satisfies readonly { id: string; name: string; price: Price }[];
-export const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * The first colonies pay the listed prices and their worlds count in full. Each colony founded after them pays the listed price once more
+ * than the one before (x2, x3, x4...), and its worlds add their Starlight and boosts at `colonyWeight`: worlds pay back Starlight, so flat
+ * prices let colonies run away (290 in ten days of a balanced 30-day bot run), and doubling prices stalled at 10 colonies by day 30
+ * (14-12-2026). The audit charges the prices by founding order: they never go up once released.
+ */
+const FULL_COLONIES = 3;
+
+/** The price of `piece` at the colony founded `colonyIndex`-th, from 0. */
+export const colonyPiecePrice = (colonyIndex: number, piece: number): Price => {
+	const { price } = COLONY_PIECES[piece];
+	return { ...price, amount: price.amount * (1 + Math.max(0, colonyIndex + 1 - FULL_COLONIES)) };
+};
+
+/** 1 for the first colonies, then 1/sqrt of the rank past them: a hundred systems weigh about 20, not 100. */
+export const colonyWeight = (colonyIndex: number) => 1 / Math.sqrt(Math.max(1, colonyIndex + 2 - FULL_COLONIES));
+
+export const isTime =(value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 export const isPiece = (piece: { at?: unknown; ms?: unknown } | null | undefined): piece is GalaxyColonyPiece =>
 	!!piece && isTime(piece.at) && isTime(piece.ms) && piece.ms > 0;
 
