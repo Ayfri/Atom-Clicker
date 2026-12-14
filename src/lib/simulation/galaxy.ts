@@ -3,8 +3,8 @@ import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { bestTuning, ELEMENTS, lightCost } from '#data/elements.js';
 import { getRadiationUpgradePrice, RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 import { reactorCeiling } from '#data/rods.js';
-import { STARS_BY_ID } from '#data/stars.js';
-import { CHARTS_PART, COLONY_PIECES, HOP_MS, PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIELDS, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
+import { NEARBY_STARS, STARS_BY_ID } from '#data/stars.js';
+import { CHARTS_PART, COLONY_PIECES, DRIVE_IDS, HOP_MS, PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIELDS, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -38,7 +38,7 @@ const payable = (id: PaidPartId) =>
 	(galaxyManager.parts[id] ?? 0) < PAID_PARTS[id].price.amount && PAID_PARTS[id].elements.every(z => periodicManager.identifiedSet.has(z));
 
 /**
- * The galaxy decisions of the bot: parts, charts, shields, flights, colonies and surveys. It reads the game clock, so a flight, a trip or a
+ * The galaxy decisions of the bot: parts, charts, shields, drives, measured stars, flights, colonies and surveys. It reads the game clock, so a flight, a trip or a
  * piece lands on the first tick past its end whether or not the player was active. Only the reticle and the survey hold take active time.
  */
 export class GalaxyBot {
@@ -81,6 +81,8 @@ export class GalaxyBot {
 		for (const id of galaxyManager.tested) {
 			if (!galaxyManager.shields.includes(id) && can() && galaxyManager.buyShield(id)) details.push(`shield ${id}`);
 		}
+		for (const id of DRIVE_IDS) if (galaxyManager.canBuyDrive(id) && can() && galaxyManager.buyDrive(id)) details.push(`drive ${id}`);
+		this.measure(starlightReserve, can, details);
 
 		const target = this.launchTarget();
 		if (target !== null && can() && galaxyManager.launch(target, now)) details.push(`launch ${target}`);
@@ -182,6 +184,22 @@ export class GalaxyBot {
 		if (id === undefined) return null;
 		const { cpm } = SHIELDS[id];
 		return cpm <= reactorCeiling(radiationManager.rods) ? cpm : null;
+	}
+
+	/**
+	 * Measures the cheapest measurable star the ship survives, once every star it can already reach holds a settled colony and the Starlight
+	 * above the reserve covers it: the colonies within reach come first, and a star the ship can't survive would be a dead end.
+	 */
+	private measure(starlightReserve: number, can: () => boolean, details: string[]) {
+		const { colonies, frontier } = galaxyManager;
+		if (frontier.some(star => !colonies.some(colony => colony.star === star && colony.settled))) return;
+		let best: { id: string; price: number } | null = null;
+		for (const { id, kind } of NEARBY_STARS) {
+			if (!galaxyManager.supportedKinds.includes(kind) || !galaxyManager.measurable(id)) continue;
+			const price = galaxyManager.chartPrice(id);
+			if (!best || price < best.price) best = { id, price };
+		}
+		if (best && currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) - starlightReserve >= best.price && can() && galaxyManager.measure(best.id)) details.push(`measure ${best.id}`);
 	}
 
 	/** Pays the first payable unpaid part of each currency with the surplus above that currency's reserve. A Starlight part waits for the surplus to cover what is left of it. */

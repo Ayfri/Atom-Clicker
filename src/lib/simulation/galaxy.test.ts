@@ -9,6 +9,7 @@ import {
 	CHARTS_PART,
 	COLONY_COLONISTS,
 	COLONY_PIECES,
+	DRIVES,
 	flightMs,
 	HOP_MS,
 	PAID_PART_IDS,
@@ -119,7 +120,9 @@ describe('the path to two colonies', () => {
 			expect(deepScanAt).toBeGreaterThanOrEqual(pieces.at(-1)!.at + pieces.at(-1)!.ms);
 		}
 		const bodies = galaxyManager.colonies.flatMap(({ star }) => generateSystem(STARS_BY_ID[star]).bodies);
-		expect(held(COLONISTS)).toBe(2 * COLONY_COLONISTS + bodies.reduce((sum, body) => sum + body.colonists, 0));
+		/** Both colonies hold gas giants, so the bot fits Daedalus once their Colonists cover it, and the audit below accepts that purchase. */
+		expect(galaxyManager.drives).toEqual(['daedalus']);
+		expect(held(COLONISTS)).toBe(2 * COLONY_COLONISTS + bodies.reduce((sum, body) => sum + body.colonists, 0) - DRIVES.daedalus.price);
 
 		const now = gameManager.clock();
 		const state = JSON.parse(JSON.stringify(gameManager.getCurrentState())) as GameState;
