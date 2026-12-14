@@ -2188,6 +2188,29 @@ describe('drives', () => {
 		expect(galaxyManager.reachableFrom('epsilon_indi')).toContain('epsilon_eridani');
 	});
 
+	test('ship:daedalus shows once a gas giant is surveyed and is done by the drive, map:measure by a star measured', () => {
+		const daedalus = HINTS.find(({ id }) => id === 'ship:daedalus')!;
+		const measure = HINTS.find(({ id }) => id === 'map:measure')!;
+		readyShip();
+		expect(daedalus.show!()).toBe(false);
+		fuel();
+		expect(daedalus.show!()).toBe(true);
+		currenciesManager.add(CurrenciesTypes.COLONISTS, DAEDALUS.price);
+		expect(galaxyManager.buyDrive('daedalus')).toBe(true);
+		expect(daedalus.done!()).toBe(true);
+
+		expect(measure.show!()).toBe(false);
+		galaxyManager.colonies = galaxyManager.colonies.map(colony => ({ ...colony, settled: true }));
+		/** A reachable star still without a colony comes first. */
+		expect(measure.show!()).toBe(false);
+		galaxyManager.colonies = galaxyManager.frontier.filter(star => star !== 'sol').map(star => ({ at: T, pieces: [], settled: true, star }));
+		expect(measure.show!()).toBe(true);
+		expect(measure.done!()).toBe(false);
+		currenciesManager.add(CurrenciesTypes.STARLIGHT, galaxyManager.chartPrice('wolf_359'));
+		expect(galaxyManager.measure('wolf_359')).toBe(true);
+		expect(measure.done!()).toBe(true);
+	});
+
 	test('a load keeps the drives bought and measured stars, and drops unknown ids and Orion', () => {
 		fuel();
 		galaxyManager.loadState({ ...galaxyManager.getState(), charts: [...STAR_CHART_TARGETS, 'wolf_359', 'sol', 'nowhere'], drives: ['daedalus', 'orion', 'warp'] as GalaxyState['drives'] });

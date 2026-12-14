@@ -1,7 +1,7 @@
 import { bodyStudyCost, STUDY_MS } from '#data/cosmos.js';
 import { CurrenciesTypes } from '#data/currencies.js';
 import type { GeneratorType } from '#data/generators.js';
-import { starDistance, STARS_BY_ID } from '#data/stars.js';
+import { NEARBY_STARS, starDistance, STARS_BY_ID } from '#data/stars.js';
 import {
 	bestDrive,
 	chartPrice,
@@ -229,6 +229,11 @@ class GalaxyManager {
 
 	measurable(starId: string): boolean {
 		return this.shipCharts === CHARTS_NEEDED && !this.charts.includes(starId) && measurableFrom(starId, this.observatories);
+	}
+
+	/** Whether a measure would open a new flight: a star of a kind the ship survives, measurable, within the drive's reach of a home. */
+	get canWidenFrontier(): boolean {
+		return NEARBY_STARS.some(({ id, kind }) => this.supportedKinds.includes(kind) && this.measurable(id) && this.homes.some(home => starDistance(home, id) <= this.drive.reach));
 	}
 
 	chartPrice(starId: string): number {

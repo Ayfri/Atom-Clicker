@@ -9,7 +9,7 @@ import { RealmTypes, type RealmType } from '#data/realms.js';
 import { MAX_UNREAD } from '#data/sites.js';
 import { SKILL_UPGRADES, SYSTEM_SKILLS } from '#data/skillTree.js';
 import { STARS_BY_ID } from '#data/stars.js';
-import { CHARTS_PART, COLONY_PIECES, SHIELDS } from '#data/starship.js';
+import { CHARTS_PART, COLONY_PIECES, DRIVES, hasGasGiant, SHIELDS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { generateSystem, passOf } from '#data/systems.js';
 import { UPGRADES } from '#data/upgrades.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
@@ -608,6 +608,29 @@ export const HINTS: Hint[] = [
 		targets: ['[data-hint="ship-shield"]'],
 		text: `${ELEMENTS[SHIELDS.flare_1.element - 1].name} stops the flares, and your reactor proved it. Fit the shield to reach young active stars.`,
 		title: SHIELDS.flare_1.name,
+	},
+	{
+		done: () => galaxyManager.charts.some(id => !STAR_CHART_TARGETS.includes(id)),
+		dock: 'top',
+		id: 'map:measure',
+		realm: 'map',
+		/** Only once every reachable star has a colony, the measure then opens the next flight. */
+		show: () => galaxyManager.systems > 0 && galaxyManager.frontier.every(id => galaxyManager.homes.includes(id)) && galaxyManager.canWidenFrontier,
+		/** The drive's reach rather than the wider measuring range: a star measured past it can't be flown to yet. */
+		get text() {
+			return `Each settled colony is an observatory. Measure a dim star within ${galaxyManager.drive.reach} light-years of one to fly there.`;
+		},
+		title: 'Measure the stars',
+	},
+	{
+		done: () => galaxyManager.drives.length > 0,
+		id: 'ship:daedalus',
+		placement: 'bottom',
+		realm: 'ship',
+		show: () => galaxyManager.shipReady && hasGasGiant(galaxyManager.surveyed),
+		targets: ['[data-hint="ship-drive"]'],
+		text: `Gas giants hold helium 3. ${DRIVES.daedalus.name} flies ${DRIVES.daedalus.reach} light-years from where the ship is, ten times faster than ${DRIVES.orion.name}.`,
+		title: `${DRIVES.daedalus.name} drive`,
 	},
 	{
 		dock: 'top',
