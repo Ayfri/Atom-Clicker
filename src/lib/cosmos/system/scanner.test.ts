@@ -24,7 +24,7 @@ const built = (scan: Partial<GalaxyScan> = {}) => {
 	const bodies = new SystemBodies(new Scene(), system, new BakeQueue(renderer, system.bodies), 5, [], []);
 	bodies.place(0);
 	const found: GalaxyScan = { beams: [], detected: [], located: [], starts: [START, null], ...scan };
-	return { bodies, scanner: new Scanner(system, bodies, found) };
+	return { bodies, scanner: new Scanner(system, bodies, found, 0.5) };
 };
 
 /** The scanner's meshes in `group` order: a beam per pass, the tracks, a silhouette per body, then the pings. */
@@ -38,10 +38,10 @@ const planets = system.bodies.filter(({ index, kind }) => kind === 'planet' && i
 describe('Scanner', () => {
 	test('a beam shows only while its pass is in the turning list, and a finished system draws nothing', () => {
 		const { scanner } = built({ beams: [START] });
-		scanner.update(at(START + 1000), camera, 600, false);
+		scanner.update(at(START + 1000), camera, 600, false, null);
 		expect(parts(scanner).beams.map(({ visible }) => visible)).toEqual([true, false]);
 		scanner.set({ beams: [], detected: [], located: [], starts: [START, null] });
-		scanner.update(at(START + 2000), camera, 600, false);
+		scanner.update(at(START + 2000), camera, 600, false, null);
 		const { beams, silhouettes, tracks } = parts(scanner);
 		expect(beams.some(({ visible }) => visible)).toBe(false);
 		expect(silhouettes.some(({ visible }) => visible)).toBe(false);
@@ -59,22 +59,25 @@ describe('Scanner', () => {
 		expect(radius).toBeLessThan(bodies.reach);
 	});
 
-	test('pass 1 turns around the ship parked by the colony world, pass 2 around the world, and both follow it as it orbits', () => {
+	test('pass 1 turns around the ship parked by the colony world from its emitter dish, pass 2 around the world, and both follow it as it orbits', () => {
 		const { bodies, scanner } = built({ beams: [START, START], starts: [START, START] });
 		const { beams } = parts(scanner);
 		const parked = new Vector3();
 		for (const time of [0, 90]) {
 			bodies.place(time);
-			scanner.update(at(START), camera, 600, false);
+			scanner.update(at(START), camera, 600, false, null);
 			expect(beams[0].position.distanceTo(parkingSpot(bodies.positionOf(system.colony), bodies.radiusOf(system.colony), parked))).toBeLessThan(1e-9);
 			expect(beams[1].position.distanceTo(bodies.positionOf(system.colony))).toBeLessThan(1e-9);
 		}
+		const dish = parked.clone().add(new Vector3(0, 0.3, 0));
+		scanner.update(at(START), camera, 600, false, dish);
+		expect(beams[0].position.distanceTo(dish)).toBeLessThan(1e-9);
 	});
 
 	test('a detected body gets a horizontal track from its pass origin along its bearing and no silhouette, a located one a silhouette on its place', () => {
 		const [detected, located] = planets;
 		const { bodies, scanner } = built({ detected: [detected], located: [located] });
-		scanner.update(at(firstCrossing(system, detected, START)), camera, 600, false);
+		scanner.update(at(firstCrossing(system, detected, START)), camera, 600, false, null);
 		const { silhouettes, tracks } = parts(scanner);
 		expect(tracks.geometry.drawRange.count).toBe(6);
 		const ends = tracks.geometry.getAttribute('position');
@@ -103,11 +106,11 @@ describe('Scanner', () => {
 	test('a silhouette fades out once its body is surveyed, then hides', () => {
 		const located = planets[0];
 		const { scanner } = built({ located: [located] });
-		scanner.update(at(START, 1), camera, 600, false);
+		scanner.update(at(START, 1), camera, 600, false, null);
 		scanner.set({ beams: [], detected: [], located: [], starts: [START, null] });
-		scanner.update(at(START, 0.5), camera, 600, false);
+		scanner.update(at(START, 0.5), camera, 600, false, null);
 		expect(parts(scanner).silhouettes[located].visible).toBe(true);
-		scanner.update(at(START, 1), camera, 600, false);
+		scanner.update(at(START, 1), camera, 600, false, null);
 		expect(parts(scanner).silhouettes[located].visible).toBe(false);
 	});
 });

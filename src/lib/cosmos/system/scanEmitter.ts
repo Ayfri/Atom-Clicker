@@ -1,4 +1,4 @@
-import { color, length, oneMinus, pow, smoothstep, uniform, uv } from 'three/tsl';
+import { color, length, mix, normalWorld, oneMinus, positionWorld, pow, smoothstep, uniform, uv } from 'three/tsl';
 import {
 	AdditiveBlending,
 	CylinderGeometry,
@@ -13,6 +13,7 @@ import {
 	SpriteNodeMaterial,
 	Vector3,
 } from 'three/webgpu';
+import { fresnel } from '../shading.js';
 import { cone } from '../shapes.js';
 import { UP } from '../space.js';
 import type { RouteClock } from './shipRoute.js';
@@ -20,11 +21,25 @@ import type { RouteClock } from './shipRoute.js';
 const SIGNAL = '#4a90e2';
 const EASE_SECONDS = 0.4;
 const FLARE_SECONDS = 0.6;
-/** Size of the light on the screen in px, and how much a pulse and a flare add. */
+/** Size of the light on the screen in px, and at least this share of the dish's width up close. */
 const LIGHT_PX = 9;
+const LIGHT_DISH = 0.6;
 /** Sizes in ship radii, from the point the emitter stands on. */
-const BASE = 0.3;
 const MAST = 0.45;
+const DISH = 0.2;
+/**
+ * Where it stands in the ship's own space: on top of the pulse unit, between its control rods and behind the shadow shield, a solid hull
+ * clear of the truss, the radiators and the RTG boom, and the dish turns above the shield's rim.
+ */
+export const EMITTER_MOUNT = new Vector3(-0.2, 0.11, 0);
+
+/** Dark gunmetal shaded by the star at the origin, with a faint rim so its outline holds against black space. */
+function gunmetal(shadow: string, lit: string) {
+	const material = new MeshBasicNodeMaterial({ side: DoubleSide });
+	const sun = normalWorld.dot(positionWorld.negate().normalize()).abs();
+	material.colorNode = mix(color(shadow), color(lit), sun).add(color('#8fb4d8').mul(pow(fresnel, 3).mul(0.35)));
+	return material;
+}
 
 /**
  * What the ship carries while it scans: a short mast with a dish that turns around the vertical axis with the beam, and a light at its tip
@@ -32,13 +47,17 @@ const MAST = 0.45;
  * @see Scanner
  */
 export class ScanEmitter {
+	/** World position of the dish, where the ship's beam leaves, as of the last `update`. */
+	readonly dish = new Vector3();
 	readonly group = new Group();
 
 	readonly #body = new Group();
+	readonly #bowl: Mesh;
 	#flare = 0;
 	#flares = 0;
 	#level = 0;
 	readonly #light: Sprite;
+	readonly #radius: number;
 	readonly #ship: Group;
 	readonly #spin = new Quaternion();
 	readonly #strength = uniform(0);
@@ -48,22 +67,21 @@ export class ScanEmitter {
 
 	constructor(ship: Group, radius: number) {
 		this.#ship = ship;
-		const metal = new MeshBasicNodeMaterial({ color: '#8e9bab' });
-		const dish = new MeshBasicNodeMaterial({ color: '#c9d3df', side: DoubleSide });
-		const mast = new Mesh(new CylinderGeometry(0.025 * radius, 0.03 * radius, MAST * radius, 8).translate(0, (MAST * radius) / 2, 0), metal);
-		const bowl = new Mesh(cone(0.04 * radius, 0.2 * radius, 0, 0.07 * radius, 16), dish);
-		bowl.position.y = MAST * radius;
-		bowl.rotation.z = 0.5;
-		this.#body.add(mast, bowl);
+		this.#radius = radius;
+		const mast = new Mesh(new CylinderGeometry(0.025 * radius, 0.03 * radius, MAST * radius, 8).translate(0, (MAST * radius) / 2, 0), gunmetal('#11161d', '#4d5866'));
+		this.#bowl = new Mesh(cone(0.04 * radius, DISH * radius, 0, 0.07 * radius, 24), gunmetal('#151b23', '#5f6c7c'));
+		this.#bowl.position.y = MAST * radius;
+		this.#bowl.rotation.z = 0.5;
+		this.#body.add(mast, this.#bowl);
 
 		const glow = oneMinus(smoothstep(0, 0.5, length(uv().sub(0.5))));
 		const material = new SpriteNodeMaterial({ blending: AdditiveBlending, depthTest: false, depthWrite: false, transparent: true });
-		material.colorNode = color(SIGNAL).mul(pow(glow, 2).mul(this.#strength).mul(3));
+		material.colorNode = mix(color(SIGNAL), color('#e3f2ff'), pow(glow, 6)).mul(pow(glow, 2).mul(this.#strength).mul(3));
 		this.#light = new Sprite(material);
 		this.#light.position.y = (MAST + 0.12) * radius;
 		this.#light.renderOrder = 10;
 		this.group.add(this.#body, this.#light);
-		this.group.position.y = BASE * radius;
+		this.group.position.copy(EMITTER_MOUNT);
 		this.group.visible = false;
 		ship.add(this.group);
 	}
@@ -86,8 +104,10 @@ export class ScanEmitter {
 		this.#body.scale.setScalar(Math.max(this.#level, 1e-3));
 		const pulse = this.#still ? 1 : 0.75 + 0.25 * Math.sin((now / 1000) * 3);
 		this.#strength.value = this.#level * (pulse + 1.5 * this.#flare);
+		this.#bowl.getWorldPosition(this.dish);
 		this.#light.getWorldPosition(this.#world);
 		const viewHeight = 2 * Math.tan(MathUtils.degToRad(camera.fov) / 2);
-		this.#light.scale.setScalar((viewHeight * this.#world.distanceTo(camera.position) * LIGHT_PX * (1 + 0.8 * this.#flare)) / height);
+		const size = Math.max((viewHeight * this.#world.distanceTo(camera.position) * LIGHT_PX) / height, LIGHT_DISH * DISH * this.#radius * this.#level);
+		this.#light.scale.setScalar(size * (1 + 0.8 * this.#flare));
 	}
 }

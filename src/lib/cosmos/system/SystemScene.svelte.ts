@@ -184,7 +184,7 @@ export class SystemScene {
 		this.#bakes = new BakeQueue(renderer, system.bodies);
 		const { radius, tint } = starLook(nearby);
 		this.#system = new SystemBodies(this.stage.scene, system, this.#bakes, radius, scan.located, surveyed);
-		this.#scanner = new Scanner(system, this.#system, scan);
+		this.#scanner = new Scanner(system, this.#system, scan, this.#ship.radius);
 		this.#emitter = new ScanEmitter(this.#ship.group, this.#ship.radius);
 		this.stage.camera.far = this.#system.far;
 
@@ -526,9 +526,10 @@ export class SystemScene {
 
 		this.#outposts.place(this.#simTime, this.stage.camera, this.#size.height);
 		this.#system.placeSignals(this.stage.camera, this.#size.height, this.#looking);
-		this.#scanner.update(this.#clock, this.stage.camera, this.#size.height, this.#looking);
 		const parked = this.#trip === null && this.#shipBody === this.#system.colony;
+		/** The emitter goes first so the beam leaves its dish this frame, its turn reads the beam's angle of the frame before. */
 		this.#emitter.update(this.#clock, this.stage.camera, this.#size.height, parked && !this.#looking && this.#scanner.turning(0), this.#scanner.azimuth(0), this.#scanner.flares);
+		this.#scanner.update(this.#clock, this.stage.camera, this.#size.height, this.#looking, this.#emitter.group.visible ? this.#emitter.dish : null);
 		this.#outposts.scan(this.#scanner.turning(1));
 		this.#render();
 		const { bodies, generated, looks } = this.#system;

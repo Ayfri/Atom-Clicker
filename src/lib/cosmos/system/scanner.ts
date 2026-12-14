@@ -17,7 +17,7 @@ import { type GeneratedSystem, passOf } from '#data/systems.js';
 import { TURN, wrap } from '#helpers/kepler.js';
 import type { GalaxyScan } from '#lib/types/game.js';
 import { fresnel } from '../shading.js';
-import { scanBeam } from './scanBeam.js';
+import { type BeamStart, scanBeam } from './scanBeam.js';
 import { type Extent, extentAt, NEAREST, ScanTracks } from './scanTracks.js';
 import { parkingSpot, type RouteClock } from './shipRoute.js';
 import type { SystemBodies } from './systemBodies.js';
@@ -33,10 +33,9 @@ const PING_SECONDS = 0.45;
 const PING_SIZE = 48;
 /** The beam reaches this much past the farthest body its pass hears. */
 const REACH_MARGIN = 1.08;
-/** The beam's thickness across its middle on the screen, at least this many scene units and at most this share of its length. */
-const BEAM_PIXELS = 7;
-const MIN_THICKNESS = 0.08;
-const THICKEST = 0.03;
+/** The ship's beam leaves the dish this many ship radii wide, the world's starts this many world radii from its center. */
+const SHIP_MOUTH = 0.06;
+const WORLD_START = 1.3;
 
 type Float = ReturnType<typeof uniform<'float'>>;
 
@@ -44,7 +43,6 @@ interface Beam {
 	angle: Float;
 	mesh: Mesh;
 	start: number;
-	thickness: Float;
 }
 
 interface Ping {
@@ -54,9 +52,9 @@ interface Ping {
 }
 
 /**
- * The colony's scanner in a star system: from the ship's parking spot (pass 1) or the colony world (pass 2) a grid-lined sheet turns around
- * the vertical axis, a detected body shows as a bearing whose ends close in on it, a located body as a dark silhouette. Idle once
- * every body is surveyed.
+ * The colony's scanner in a star system: from the ship's emitter (pass 1) or the colony world (pass 2) a slim beam turns around the
+ * vertical axis, a detected body shows as a bearing whose ends close in on it, a located body as a dark silhouette. Idle once every body
+ * is surveyed.
  * @see GalaxyManager.signals
  */
 export class Scanner {
@@ -75,6 +73,8 @@ export class Scanner {
 	readonly #beams: Beam[];
 	readonly #bodies: SystemBodies;
 	readonly #direction = new Vector3();
+	/** Where the ship's beam leaves the emitter's dish, null while the emitter is not shown. */
+	#dish: Vector3 | null = null;
 	readonly #due: number[];
 	readonly #extent: Extent = { from: 0, to: 0 };
 	readonly #fades: Float[];
@@ -84,6 +84,7 @@ export class Scanner {
 	readonly #origins = [new Vector3(), new Vector3()];
 	readonly #passes: number[];
 	readonly #pings: Ping[];
+	readonly #pixel = uniform(0);
 	readonly #radii: number[];
 	readonly #silhouettes: Mesh[];
 	readonly #since: number[];
@@ -93,7 +94,7 @@ export class Scanner {
 	readonly #there = new Vector3();
 	readonly #tracks: ScanTracks;
 
-	constructor(system: GeneratedSystem, bodies: SystemBodies, scan: GalaxyScan) {
+	constructor(system: GeneratedSystem, bodies: SystemBodies, scan: GalaxyScan, shipRadius: number) {
 		this.#system = system;
 		this.#bodies = bodies;
 		const count = system.bodies.length;
@@ -109,10 +110,15 @@ export class Scanner {
 			return Math.min(bodies.reach, (farthest + home) * REACH_MARGIN);
 		});
 
-		this.#beams = this.#radii.map(radius => ({ ...scanBeam(radius, this.#still), start: 0 }));
+		const world = bodies.looks[system.colony].radius;
+		const starts: BeamStart[] = [
+			{ from: 0, mouth: SHIP_MOUTH * shipRadius },
+			{ from: WORLD_START * world, mouth: 0 },
+		];
+		this.#beams = this.#radii.map((radius, pass) => ({ ...scanBeam(radius, this.#still, starts[pass], this.#pixel), start: 0 }));
 		this.#tracks = new ScanTracks(count);
 
-		const sphere = new SphereGeometry(1, 20, 14);
+		const sphere = new SphereGeometry(1, 48, 32);
 		this.#fades = system.bodies.map(() => uniform(0));
 		this.#glows = system.bodies.map(() => uniform(0));
 		this.#silhouettes = system.bodies.map((_, index) => {
@@ -183,17 +189,20 @@ export class Scanner {
 		return this.located.includes(index) ? this.#bodies.positionOf(index) : this.spots[index];
 	}
 
-	update(clock: RouteClock, camera: PerspectiveCamera, height: number, looking: boolean) {
+	/** `dish` is where the ship's beam leaves the emitter, null while the emitter is not shown. */
+	update(clock: RouteClock, camera: PerspectiveCamera, height: number, looking: boolean, dish: Vector3 | null) {
 		this.group.visible = !looking;
 		if (!this.#active || looking) return;
 		const { dt, now } = clock;
+		this.#dish = dish;
 		this.#aim();
+		const viewHeight = 2 * Math.tan(MathUtils.degToRad(camera.fov) / 2);
+		this.#pixel.value = viewHeight / height;
 		let busy = false;
-		for (const [pass, beam] of this.#beams.entries()) {
+		for (const beam of this.#beams) {
 			if (!beam.mesh.visible) continue;
 			busy = true;
 			if (!this.#still) beam.angle.value = beamAngle(beam.start, now);
-			this.#thicken(beam, pass, camera, height);
 		}
 		this.#tracks.begin(camera, height);
 		for (const index of this.detected) {
@@ -211,7 +220,6 @@ export class Scanner {
 			mesh.position.copy(this.#bodies.positionOf(index));
 			this.#glows[index].value = this.#flicker(index, now);
 		}
-		const viewHeight = 2 * Math.tan(MathUtils.degToRad(camera.fov) / 2);
 		for (const ping of this.#pings) {
 			if (ping.age >= PING_SECONDS) continue;
 			busy = true;
@@ -223,13 +231,14 @@ export class Scanner {
 		this.#active = busy;
 	}
 
-	/** Pass 1 turns around the ship's parking spot by the colony world, pass 2 around the world, and both follow it as it orbits. */
+	/** Pass 1 turns around the ship's parking spot by the colony world (its beam leaves the dish), pass 2 around the world, both following it as it orbits. */
 	#aim() {
 		const { colony } = this.#bodies;
 		const world = this.#bodies.positionOf(colony);
 		parkingSpot(world, this.#bodies.radiusOf(colony), this.#origins[0]);
 		this.#origins[1].copy(world);
-		this.#origins.forEach((origin, pass) => this.#beams[pass].mesh.position.copy(origin));
+		this.#beams[0].mesh.position.copy(this.#dish ?? this.#origins[0]);
+		this.#beams[1].mesh.position.copy(world);
 	}
 
 	/** Farthest the body gets from its star in the scene, a moon's orbit around its giant's included. */
@@ -276,14 +285,5 @@ export class Scanner {
 		this.#direction.set(Math.cos(this.#bearings[index]), 0, -Math.sin(this.#bearings[index]));
 		this.#tracks.add(this.#origins[pass], this.#direction, extent);
 		this.#hang(index, (extent.from + extent.to) / 2);
-	}
-
-	/** A beam keeps about `BEAM_PIXELS` on the screen across its middle, from close to the ship or from the whole system. */
-	#thicken(beam: Beam, pass: number, camera: PerspectiveCamera, height: number) {
-		const radius = this.#radii[pass];
-		const angle = beam.angle.value;
-		const middle = this.#direction.set(Math.cos(angle), 0, -Math.sin(angle)).multiplyScalar(radius / 2).add(this.#origins[pass]);
-		const scale = (2 * Math.tan(MathUtils.degToRad(camera.fov) / 2)) / height;
-		beam.thickness.value = MathUtils.clamp(camera.position.distanceTo(middle) * scale * BEAM_PIXELS, MIN_THICKNESS, THICKEST * radius);
 	}
 }
