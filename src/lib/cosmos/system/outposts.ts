@@ -69,6 +69,10 @@ export class Outposts {
 		this.#dot.scale.setScalar((2 * Math.tan(MathUtils.degToRad(camera.fov) / 2) * position.distanceTo(camera.position) * BASE_DOT) / height);
 	}
 
+	scan(on: boolean) {
+		this.#base.scan(on);
+	}
+
 	set(fractions: readonly number[] | null) {
 		this.#fractions = fractions;
 		if (!fractions) return;

@@ -272,7 +272,10 @@ const mast = () => {
 const BASE_LAMPS: Readonly<Record<Piece, readonly Lamp[]>> = {
 	berm: [],
 	habitat: [{ at: new Vector3(0.0052, -0.0222, 0), color: '#ffffff', owner: 1, size: 0.0005 }],
-	mast: [{ at: new Vector3(0.0345, 0, 0), blink: true, color: '#ff3b30', owner: 2, size: 0.0009 }],
+	mast: [
+		{ at: new Vector3(0.0345, 0, 0), blink: true, color: '#ff3b30', owner: 2, size: 0.0009 },
+		{ at: new Vector3(0.0345, 0, 0), color: '#4a90e2', owner: 2, scan: true, size: 0.0013 },
+	],
 	pad: Array.from({ length: 8 }, (_, i) => ({ at: around(0.0022, 0.0315, (i * TURN) / 8), color: '#ffb347', owner: 0, size: 0.0006 })),
 	service: [{ at: new Vector3(0.0162, -0.008, 0), color: '#ffb347', owner: 0, size: 0.0007 }],
 };
@@ -307,6 +310,11 @@ export class Base {
 		this.group.position.copy(normal).multiplyScalar(radius);
 		this.group.quaternion.setFromUnitVectors(UP, normal);
 		this.group.scale.setScalar(radius);
+	}
+
+	/** The mast's tip pulses while the Comms mast's sweep turns. */
+	scan(on: boolean) {
+		this.lamps.scanning.value = on ? 1 : 0;
 	}
 
 	set([pad, habitat, mast]: readonly [number, number, number]) {

@@ -27,6 +27,7 @@ import { BakeQueue } from './bakeQueue.js';
 import { starLook } from './looks.js';
 import { Outposts } from './outposts.js';
 import { PulseDrive } from './pulseDrive.js';
+import { ScanEmitter } from './scanEmitter.js';
 import { Scanner } from './scanner.js';
 import { type RouteClock, ShipRoute } from './shipRoute.js';
 import { SignalLabels } from './signalLabels.js';
@@ -115,6 +116,7 @@ export class SystemScene {
 	readonly #canvas: HTMLCanvasElement;
 	readonly #clock: RouteClock = { dt: 0, now: 0, rate: 1, scene: 0 };
 	readonly #drive: PulseDrive;
+	readonly #emitter: ScanEmitter;
 	readonly #eyepiece: Eyepiece;
 	readonly #flight = new CameraFlight();
 	/** Scene distance at which the star lights a world like the Sun lights the Earth. */
@@ -183,6 +185,7 @@ export class SystemScene {
 		const { radius, tint } = starLook(nearby);
 		this.#system = new SystemBodies(this.stage.scene, system, this.#bakes, radius, scan.located, surveyed);
 		this.#scanner = new Scanner(system, this.#system, scan);
+		this.#emitter = new ScanEmitter(this.#ship.group, this.#ship.radius);
 		this.stage.camera.far = this.#system.far;
 
 		this.#sun = new Sun(sunMasks, { radius, tint });
@@ -522,6 +525,9 @@ export class SystemScene {
 		this.#outposts.place(this.#simTime, this.stage.camera, this.#size.height);
 		this.#system.placeSignals(this.stage.camera, this.#size.height, this.#looking);
 		this.#scanner.update(this.#clock, this.stage.camera, this.#size.height, this.#looking);
+		const parked = this.#trip === null && this.#shipBody === this.#system.colony;
+		this.#emitter.update(this.#clock, this.stage.camera, this.#size.height, parked && !this.#looking && this.#scanner.turning(0), this.#scanner.azimuth(0), this.#scanner.flares);
+		this.#outposts.scan(this.#scanner.turning(1));
 		this.#render();
 		const { bodies, generated, looks } = this.#system;
 		this.signalLabels.place(this.stage.camera, this.#size, bodies, looks, generated, this.#scanner);
@@ -532,7 +538,7 @@ export class SystemScene {
 
 	/** Renders one frame with every hidden body, orbit line, signal and the trip line drawn and never culled, so a survey or a trip never stalls on a shader compile. */
 	#compileHidden() {
-		const hidden: Object3D[] = [...this.#system.bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#system.signalSprites, this.#signal, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#drive.group, this.#scanner.group];
+		const hidden: Object3D[] = [...this.#system.bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#system.signalSprites, this.#signal, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#drive.group, this.#emitter.group, this.#scanner.group];
 		const states: [Object3D, boolean, boolean][] = [];
 		/** The ship is fully built, so its wireframe stays out: it would compile a shader that is never drawn. */
 		for (const root of [...hidden, this.#ship.group])

@@ -65,6 +65,8 @@ export class Scanner {
 	readonly spots: Vector3[];
 
 	detected: readonly number[] = [];
+	/** Detections by the ship's pass since the scene opened, for the emitter's flare. */
+	flares = 0;
 	located: readonly number[] = [];
 
 	#active = false;
@@ -157,10 +159,24 @@ export class Scanner {
 		this.#aim();
 		for (const index of detected) this.#hang(index, ((1 + NEAREST) / 2) * this.#radii[this.#passes[index]]);
 		if (!quiet && !this.#still) {
-			for (const index of detected) if (!wasDetected.includes(index)) this.#ping(this.spots[index]);
+			for (const index of detected) {
+				if (wasDetected.includes(index)) continue;
+				this.#ping(this.spots[index]);
+				if (this.#passes[index] === 0) this.flares++;
+			}
 			for (const index of located) if (!wasLocated.includes(index)) this.#ping(this.#bodies.positionOf(index));
 		}
 		this.#active = true;
+	}
+
+	/** Azimuth of a pass's beam. */
+	azimuth(pass: number) {
+		return this.#beams[pass].angle.value;
+	}
+
+	/** Whether a pass's beam is turning. */
+	turning(pass: number) {
+		return this.#beams[pass].mesh.visible;
 	}
 
 	anchorOf(index: number) {
