@@ -19,6 +19,9 @@
 		void gameManager.tickTime;
 		return untrack(() => radiationManager.currentCpm);
 	});
+
+	/** The fitted shields and the next one: all six at once read the same reactor test five times, right as the ship is finished. */
+	const shown = $derived(SHIELD_IDS.filter(id => galaxyManager.shields.includes(id) || id === galaxyManager.nextShield));
 </script>
 
 {#snippet kind(id: StarKind)}
@@ -55,7 +58,7 @@
 		</div>
 	{/each}
 
-	{#each SHIELD_IDS as id (id)}
+	{#each shown as id (id)}
 		{@const shield = SHIELDS[id]}
 		{@const element = ELEMENTS[shield.element - 1]}
 		{@const fitted = galaxyManager.shields.includes(id)}
@@ -114,7 +117,7 @@
 		</div>
 
 		<!-- Only the stable line is a live region: the CPM and the seconds held tick and would be announced every second. -->
-		{#if identified && !tested && !fitted}
+		{#if galaxyManager.testing === id && !tested}
 			<div class="flex flex-col gap-1 px-3">
 				<p class="flex items-center justify-between gap-2 text-[11px] tabular-nums">
 					<span
@@ -141,4 +144,9 @@
 			</div>
 		{/if}
 	{/each}
+	{#if shown.length < SHIELD_IDS.length}
+		<p class="px-3 text-[11px] text-white/50">
+			{SHIELD_IDS.length - shown.length} more {SHIELD_IDS.length - shown.length === 1 ? 'shield' : 'shields'} after this one
+		</p>
+	{/if}
 </section>

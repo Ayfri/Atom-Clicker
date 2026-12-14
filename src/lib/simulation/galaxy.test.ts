@@ -247,7 +247,9 @@ describe('the shield test', () => {
 		for (let step = 1; step < SHIELD_HOLD_MS / STEP_MS; step++) gameManager.tick(STEP_MS, true);
 		expect(galaxyManager.tested).toEqual(['flare_1']);
 		gameManager.tick(STEP_MS, true);
-		expect(bot.defersIonize()).toBe(false);
+		/** The ship's parts need Boron, so Flare shield II goes under test next and the Ionize keeps waiting. */
+		expect(galaxyManager.testing).toBe('flare_2');
+		expect(bot.defersIonize()).toBe(true);
 
 		currenciesManager.add(COLONISTS, SHIELDS.flare_1.colonists - 1);
 		bot.act(STEP_MS, () => true, 0);
@@ -303,7 +305,8 @@ describe('the engine', () => {
 		radiationManager.ionizeHold = IONIZE_HOLD_SECONDS;
 
 		let ionizedAt = -1;
-		for (let elapsed = stepMs; elapsed <= 2 * SHIELD_HOLD_MS && ionizedAt < 0; elapsed += stepMs) {
+		/** Every shield whose element is identified takes its own minute of test first. */
+		for (let elapsed = stepMs; elapsed <= 8 * SHIELD_HOLD_MS && ionizedAt < 0; elapsed += stepMs) {
 			step();
 			if (elapsed === stepMs) {
 				expect(radiationManager.ionizeReady).toBe(true);
@@ -312,7 +315,7 @@ describe('the engine', () => {
 			}
 			if (countOf(engine, 'ionize') > 0) ionizedAt = elapsed;
 		}
-		expect(galaxyManager.tested).toEqual(['flare_1']);
+		expect(galaxyManager.tested[0]).toBe('flare_1');
 		expect(ionizedAt).toBeGreaterThanOrEqual(SHIELD_HOLD_MS);
 	});
 
@@ -342,7 +345,7 @@ describe('the engine', () => {
 		}
 		/** The cap levels come first: the cheaper upgrades of the ionization line would otherwise be bought in between. */
 		expect(capReachedWith).toEqual({ coolant_pumps: 20, fusion_ignition: 9 });
-		expect(galaxyManager.tested).toEqual(['flare_1']);
+		expect(galaxyManager.tested[0]).toBe('flare_1');
 		expect(ionizedAt).toBeGreaterThanOrEqual(testedAt);
 	});
 

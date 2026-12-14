@@ -1464,11 +1464,12 @@ describe('shields', () => {
 			expect(galaxyManager.tested).toEqual(['flare_1']);
 		});
 
-		test('waits for the element to be identified', () => {
+		test('waits for the element to be identified, and a locked shield never blocks the next one', () => {
 			withoutLead();
 			floodReactor();
 			hold(2 * HOLD);
-			expect(galaxyManager.tested).toEqual([]);
+			expect(galaxyManager.tested).not.toContain('flare_1');
+			expect(galaxyManager.tested).toEqual(['flare_2', 'binary']);
 		});
 
 		test('a reload restarts the hold', () => {
@@ -1711,13 +1712,11 @@ describe('hints', () => {
 		expect(harsh.done!()).toBe(true);
 	});
 
-	test('ship:shield needs the identified element and a passed reactor test, and is done by the shield', () => {
+	test('ship:shield needs the reactor test of Flare shield I passed, not another shield, and is done by the shield', () => {
 		const shield = hint('ship:shield');
-		galaxyManager.tested = ['flare_1'];
-		periodicManager.identified = ALL_ELEMENTS.filter(z => z !== FLARE.element);
+		galaxyManager.tested = ['flare_2'];
 		expect(shield.show!()).toBe(false);
 		galaxyManager.tested = [];
-		periodicManager.identified = ALL_ELEMENTS;
 		expect(shield.show!()).toBe(false);
 		floodReactor();
 		hold(HOLD);

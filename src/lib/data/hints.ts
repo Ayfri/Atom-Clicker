@@ -604,7 +604,7 @@ export const HINTS: Hint[] = [
 		id: 'ship:shield',
 		placement: 'bottom',
 		realm: 'ship',
-		show: () => periodicManager.identifiedSet.has(SHIELDS.flare_1.element) && galaxyManager.tested.length > 0,
+		show: () => galaxyManager.tested.includes('flare_1'),
 		targets: ['[data-hint="ship-shield"]'],
 		text: `${ELEMENTS[SHIELDS.flare_1.element - 1].name} stops the flares, and your reactor proved it. Fit the shield to reach young active stars.`,
 		title: SHIELDS.flare_1.name,

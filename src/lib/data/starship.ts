@@ -55,10 +55,16 @@ interface Shield {
 /**
  * The CPM must be held `SHIELD_HOLD_MS` in a row, since a peak can be touched for a second by pushing the control rods. 300,000 CPM is 2.4
  * times the 126,000 CPM wall of a core with steel rods, and the `reactorCeiling` of the rod tiers is 252,000 with Hafnium and 315,000 with
- * Europium oxide: only a fully upgraded core with the last rods passes, at about 95% of its cap.
+ * Europium oxide: only a fully upgraded core with the last rods passes, at about 95% of its cap. The rods top out there, so every later
+ * shield keeps that test and gates on its element and a growing Colonists price. Tested in this order, saved by id, never renamed.
  */
 export const SHIELDS = {
 	flare_1: { colonists: 450, cpm: 300_000, element: zs('Pb')[0], kind: 'active', name: 'Flare shield I' },
+	flare_2: { colonists: 900, cpm: 300_000, element: zs('B')[0], kind: 'reddwarf', name: 'Flare shield II' },
+	binary: { colonists: 1500, cpm: 300_000, element: zs('Cs')[0], kind: 'binary', name: 'Binary navigation' },
+	uv: { colonists: 2500, cpm: 300_000, element: zs('Au')[0], kind: 'hot', name: 'UV plating' },
+	heat: { colonists: 4000, cpm: 300_000, element: zs('W')[0], kind: 'giant', name: 'Heat shield' },
+	xray: { colonists: 6000, cpm: 300_000, element: zs('Bi')[0], kind: 'whitedwarf', name: 'X-ray shield' },
 } as const satisfies Record<string, Shield>;
 export type ShieldId = keyof typeof SHIELDS;
 export const SHIELD_IDS = Object.keys(SHIELDS) as ShieldId[];

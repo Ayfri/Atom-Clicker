@@ -294,6 +294,11 @@ class GalaxyManager {
 		return amount === asked ? fraction : amount / price.amount;
 	}
 
+	/** The first shield of the test order not fitted. Prices grow along that order, so it is also the cheapest one left. */
+	get nextShield(): ShieldId | undefined {
+		return SHIELD_IDS.find(id => !this.shields.includes(id));
+	}
+
 	buyShield(id: ShieldId): boolean {
 		const { colonists, element } = SHIELDS[id];
 		if (this.shields.includes(id) || !this.tested.includes(id) || !periodicManager.identifiedSet.has(element)) return false;
