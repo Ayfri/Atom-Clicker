@@ -112,8 +112,10 @@ describe('the path to two colonies', () => {
 		expect(landings.map(({ star }) => star)).toEqual(['epsilon_indi', 'tau_ceti', 'sol']);
 		expect(galaxyManager.home).toBe(true);
 		expect(landings[0].at).toBe(flights[0].arrivesAt);
-		for (const { pieces } of galaxyManager.colonies) {
+		for (const { deepScanAt, pieces } of galaxyManager.colonies) {
 			pieces.forEach((piece, index) => expect(index === 0 || piece.at >= pieces[index - 1].at + pieces[index - 1].ms).toBe(true));
+			/** The bot launches the deep scan as soon as the mast is ready and every planet is located. */
+			expect(deepScanAt).toBeGreaterThanOrEqual(pieces.at(-1)!.at + pieces.at(-1)!.ms);
 		}
 		const bodies = galaxyManager.colonies.flatMap(({ star }) => generateSystem(STARS_BY_ID[star]).bodies);
 		expect(held(COLONISTS)).toBe(2 * COLONY_COLONISTS + bodies.reduce((sum, body) => sum + body.colonists, 0));

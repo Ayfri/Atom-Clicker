@@ -8,8 +8,10 @@ import {
 	COLONY_PIECE_MS,
 	COLONY_PIECES,
 	crossingOf,
+	deepScanReadyAt,
 	DRIVE,
 	firstCrossing,
+	firstPassSurveyed,
 	flightMs,
 	frontier,
 	isBuilt,
@@ -40,9 +42,9 @@ import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import type { EffectSource, EffectStat, GalaxyColony, GalaxyColonyPiece, GalaxyFlight, GalaxyScan, GalaxyState, GalaxyTrip } from '#lib/types/game.js';
 
-/** Whether the sweep that hears the body has started, going by the pieces paid: a load has no clock. */
-const isOpen = ({ bodies }: GeneratedSystem, index: number, pieces: readonly GalaxyColonyPiece[]) =>
-	Number.isInteger(index) && bodies[index] !== undefined && passStart(pieces, passOf(bodies[index])) !== null;
+/** Whether the sweep that hears the body has started: a load has no clock. */
+const isOpen = ({ bodies }: GeneratedSystem, index: number, colony: GalaxyColony) =>
+	Number.isInteger(index) && bodies[index] !== undefined && passStart(colony, passOf(bodies[index])) !== null;
 
 /** A clock corrected backwards would freeze the countdown of a flight or trip at its whole duration, so it restarts at `now`. */
 const restarted = <T extends { arrivesAt: number; departedAt: number }>(leg: T, now: number): T =>
@@ -73,7 +75,14 @@ const loadColonies = (colonies: unknown, stars: readonly string[]): GalaxyColony
 	for (const colony of list(colonies) as GalaxyColony[]) {
 		if (!isTime(colony?.at) || !stars.includes(colony.star) || kept.some(({ star }) => star === colony.star)) continue;
 		const pieces = loadPieces(colony.pieces);
-		kept.push({ at: colony.at, pieces, settled: colony.settled === true && pieces.length === COLONY_PIECES.length, star: colony.star });
+		const built = pieces.length === COLONY_PIECES.length;
+		kept.push({
+			at: colony.at,
+			...(built && isTime(colony.deepScanAt) ? { deepScanAt: colony.deepScanAt } : {}),
+			pieces,
+			settled: colony.settled === true && built,
+			star: colony.star,
+		});
 	}
 	return kept;
 };
@@ -281,7 +290,24 @@ class GalaxyManager {
 	}
 
 	passStart(star: string, pass: 1 | 2): number | null {
-		return passStart(this.colonyAt(star)?.pieces ?? [], pass);
+		return passStart(this.colonyAt(star) ?? { pieces: [] }, pass);
+	}
+
+	/** The colony's Comms mast is ready, every body of the first pass is surveyed and the deep scan wasn't launched yet. */
+	deepScanReady(star: string, now: number): boolean {
+		const colony = this.colonyAt(star);
+		if (!colony || colony.deepScanAt !== undefined) return false;
+		const system = generateSystem(STARS_BY_ID[star]);
+		const ready = deepScanReadyAt(system, colony.pieces);
+		return ready !== null && now >= ready && firstPassSurveyed(system, this.surveyed[star] ?? []);
+	}
+
+	/** Launches the second pass at the colony the ship is parked at. */
+	startDeepScan(now: number): boolean {
+		const star = this.visiting;
+		if (star === null || !this.deepScanReady(star, now)) return false;
+		this.colonies = this.colonies.map(colony => (colony.star === star ? { ...colony, deepScanAt: now } : colony));
+		return true;
 	}
 
 	detectedAt(star: string, index: number): number | null {
@@ -388,8 +414,12 @@ class GalaxyManager {
 			} else if (at !== this.studying.at) this.studying = { at, id };
 		}
 		this.testShield(deltaMs);
-		if (this.colonies.some(({ pieces }) => pieces.some(({ at }) => at > now))) {
-			this.colonies = this.colonies.map(colony => ({ ...colony, pieces: colony.pieces.map(piece => (piece.at > now ? { ...piece, at: now } : piece)) }));
+		if (this.colonies.some(({ deepScanAt, pieces }) => (deepScanAt ?? 0) > now || pieces.some(({ at }) => at > now))) {
+			this.colonies = this.colonies.map(({ deepScanAt, pieces, ...colony }) => ({
+				...colony,
+				...(deepScanAt === undefined ? {} : { deepScanAt: Math.min(deepScanAt, now) }),
+				pieces: pieces.map(piece => (piece.at > now ? { ...piece, at: now } : piece)),
+			}));
 		}
 		const finished = ({ pieces, settled }: GalaxyColony) => !settled && isBuilt(pieces, now);
 		const count = this.colonies.filter(finished).length;
@@ -443,17 +473,17 @@ class GalaxyManager {
 
 	/** Body and trip are kept only at a colony without a flight, and only where the sweep that hears the body has started. */
 	private loadVoyage({ body, trip }: GalaxyState) {
-		const pieces = this.colonyAt(this.location)?.pieces;
-		const here = this.flight === null && pieces ? this.currentSystem : null;
-		if (here === null || !pieces) {
+		const colony = this.colonyAt(this.location);
+		const here = this.flight === null && colony ? this.currentSystem : null;
+		if (here === null || !colony) {
 			this.body = null;
 			this.trip = null;
 			return;
 		}
-		this.body = body !== null && body !== here.colony && isOpen(here, body, pieces) ? body : null;
+		this.body = body !== null && body !== here.colony && isOpen(here, body, colony) ? body : null;
 		const done = this.surveyed[this.location] ?? [];
 		this.trip =
-			hasTimes(trip) && trip.from === (this.body ?? here.colony) && trip.to !== trip.from && (done.includes(trip.to) || isOpen(here, trip.to, pieces))
+			hasTimes(trip) && trip.from === (this.body ?? here.colony) && trip.to !== trip.from && (done.includes(trip.to) || isOpen(here, trip.to, colony))
 				? { arrivesAt: trip.arrivesAt, departedAt: trip.departedAt, from: trip.from, to: trip.to }
 				: null;
 	}
@@ -463,7 +493,7 @@ class GalaxyManager {
 	}
 
 	private crossing(star: string, index: number, at: typeof firstCrossing) {
-		return crossingOf(generateSystem(STARS_BY_ID[star]), index, this.colonyAt(star)?.pieces ?? [], at);
+		return crossingOf(generateSystem(STARS_BY_ID[star]), index, this.colonyAt(star) ?? { pieces: [] }, at);
 	}
 
 	/**

@@ -7,6 +7,8 @@ import {
 	COLONY_COLONISTS,
 	COLONY_PIECES,
 	crossingOf,
+	deepScanReadyAt,
+	firstPassSurveyed,
 	flightMs,
 	frontier,
 	HOP_MS,
@@ -68,6 +70,7 @@ export const MIN_NEW_FLIGHT_MS = Math.min(
 const isColony = (colony: unknown): colony is GalaxyColony =>
 	isObject(colony) &&
 	isTime(colony.at) &&
+	(colony.deepScanAt === undefined || isTime(colony.deepScanAt)) &&
 	Array.isArray(colony.pieces) &&
 	colony.pieces.length <= COLONY_PIECES.length &&
 	colony.pieces.every(isPiece) &&
@@ -157,7 +160,7 @@ export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalax
 	check(Object.keys(surveyed).length === colonyStars.size && Object.keys(surveyed).every(star => colonyStars.has(star)), 'bodies');
 	/** Colonists the surveyed worlds and the settled colonies paid, the most an honest save has earned. */
 	let exact = 0;
-	colonies.forEach(({ at, pieces, settled, star }, i) => {
+	colonies.forEach(({ at, deepScanAt, pieces, settled, star }, i) => {
 		check(frontierStars.includes(star), 'systems');
 		/** The date margin, not the clock one: a clock set back after a founding makes the next look earlier, and `at` never moves with it. */
 		const earliest = i === 0 ? state.startDate + flight('sol', star) : colonies[i - 1].at + gap(i, star);
@@ -173,8 +176,13 @@ export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalax
 		const list = surveyed[star] ?? [];
 		const system = generateSystem(STARS_BY_ID[star]);
 		const { bodies, colony } = system;
-		const located = (index: number) => crossingOf(system, index, pieces, nextCrossing);
-		/** A body is surveyed only once located: moons, asteroids and the rest wait for the Comms mast's sweep. */
+		const located = (index: number) => crossingOf(system, index, { deepScanAt, pieces }, nextCrossing);
+		const ready = deepScanReadyAt(system, pieces);
+		check(
+			deepScanAt === undefined || (ready !== null && deepScanAt >= ready - DATE_TOLERANCE_MS && deepScanAt <= latest && firstPassSurveyed(system, list)),
+			'bodies',
+		);
+		/** A body is surveyed only once located: moons, asteroids and the rest wait for the deep scan. */
 		check(
 			list.length <= bodies.length &&
 				isUnique(list) &&

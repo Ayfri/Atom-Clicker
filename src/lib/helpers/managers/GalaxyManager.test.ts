@@ -494,6 +494,18 @@ function stationed(star = 'tau_ceti', at = T) {
 	return at + PIECE + 2 * SWEEP_MS;
 }
 
+/** Sends the ship to each located signal in turn from clock time `now` and surveys it. Returns the clock time at the end. */
+function surveyLocated(now: number) {
+	while (galaxyManager.signals(now).located.length > 0) {
+		const [next] = galaxyManager.signals(now).located;
+		expect(galaxyManager.sendShip(next, now)).toBe(true);
+		now = galaxyManager.trip!.arrivesAt;
+		galaxyManager.tick(now);
+		expect(galaxyManager.survey(next)).toBe(true);
+	}
+	return now;
+}
+
 const FLARE = SHIELDS.flare_1;
 const HOLD = SHIELD_HOLD_MS / 1000;
 
@@ -702,18 +714,68 @@ describe('colonies', () => {
 		expect(galaxyManager.sendShip(first, located)).toBe(true);
 	});
 
-	test('the second sweep starts with the Comms mast and hears the moons, the asteroids, the outer belt, its dwarf and the comets', () => {
+	test('the second sweep starts when the deep scan is launched and hears the moons, the asteroids, the outer belt, its dwarf and the comets', () => {
 		landAndFound('tau_ceti', T);
 		starlight();
 		const last = buildAll(T);
 		const faint = CETI.bodies.filter(body => passOf(body) === 2).map(({ index }) => index);
 		expect(faint).toEqual(expect.arrayContaining([4, ASTEROID, OUTER_BELT, DWARF, COMET]));
-		expect(galaxyManager.passStart('tau_ceti', 2)).toBe(last);
-		const before = galaxyManager.signals(last - 1);
+		expect(galaxyManager.passStart('tau_ceti', 2)).toBeNull();
+		const idle = galaxyManager.signals(last + DAY);
+		expect([...idle.detected, ...idle.located].filter(index => faint.includes(index))).toEqual([]);
+		galaxyManager.tick(last + DAY);
+		const launch = surveyLocated(last + DAY);
+		expect(galaxyManager.startDeepScan(launch)).toBe(true);
+		expect(galaxyManager.passStart('tau_ceti', 2)).toBe(launch);
+		const before = galaxyManager.signals(launch - 1);
 		expect([...before.detected, ...before.located].filter(index => faint.includes(index))).toEqual([]);
-		const after = galaxyManager.signals(last + 2 * SWEEP_MS);
+		const after = galaxyManager.signals(launch + 4 * SWEEP_MS);
 		expect(after.located.filter(index => faint.includes(index))).toEqual(faint);
 		expect(after.detected).toEqual([]);
+		for (const index of faint) expect(galaxyManager.detectedAt('tau_ceti', index)).toBeGreaterThanOrEqual(launch);
+	});
+
+	test('the deep scan needs the mast, every planet surveyed and no earlier launch, and only starts at the colony the ship is parked at', () => {
+		landAndFound('tau_ceti', T);
+		starlight();
+		galaxyManager.buildPiece(T);
+		const heard = Math.max(...STATION_HEARS.map(index => galaxyManager.locatedAt('tau_ceti', index)!));
+		expect(galaxyManager.deepScanReady('tau_ceti', heard)).toBe(false);
+		for (let i = 1; i < LAST_PIECE; i++) expect(galaxyManager.buildPiece(T + i * PIECE)).toBe(true);
+		const built = T + LAST_PIECE * PIECE;
+		galaxyManager.tick(built);
+		expect(built).toBeGreaterThan(heard);
+		expect(galaxyManager.deepScanReady('tau_ceti', built)).toBe(false);
+		expect(galaxyManager.startDeepScan(built)).toBe(false);
+		const last = surveyLocated(built);
+		expect(galaxyManager.deepScanReady('epsilon_indi', last)).toBe(false);
+		expect(galaxyManager.deepScanReady('tau_ceti', last)).toBe(true);
+		galaxyManager.launch('sol', last);
+		expect(galaxyManager.startDeepScan(last)).toBe(false);
+		galaxyManager.tick(last + DAY);
+		expect(galaxyManager.startDeepScan(last + DAY)).toBe(false);
+		galaxyManager.launch('tau_ceti', last + DAY);
+		galaxyManager.tick(last + 2 * DAY);
+		expect(galaxyManager.startDeepScan(last + 2 * DAY)).toBe(true);
+		expect(galaxyManager.colonies[0].deepScanAt).toBe(last + 2 * DAY);
+		expect(galaxyManager.deepScanReady('tau_ceti', last + 3 * DAY)).toBe(false);
+		expect(galaxyManager.startDeepScan(last + 3 * DAY)).toBe(false);
+		expect(galaxyManager.colonies[0].deepScanAt).toBe(last + 2 * DAY);
+	});
+
+	test('the deep scan waits for the last planet to be located even once the mast is ready', () => {
+		const pieces = COLONY_PIECES.map(() => ({ at: T, ms: PIECE }));
+		galaxyManager.loadState({
+			...EMPTY,
+			charts: [...STAR_CHART_TARGETS],
+			colonies: [{ at: T, pieces, settled: false, star: 'tau_ceti' }],
+			location: 'tau_ceti',
+			surveyed: { tau_ceti: [CETI.colony, ...STATION_HEARS] },
+		});
+		const planets = Math.max(...STATION_HEARS.map(index => galaxyManager.locatedAt('tau_ceti', index)!));
+		expect(planets).toBeGreaterThan(T + PIECE);
+		expect(galaxyManager.deepScanReady('tau_ceti', planets - 1)).toBe(false);
+		expect(galaxyManager.deepScanReady('tau_ceti', planets)).toBe(true);
 	});
 
 	test('a beam turns until every body it hears is located, then stops', () => {
@@ -1031,16 +1093,12 @@ function fullTauCetiRun() {
 	landAndFound('tau_ceti', T);
 	starlight();
 	const last = buildAll(T);
-	let now = last + 2 * SWEEP_MS;
+	galaxyManager.tick(last);
+	const planets = surveyLocated(last);
+	expect(galaxyManager.startDeepScan(planets)).toBe(true);
+	let now = planets + 2 * SWEEP_MS;
 	galaxyManager.tick(now);
-	while (galaxyManager.signals(now).located.length > 0) {
-		const [next] = galaxyManager.signals(now).located;
-		expect(galaxyManager.sendShip(next, now)).toBe(true);
-		now = galaxyManager.trip!.arrivesAt;
-		galaxyManager.tick(now);
-		expect(galaxyManager.survey(next)).toBe(true);
-	}
-	now = Math.max(now, last);
+	now = surveyLocated(now);
 	galaxyManager.tick(now);
 	return now;
 }
@@ -1864,11 +1922,31 @@ describe('loadState sanitising', () => {
 			}
 		});
 
-		test('drops a body and a trip to a deep body at a colony without its mast, keeps them with it', () => {
-			const at = (pieces: typeof allPieces, body: number) =>
-				loaded({ ...withColony, body, colonies: [colony({ pieces })], surveyed: { tau_ceti: [2, OUTER_BELT] }, trip: { arrivesAt: T + 200, departedAt: T + 100, from: OUTER_BELT, to: COMET } });
-			expect(at(allPieces.slice(0, 3), OUTER_BELT).body).toBeNull();
-			expect(at(allPieces, OUTER_BELT)).toMatchObject({ body: OUTER_BELT, trip: { to: COMET } });
+		test('drops a body and a trip to a deep body at a colony that never launched its deep scan, keeps them with it', () => {
+			const at = (extra: Partial<GalaxyColony>) =>
+				loaded({ ...withColony, body: OUTER_BELT, colonies: [colony(extra)], surveyed: { tau_ceti: [2, OUTER_BELT] }, trip: { arrivesAt: T + 200, departedAt: T + 100, from: OUTER_BELT, to: COMET } });
+			expect(at({ pieces: allPieces }).body).toBeNull();
+			expect(at({ pieces: allPieces, deepScanAt: T })).toMatchObject({ body: OUTER_BELT, trip: { to: COMET } });
+		});
+
+		test.each([
+			['kept with every piece', T + 7, allPieces, T + 7],
+			['dropped without every piece', T + 7, allPieces.slice(0, 3), undefined],
+			['dropped when not finite', Number.NaN, allPieces, undefined],
+			['dropped when not a number', '5', allPieces, undefined],
+			['unset stays unset', undefined, allPieces, undefined],
+		])('a deep scan time is %s', (_, deepScanAt, pieces, expected) => {
+			const [kept] = loaded({ ...charted, colonies: [colony({ deepScanAt: deepScanAt as never, pieces })] }).colonies;
+			expect(kept.deepScanAt).toBe(expected);
+			expect('deepScanAt' in kept).toBe(expected !== undefined);
+		});
+
+		test('a clock set back moves a deep scan launched in the future to the new time', () => {
+			galaxyManager.loadState({ ...charted, colonies: [colony({ deepScanAt: T + DAY, pieces: allPieces })], location: 'tau_ceti' });
+			galaxyManager.tick(T + DAY - 1);
+			expect(galaxyManager.colonies[0].deepScanAt).toBe(T + DAY - 1);
+			galaxyManager.tick(T + DAY + 5);
+			expect(galaxyManager.colonies[0].deepScanAt).toBe(T + DAY - 1);
 		});
 
 		test.each([
@@ -1876,8 +1954,8 @@ describe('loadState sanitising', () => {
 			['in a flight', { flight }],
 			['at a star without a colony', { colonies: [] }],
 			['the colony world', { body: 2 }],
-			['a moon before the Comms mast is paid', { body: 4, surveyed: { tau_ceti: [2] } }],
-			['an asteroid before the Comms mast is paid', { body: ASTEROID, surveyed: { tau_ceti: [2] } }],
+			['a moon before the deep scan', { body: 4, surveyed: { tau_ceti: [2] } }],
+			['an asteroid before the deep scan', { body: ASTEROID, surveyed: { tau_ceti: [2] } }],
 			['out of range', { body: 11 }],
 			['negative', { body: -1 }],
 			['not whole', { body: 1.5 }],

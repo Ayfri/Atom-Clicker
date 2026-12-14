@@ -16,7 +16,7 @@
 	import BodyCard from '#components/cosmos/galaxy/BodyCard.svelte';
 	import Scanner from '#components/cosmos/Scanner.svelte';
 	import Currency from '#components/ui/Currency.svelte';
-	import { Crosshair, Flag, Hammer, Orbit, Rocket, Telescope, X } from '@lucide/svelte';
+	import { Crosshair, Flag, Hammer, Orbit, Radar, Rocket, Telescope, X } from '@lucide/svelte';
 	import { untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -400,6 +400,16 @@
 				icon={Hammer}
 				label={'Build ' + nextPiece.name}
 				onclick={build}
+			/>
+		{/if}
+		{#if galaxyManager.deepScanReady(scene.star, now)}
+			<ActionButton
+				class="shrink-0"
+				hint="system-deep-scan"
+				icon={Radar}
+				label="Deep scan"
+				onclick={() => galaxyManager.startDeepScan(now)}
+				sub="Find the faint bodies"
 			/>
 		{/if}
 		{#if !stationReady}

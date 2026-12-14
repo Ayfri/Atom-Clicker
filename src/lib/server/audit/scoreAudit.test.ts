@@ -16,6 +16,7 @@ import {
 	COLONY_COLONISTS,
 	COLONY_PIECE_MS,
 	COLONY_PIECES,
+	deepScanReadyAt,
 	FIRST_FLIGHT_MS,
 	flightMs,
 	HOP_MS,
@@ -788,7 +789,7 @@ describe('galaxy', () => {
 				now += COLONY_PIECE_MS;
 				galaxyManager.tick(now);
 			};
-			const surveyAll = () => {
+			const sweep = () => {
 				/** Two turns of every beam locate every body it hears. */
 				now += 2 * SWEEP_MS;
 				galaxyManager.tick(now);
@@ -798,6 +799,11 @@ describe('galaxy', () => {
 					galaxyManager.tick(now);
 					expect(galaxyManager.survey(next)).toBe(true);
 				}
+			};
+			/** The planets first, then the faint bodies once the deep scan can be launched (a colony with its station only has none). */
+			const surveyAll = () => {
+				sweep();
+				if (galaxyManager.startDeepScan(now)) sweep();
 			};
 
 			fly('tau_ceti');
@@ -875,6 +881,7 @@ describe('galaxy', () => {
 		const [colony] = state.galaxy.colonies;
 		colony.pieces = [{ at: stationReady - COLONY_PIECE_MS, ms: COLONY_PIECE_MS }];
 		colony.settled = false;
+		delete colony.deepScanAt;
 		const deep = state.galaxy.surveyed.tau_ceti.filter(index => passOf(TAU_CETI.bodies[index]) === 2);
 		state.galaxy.surveyed.tau_ceti = state.galaxy.surveyed.tau_ceti.filter(index => !deep.includes(index));
 		const lost = COLONY_COLONISTS + deep.reduce((sum, index) => sum + TAU_CETI.bodies[index].colonists, 0);
@@ -998,6 +1005,11 @@ describe('galaxy', () => {
 				mast.at = latest() - mast.ms + 1;
 			}],
 			['a comet surveyed at a colony without its mast', 'bodies', state => (state.galaxy.colonies[0].pieces = state.galaxy.colonies[0].pieces.slice(0, 3))],
+			['a comet surveyed without a deep scan launched', 'bodies', state => delete state.galaxy.colonies[0].deepScanAt],
+			['a deep scan launched in the future', 'bodies', state => (state.galaxy.colonies[0].deepScanAt = latest() + 1)],
+			['a deep scan time that is a string', 'galaxy', state => (state.galaxy.colonies[0].deepScanAt = '5' as never)],
+			['a deep scan launched at a colony without its mast', 'bodies', state => (state.galaxy.colonies[1].deepScanAt = latest())],
+			['a deep scan launched with a planet never surveyed', 'bodies', state => (state.galaxy.surveyed.tau_ceti = state.galaxy.surveyed.tau_ceti.filter(index => index !== 1))],
 			['a list at a star without a colony', 'bodies', state => (state.galaxy.surveyed.sirius = [2])],
 			['a colony world missing from its list', 'bodies', state => (state.galaxy.surveyed.tau_ceti = [0, 1, 3, 4])],
 			['a survey with the station unpaid', 'bodies', state => (state.galaxy.colonies[1].pieces = [])],
@@ -1070,6 +1082,14 @@ describe('galaxy', () => {
 			/** Located bodies are one to two turns after the station: this start leaves every trip its time, the next one locates all of them in time but not the trips. */
 			expect(issuesOf(stationReady(latest() - (length - 1) * MOON_TRIP_MS - 2 * SWEEP_MS))).toEqual([]);
 			expect(issuesOf(stationReady(latest() - 2 * SWEEP_MS))).toContain('bodies');
+		});
+
+		test('the deep scan is launched no earlier than the mast is ready and the last planet is located, less the date margin', () => {
+			const [{ pieces }] = fixture.state.galaxy.colonies;
+			const earliest = deepScanReadyAt(TAU_CETI, pieces)! - DATE_TOLERANCE_MS;
+			const launched = (offset: number) => (state: GameState) => (state.galaxy.colonies[0].deepScanAt = earliest + offset);
+			expect(issuesOf(launched(0))).toEqual([]);
+			expect(issuesOf(launched(-1))).toContain('bodies');
 		});
 
 		/** The Starlight budget stops a study level long before this bound does, so only the `bodies` verdict is read. */

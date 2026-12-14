@@ -4,7 +4,7 @@ import { NEARBY_STARS, starDistance, type StarKind, STARS_BY_ID } from '#data/st
 import { bearingAt, rangeAt } from '#data/systemLayout.js';
 import { type GeneratedSystem, passOf } from '#data/systems.js';
 import { TURN, wrap } from '#helpers/kepler.js';
-import type { GalaxyColonyPiece, GalaxyFlight, Price } from '#lib/types/game.js';
+import type { GalaxyColony, GalaxyColonyPiece, GalaxyFlight, Price } from '#lib/types/game.js';
 
 /** In build order, which follows the order their elements get identified: the shipyard lists the parts and the 3D ship grows in it. */
 export const PART_IDS = [
@@ -117,11 +117,15 @@ export const isTime = (value: unknown): value is number => typeof value === 'num
 export const isPiece = (piece: { at?: unknown; ms?: unknown } | null | undefined): piece is GalaxyColonyPiece =>
 	!!piece && isTime(piece.at) && isTime(piece.ms) && piece.ms > 0;
 
-/** Ready time of the station (pass 1) or the Comms mast (pass 2) among the pieces paid, null while unpaid. */
-export const passStart = (pieces: readonly GalaxyColonyPiece[], pass: 1 | 2) => {
-	const piece = pieces[pass === 1 ? 0 : COLONY_PIECES.length - 1];
-	return piece === undefined ? null : piece.at + piece.ms;
-};
+type ScanColony = Pick<GalaxyColony, 'deepScanAt'> & { pieces: readonly GalaxyColonyPiece[] };
+
+const readyAt = (piece: GalaxyColonyPiece | undefined) => (piece === undefined ? null : piece.at + piece.ms);
+
+/** Pass 1 starts when the station is ready, pass 2 when the player launches the deep scan. Null while neither has happened. */
+export const passStart = ({ deepScanAt, pieces }: ScanColony, pass: 1 | 2) => (pass === 1 ? readyAt(pieces[0]) : (deepScanAt ?? null));
+
+/** Ready time of the Comms mast, null while unpaid. */
+export const mastReadyAt = (pieces: readonly GalaxyColonyPiece[]) => readyAt(pieces[COLONY_PIECES.length - 1]);
 
 /** Whether every piece is paid and ready at clock time `now`. */
 export const isBuilt = (pieces: readonly GalaxyColonyPiece[], now: number) =>
@@ -188,11 +192,23 @@ export const nextCrossing = (system: GeneratedSystem, index: number, start: numb
 	return firstCrossing(system, index, start) + (MIN_LOCATE_MS + (SWEEP_MS - MIN_LOCATE_MS) * Math.min(1, rangeAt(system, index, start) / farthest)) * size;
 };
 
-/** When the sweep that hears the body crosses it, null while that sweep is unpaid. */
-export const crossingOf = (system: GeneratedSystem, index: number, pieces: readonly GalaxyColonyPiece[], crossing: typeof firstCrossing) => {
-	const start = passStart(pieces, passOf(system.bodies[index]));
+/** When the sweep that hears the body crosses it, null while that sweep hasn't started. */
+export const crossingOf = (system: GeneratedSystem, index: number, colony: ScanColony, crossing: typeof firstCrossing) => {
+	const start = passStart(colony, passOf(system.bodies[index]));
 	return start === null ? null : crossing(system, index, start);
 };
+
+/** The earliest the deep scan can be launched: the Comms mast is ready and the first pass has located every planet. Null while the mast is unpaid. */
+export const deepScanReadyAt = (system: GeneratedSystem, pieces: readonly GalaxyColonyPiece[]) => {
+	const mast = mastReadyAt(pieces);
+	if (mast === null) return null;
+	const located = system.bodies.flatMap(body => (body.index !== system.colony && passOf(body) === 1 ? [crossingOf(system, body.index, { pieces }, nextCrossing)!] : []));
+	return Math.max(mast, ...located);
+};
+
+/** The deep scan also waits for every body of the first pass, planets and inner belt, to be surveyed. */
+export const firstPassSurveyed = ({ bodies, colony }: GeneratedSystem, surveyed: readonly number[]) =>
+	bodies.every(body => body.index === colony || passOf(body) !== 1 || surveyed.includes(body.index));
 
 export const flightProgress = ({ arrivesAt, departedAt }: GalaxyFlight, now: number) =>
 	arrivesAt > departedAt ? Math.min(Math.max((now - departedAt) / (arrivesAt - departedAt), 0), 1) : 1;

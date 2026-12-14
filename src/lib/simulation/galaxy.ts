@@ -95,6 +95,8 @@ export class GalaxyBot {
 			}
 		}
 
+		if (galaxyManager.visiting !== null && can() && galaxyManager.startDeepScan(now)) details.push(`deep scan ${galaxyManager.location}`);
+
 		this.survey(tickMs, now, can, details);
 		return details;
 	}
@@ -249,7 +251,7 @@ export class GalaxyBot {
 		return location === 'sol' ? null : 'sol';
 	}
 
-	/** All pieces are paid and every body is surveyed: the deep bodies open with the mast, so the ship waits for it here. */
+	/** All pieces are paid and every body is surveyed: the deep bodies open with the deep scan, so the ship waits for it here. */
 	private systemDone(): boolean {
 		const system = galaxyManager.currentSystem;
 		const colony = this.colony;

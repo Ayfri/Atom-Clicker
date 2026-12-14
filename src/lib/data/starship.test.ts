@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { NEARBY_STARS, starDistance, STAR_KINDS, type StarKind, STARS_BY_ID } from '#data/stars.js';
 import {
+	crossingOf,
+	deepScanReadyAt,
 	DRIVE,
 	FIRST_FLIGHT_MS,
 	firstCrossing,
@@ -11,6 +13,7 @@ import {
 	MIN_LOCATE_MS,
 	MOON_TRIP_MS,
 	nextCrossing,
+	passStart,
 	SIZE_FASTEST_RADIUS,
 	SIZE_SLOWEST_RADIUS,
 	sizeFactor,
@@ -145,6 +148,23 @@ describe('scanner timing', () => {
 				expect(sorted[0].delay).toBeGreaterThanOrEqual(MIN_LOCATE_MS - 1e-6);
 			}
 		}
+	});
+
+	test('pass 1 starts with the station and pass 2 with the deep scan, deepScanReadyAt waits for the mast and the last planet', () => {
+		const system = generateSystem(STARS_BY_ID.tau_ceti);
+		const piece = (at: number) => ({ at, ms: 300_000 });
+		const pieces = [piece(START), piece(START), piece(START), piece(START)];
+		expect(passStart({ pieces: [] }, 1)).toBeNull();
+		expect(passStart({ pieces: [] }, 2)).toBeNull();
+		expect(passStart({ pieces }, 1)).toBe(START + 300_000);
+		expect(passStart({ pieces }, 2)).toBeNull();
+		expect(passStart({ deepScanAt: START + 5, pieces: pieces.slice(0, 1) }, 2)).toBe(START + 5);
+		expect(deepScanReadyAt(system, pieces.slice(0, 3))).toBeNull();
+		const planets = system.bodies.filter(body => body.index !== system.colony && passOf(body) === 1);
+		const located = Math.max(...planets.map(({ index }) => crossingOf(system, index, { pieces }, nextCrossing)!));
+		expect(located).toBeGreaterThan(START + 300_000);
+		expect(deepScanReadyAt(system, pieces)).toBe(located);
+		expect(deepScanReadyAt(system, [...pieces.slice(0, 3), piece(START + 86_400_000)])).toBe(START + 86_400_000 + 300_000);
 	});
 
 	test('sizeFactor is 2 for the smallest bodies and 0.5 for the biggest, 1 halfway on a log scale, and falls with the radius', () => {

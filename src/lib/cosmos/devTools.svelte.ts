@@ -1,7 +1,7 @@
 import { ELEMENTS } from '#data/elements.js';
 import { CHAINS, FORGED_BY } from '#data/sites.js';
 import { STARS_BY_ID } from '#data/stars.js';
-import { COLONY_PIECES, PAID_PART_IDS, PAID_PARTS, PART_IDS, type PartId, STAR_CHART_TARGETS, SWEEP_MS } from '#data/starship.js';
+import { COLONY_PIECES, PAID_PART_IDS, PAID_PARTS, PART_IDS, type PartId, STAR_CHART_TARGETS } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -113,7 +113,7 @@ export function finishPiece() {
 	galaxyManager.tick(now);
 }
 
-/** Replays the scanner at the colony the ship is parked at once all its pieces are paid: pass 1 starts now, pass 2 after it. */
+/** Replays the scanner at the colony the ship is parked at once all its pieces are paid: pass 1 starts now, the deep scan waits to be launched. */
 export function rescanColony() {
 	const star = galaxyManager.location;
 	const colony = galaxyManager.colonies.find(entry => entry.star === star);
@@ -123,9 +123,8 @@ export function rescanColony() {
 	galaxyManager.studies = Object.fromEntries(Object.entries(galaxyManager.studies).filter(([id]) => !id.startsWith(`${star}:`)));
 	galaxyManager.body = galaxyManager.trip = null;
 	if (galaxyManager.studying?.id.startsWith(`${star}:`)) galaxyManager.studying = null;
-	galaxyManager.colonies = galaxyManager.colonies.map(entry =>
-		entry === colony ? { ...entry, pieces: entry.pieces.map((piece, index, all) => ({ ...piece, at: (index === all.length - 1 ? now + 2 * SWEEP_MS : now) - piece.ms })) } : entry,
-	);
+	const { deepScanAt, ...rest } = colony;
+	galaxyManager.colonies = galaxyManager.colonies.map(entry => (entry === colony ? { ...rest, pieces: rest.pieces.map(piece => ({ ...piece, at: now - piece.ms })) } : entry));
 	galaxyManager.tick(now);
 	return true;
 }
