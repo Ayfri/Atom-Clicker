@@ -18,10 +18,12 @@
 	import { Flag, Hammer, Orbit, Rocket, Telescope, X } from '@lucide/svelte';
 
 	interface Props {
+		/** The body list is open: on phones it takes the bottom, where this HUD's stack gives way to it. */
+		listOpen: boolean;
 		scene: SystemScene;
 	}
 
-	let { scene }: Props = $props();
+	let { listOpen, scene }: Props = $props();
 
 	const CARD = 'flex w-full max-w-sm shrink-0 flex-col gap-3 rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10';
 	const ROW = 'relative flex h-14 w-full max-w-sm shrink-0 items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 px-4 ring-1 ring-cosmos-workshop/40';
@@ -209,7 +211,7 @@
 <div
 	class={[
 		'pointer-events-none absolute inset-x-3 bottom-(--cosmos-dock-height) z-10 flex max-h-[45%] min-h-0 flex-col items-center gap-2 pt-6 pb-3 *:pointer-events-auto md:inset-x-6 lg:pb-6',
-		realmManager.cosmosPanel === 'ship' && 'max-md:invisible',
+		(realmManager.cosmosPanel === 'ship' || listOpen) && 'max-md:invisible',
 		looking && 'invisible',
 	]}
 >
@@ -252,7 +254,7 @@
 				class="shrink-0"
 				cost={{ affordable, amount: nextPiece.price.amount, currency: nextPiece.price.currency }}
 				disabled={!affordable}
-				hint={paid === 0 ? 'system-build' : undefined}
+				hint={paid === 0 || paid === COLONY_PIECES.length - 1 ? 'system-build' : undefined}
 				icon={Hammer}
 				label={'Build ' + nextPiece.name}
 				onclick={build}
@@ -279,7 +281,7 @@
 					class="min-w-0 flex-1 truncate text-sm font-semibold"
 					role="status"
 				>
-					On the way to {system.bodies[trip.to].name}
+					On the way to {surveyed.includes(trip.to) ? system.bodies[trip.to].name : 'a signal'}
 				</span>
 				<span class="shrink-0 font-mono text-sm tabular-nums text-cosmos-workshop">{formatDuration(Math.max(0, trip.arrivesAt - now))} left</span>
 			</div>
@@ -346,7 +348,7 @@
 				<header class="flex items-start gap-1">
 					<div class="min-w-0 flex-1">
 						<p class="text-[10px] font-semibold tracking-widest text-cosmos-signal uppercase">Signal</p>
-						<h2 class="text-xl font-bold">{selected.name}</h2>
+						<h2 class="text-xl font-bold">Unknown signal</h2>
 					</div>
 					<button
 						class="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-white/50 transition-colors hover:bg-white/10 hover:text-white"

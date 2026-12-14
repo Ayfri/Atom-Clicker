@@ -22,6 +22,8 @@
 	import { fly } from 'svelte/transition';
 
 	interface Props {
+		/** The body list of the star system on screen. */
+		bodiesOpen: boolean;
 		mapOpen: boolean;
 		onMap: () => void;
 		quality: CosmosQuality | undefined;
@@ -32,7 +34,7 @@
 		view: CosmosScene | SystemScene | null;
 	}
 
-	let { mapOpen, onMap, quality = $bindable(), scene, settingsOpen = $bindable(), shipOpen, skyOpen = $bindable(), view }: Props = $props();
+	let { bodiesOpen = $bindable(), mapOpen, onMap, quality = $bindable(), scene, settingsOpen = $bindable(), shipOpen, skyOpen = $bindable(), view }: Props = $props();
 
 	const starlight = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT));
 </script>
@@ -100,6 +102,20 @@
 					labelled="md"
 					onclick={() => {
 						skyOpen = !skyOpen;
+						settingsOpen = false;
+					}}
+				/>
+			{:else if galaxyManager.colonies.some(({ star }) => star === galaxyManager.visiting)}
+				<HudButton
+					active={bodiesOpen}
+					aria-pressed={bodiesOpen}
+					data-hint="system-bodies"
+					disabled={view.mode !== 'overview' || shipOpen}
+					icon={List}
+					label="Bodies"
+					labelled="md"
+					onclick={() => {
+						bodiesOpen = !bodiesOpen;
 						settingsOpen = false;
 					}}
 				/>

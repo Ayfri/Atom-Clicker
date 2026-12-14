@@ -26,6 +26,7 @@
 	import { ui } from '#stores/ui.svelte.js';
 	import CosmosHeader from '#components/cosmos/CosmosHeader.svelte';
 	import DiscoveryCard from '#components/cosmos/DiscoveryCard.svelte';
+	import BodyList from '#components/cosmos/galaxy/BodyList.svelte';
 	import MapPanel from '#components/cosmos/galaxy/MapPanel.svelte';
 	import ShipPanel from '#components/cosmos/galaxy/ShipPanel.svelte';
 	import ShipyardIntro from '#components/cosmos/galaxy/ShipyardIntro.svelte';
@@ -235,6 +236,12 @@
 
 	/** Closed on phones, the sheet would cover the main action. */
 	let skyOpen = $state(wide.current);
+	/** The body list of a star system, closed on phones like the Sky list. */
+	let bodiesOpen = $state(wide.current);
+	/** Only at a colony: before it is founded there is nothing surveyed to list. */
+	const bodiesShown = $derived(
+		bodiesOpen && !shipOpen && system?.mode === 'overview' && !system.observing && galaxyManager.colonies.some(({ star }) => star === system?.star),
+	);
 
 	/** The map is opaque, so the scene, its effects and its timers pause behind it like behind a modal. */
 	const actionable = $derived(ui.activeModal === null && !realmManager.tableOpen && !realmManager.introPlaying && !mapOpen);
@@ -355,6 +362,13 @@
 	function focusFromList(id: string) {
 		if (!wide.current) skyOpen = false;
 		scene?.focus(id);
+	}
+
+	function pickBody(index: number) {
+		if (!wide.current) bodiesOpen = false;
+		if (!system) return;
+		system.selected = index;
+		system.focus(index);
 	}
 </script>
 
@@ -477,6 +491,7 @@
 		{/if}
 
 		<CosmosHeader
+			bind:bodiesOpen
 			{mapOpen}
 			onMap={() => (mapOpen ? mapPanel?.close() : realmManager.openMap())}
 			bind:quality
@@ -505,9 +520,24 @@
 				}}
 			/>
 		{:else if system}
-			<SystemHud scene={system} />
+			<SystemHud
+				listOpen={bodiesShown}
+				scene={system}
+			/>
 			{#if shipOpen}
 				{@render shipSheet()}
+			{:else if bodiesShown}
+				<!-- Below the star's title on desktop, which takes the top of the left column. -->
+				<div
+					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[55dvh] flex-col md:inset-x-auto md:top-48 md:bottom-40 md:left-4 md:max-h-none md:w-[26rem]"
+				>
+					<BodyList
+						onClose={() => (bodiesOpen = false)}
+						onPick={pickBody}
+						selected={system.selected}
+						star={system.star}
+					/>
+				</div>
 			{/if}
 		{:else if !scene}
 			<p class="absolute inset-x-0 top-1/2 text-center text-sm text-white/50">Loading the cosmos…</p>
