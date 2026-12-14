@@ -246,10 +246,13 @@ const minorBodies = (star: NearbyStar, planets: readonly Planet[], first: number
 	const edge = middle * BELT_SPREAD;
 	for (let i = 1 + Math.floor(2 * random()); i > 0; i--) {
 		const name = nameOf();
-		const eccentricity = 0.5 + 0.25 * random();
-		const low = Math.max(0.6 * last, (COMET_PERIHELION * root) / (1 - eccentricity));
+		const perihelion = COMET_PERIHELION * root;
+		/** A compact system can't hold a wide orbit between the star and the belt's edge: the comet gets the most eccentric one that fits. */
+		const eccentricity = Math.min(0.5 + 0.25 * random(), (edge - perihelion) / (edge + perihelion));
+		const low = Math.max(0.6 * last, perihelion / (1 - eccentricity));
 		const high = Math.min(middle, edge / (1 + eccentricity));
-		const distance = low + (high - low) * random();
+		/** A compact system can leave no room between the two bounds: the perihelion wins, so the comet takes the lowest orbit that keeps it out of the star. */
+		const distance = low + Math.max(0, high - low) * random();
 		add(`P/${name}`, distance, eccentricity, 0.03 + 0.03 * random(), 'ice', { deep: true, kind: 'comet', revealedBy: null });
 	}
 
