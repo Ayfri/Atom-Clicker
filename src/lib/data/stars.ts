@@ -39,7 +39,8 @@ export interface NearbyStar {
 }
 
 type StarEntry = Omit<NearbyStar, 'distance' | 'position'>;
-type SpectralClass = 'A' | 'F' | 'G' | 'K' | 'M';
+/** `D` is a white dwarf's class (DA, DQ, DZ...). */
+type SpectralClass = 'A' | 'B' | 'D' | 'F' | 'G' | 'K' | 'M';
 
 /** IAU 2006 mean obliquity of the ecliptic at J2000, in degrees. */
 const OBLIQUITY = 23.439279;
@@ -169,7 +170,7 @@ export const directionFrom = (from: NearbyStar, to: NearbyStar): [number, number
 	return [x / length, y / length, z / length];
 };
 
-const SPECTRAL_COLORS: Record<SpectralClass, string> = { A: '#cad7ff', F: '#eef0ff', G: '#fff1d6', K: '#ffd2a1', M: '#ff9d5c' };
+const SPECTRAL_COLORS: Record<SpectralClass, string> = { A: '#cad7ff', B: '#a9c1ff', D: '#e4ecff', F: '#eef0ff', G: '#fff1d6', K: '#ffd2a1', M: '#ff9d5c' };
 
 export const starColor = (star: NearbyStar) => SPECTRAL_COLORS[star.spectral[0] as SpectralClass];
 
