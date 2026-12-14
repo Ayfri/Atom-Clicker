@@ -1,7 +1,27 @@
 import { describe, expect, test } from 'bun:test';
 import { NEARBY_STARS, starDistance, STAR_KINDS, type StarKind, STARS_BY_ID } from '#data/stars.js';
-import { DRIVE, FIRST_FLIGHT_MS, flightLabel, flightLeft, flightProgress, frontier, MOON_TRIP_MS, STAR_CHART_TARGETS, SUPPORTED_BY_HULL, TRIP_MAX_MS, tripMs } from '#data/starship.js';
-import { generateSystem } from '#data/systems.js';
+import {
+	DRIVE,
+	FIRST_FLIGHT_MS,
+	firstCrossing,
+	flightLabel,
+	flightLeft,
+	flightProgress,
+	frontier,
+	MIN_LOCATE_MS,
+	MOON_TRIP_MS,
+	nextCrossing,
+	SIZE_FASTEST_RADIUS,
+	SIZE_SLOWEST_RADIUS,
+	sizeFactor,
+	STAR_CHART_TARGETS,
+	SUPPORTED_BY_HULL,
+	SWEEP_MS,
+	TRIP_MAX_MS,
+	tripMs,
+} from '#data/starship.js';
+import { rangeAt } from '#data/systemLayout.js';
+import { type GeneratedSystem, generateSystem, passOf } from '#data/systems.js';
 
 describe('frontier', () => {
 	const ALL_KINDS = Object.keys(STAR_KINDS) as StarKind[];
@@ -87,6 +107,56 @@ describe('tripMs', () => {
 					expect(ms).toBe(tripMs(world, to, from));
 				}
 			}
+		}
+	});
+});
+
+describe('scanner timing', () => {
+	const START = Date.UTC(2026, 10, 24, 9, 30);
+	const systems = Object.values(STARS_BY_ID).map(star => generateSystem(star));
+	const nearOf = ({ bodies, colony }: GeneratedSystem) => bodies.filter(body => body.index !== colony && (body.parent ?? body.index) === (bodies[colony].parent ?? colony));
+
+	test('the giant a colony moon orbits and its sibling moons are found at once and located within 15 s, whatever their size', () => {
+		const moons = systems.filter(({ bodies, colony }) => bodies[colony].parent !== null);
+		expect(moons.length).toBeGreaterThan(0);
+		for (const system of moons) {
+			const near = nearOf(system);
+			expect(near.length).toBeGreaterThan(0);
+			for (const { index } of near) {
+				expect(firstCrossing(system, index, START)).toBe(START);
+				expect(nextCrossing(system, index, START) - START).toBeLessThanOrEqual(15_000);
+				expect(nextCrossing(system, index, START)).toBeGreaterThan(START);
+			}
+		}
+	});
+
+	test('every other body is detected within a turn and located after the delay of its range and size, never before 20 s times its size factor', () => {
+		for (const system of systems) {
+			const near = nearOf(system).map(({ index }) => index);
+			const far = system.bodies.filter(({ index }) => index !== system.colony && !near.includes(index));
+			for (const pass of [1, 2]) {
+				const heard = far.filter(body => passOf(body) === pass);
+				if (heard.length === 0) continue;
+				const delays = heard.map(body => ({ body, delay: (nextCrossing(system, body.index, START) - firstCrossing(system, body.index, START)) / sizeFactor(body.radius), range: rangeAt(system, body.index, START) }));
+				for (const body of heard) expect(firstCrossing(system, body.index, START) - START).toBeLessThan(SWEEP_MS);
+				const sorted = [...delays].sort((a, b) => a.range - b.range);
+				for (let i = 1; i < sorted.length; i++) expect(sorted[i].delay).toBeGreaterThanOrEqual(sorted[i - 1].delay - 1e-6);
+				expect(sorted.at(-1)!.delay).toBeCloseTo(SWEEP_MS, 3);
+				expect(sorted[0].delay).toBeGreaterThanOrEqual(MIN_LOCATE_MS - 1e-6);
+			}
+		}
+	});
+
+	test('sizeFactor is 2 for the smallest bodies and 0.5 for the biggest, 1 halfway on a log scale, and falls with the radius', () => {
+		expect(sizeFactor(SIZE_SLOWEST_RADIUS / 10)).toBeCloseTo(2, 9);
+		expect(sizeFactor(SIZE_SLOWEST_RADIUS)).toBeCloseTo(2, 9);
+		expect(sizeFactor(SIZE_FASTEST_RADIUS)).toBeCloseTo(0.5, 9);
+		expect(sizeFactor(SIZE_FASTEST_RADIUS * 4)).toBeCloseTo(0.5, 9);
+		expect(sizeFactor(Math.sqrt(SIZE_SLOWEST_RADIUS * SIZE_FASTEST_RADIUS))).toBeCloseTo(1, 9);
+		let last = Infinity;
+		for (let radius = 0.01; radius < 20; radius *= 1.3) {
+			expect(sizeFactor(radius)).toBeLessThanOrEqual(last);
+			last = sizeFactor(radius);
 		}
 	});
 });

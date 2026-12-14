@@ -1,7 +1,7 @@
 import { CurrenciesTypes } from '#data/currencies.js';
 import { zs } from '#data/elements.js';
 import { NEARBY_STARS, starDistance, type StarKind, STARS_BY_ID } from '#data/stars.js';
-import { bearingAt } from '#data/systemLayout.js';
+import { bearingAt, rangeAt } from '#data/systemLayout.js';
 import { type GeneratedSystem, passOf } from '#data/systems.js';
 import { TURN, wrap } from '#helpers/kepler.js';
 import type { GalaxyColonyPiece, GalaxyFlight, Price } from '#lib/types/game.js';
@@ -154,10 +154,39 @@ export const SWEEP_MS = 120_000;
 
 export const beamAngle = (start: number, now: number) => TURN * wrap((now - start) / SWEEP_MS, 1);
 
-/** Detection: the beam meets the bearing the body had at `start` from the colony, wherever the body goes while the beam turns. */
-export const firstCrossing = (system: GeneratedSystem, index: number, start: number) => start + (SWEEP_MS * bearingAt(system, index, start)) / TURN;
+/** The audit reads both live values, so they never go up. */
+export const NEAR_LOCATE_MS = 10_000;
+export const MIN_LOCATE_MS = 20_000;
 
-export const nextCrossing = (system: GeneratedSystem, index: number, start: number) => firstCrossing(system, index, start) + SWEEP_MS;
+/** The giant a colony moon orbits and its sibling moons: the scanner finds them at once. */
+const isNear = ({ bodies, colony }: GeneratedSystem, index: number) =>
+	index !== colony && (bodies[index].parent ?? index) === (bodies[colony].parent ?? colony);
+
+/** Detection: the beam meets the bearing the body had at `start` from the colony, wherever the body goes while the beam turns. A near body is found at `start`. */
+export const firstCrossing = (system: GeneratedSystem, index: number, start: number) =>
+	isNear(system, index) ? start : start + (SWEEP_MS * bearingAt(system, index, start)) / TURN;
+
+/** Radii in Earth radii where the size factor of a location delay stops at 2 (the smallest asteroids and comets) and at 0.5 (the biggest giants). */
+export const SIZE_SLOWEST_RADIUS = 0.03;
+export const SIZE_FASTEST_RADIUS = 11;
+
+/** What a body's `radius` does to its location delay: 2 at `SIZE_SLOWEST_RADIUS` and below, 0.5 at `SIZE_FASTEST_RADIUS` and above, 1 halfway on a log scale. */
+export const sizeFactor = (radius: number) => {
+	const [low, high] = [Math.log(SIZE_SLOWEST_RADIUS), Math.log(SIZE_FASTEST_RADIUS)];
+	return 2 ** (1 - 2 * Math.min(1, Math.max(0, (Math.log(radius) - low) / (high - low))));
+};
+
+/**
+ * Location: a near body `NEAR_LOCATE_MS` after `start`, else a delay after detection that grows with the body's range at `start` from
+ * `MIN_LOCATE_MS` to `SWEEP_MS` for the farthest body its pass hears. Both delays scale with `sizeFactor`.
+ */
+export const nextCrossing = (system: GeneratedSystem, index: number, start: number) => {
+	const size = sizeFactor(system.bodies[index].radius);
+	if (isNear(system, index)) return start + NEAR_LOCATE_MS * size;
+	const pass = passOf(system.bodies[index]);
+	const farthest = Math.max(...system.bodies.flatMap(body => (body.index !== system.colony && passOf(body) === pass ? [rangeAt(system, body.index, start)] : [])));
+	return firstCrossing(system, index, start) + (MIN_LOCATE_MS + (SWEEP_MS - MIN_LOCATE_MS) * Math.min(1, rangeAt(system, index, start) / farthest)) * size;
+};
 
 /** When the sweep that hears the body crosses it, null while that sweep is unpaid. */
 export const crossingOf = (system: GeneratedSystem, index: number, pieces: readonly GalaxyColonyPiece[], crossing: typeof firstCrossing) => {

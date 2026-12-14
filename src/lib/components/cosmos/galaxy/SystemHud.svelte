@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { SOL, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
-	import { COLONY_PIECES, flightLabel, SURVEY_HOLD_MS, SWEEP_MS, tripMs } from '#data/starship.js';
+	import { COLONY_PIECES, flightLabel, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
 	import { generateSystem } from '#data/systems.js';
 	import { cosmosFx, WORKSHOP } from '#helpers/cosmosFx.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -138,8 +138,9 @@
 	function ring(index: number): Attachment<SVGCircleElement> {
 		return node =>
 			untrack(() => {
-				const left = Math.max(0, galaxyManager.locatedAt(scene.star, index)! - gameManager.clock());
-				const empty = Math.min(1, left / SWEEP_MS);
+				const [detected, located] = [galaxyManager.detectedAt(scene.star, index)!, galaxyManager.locatedAt(scene.star, index)!];
+				const left = Math.max(0, located - gameManager.clock());
+				const empty = Math.min(1, left / (located - detected));
 				node.style.strokeDashoffset = String(empty);
 				if (prefersReducedMotion.current) return;
 				const fill = node.animate({ strokeDashoffset: [empty, 0] }, { duration: left, easing: 'linear', fill: 'forwards' });

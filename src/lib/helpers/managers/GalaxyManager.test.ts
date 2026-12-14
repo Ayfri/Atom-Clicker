@@ -672,7 +672,8 @@ describe('colonies', () => {
 		for (const index of STATION_HEARS) {
 			const detected = galaxyManager.detectedAt('tau_ceti', index)!;
 			const located = galaxyManager.locatedAt('tau_ceti', index)!;
-			expect(located - detected).toBe(SWEEP_MS);
+			expect(located - detected).toBeGreaterThan(0);
+			expect(located - detected).toBeLessThanOrEqual(2 * SWEEP_MS);
 			expect(detected).toBeGreaterThanOrEqual(start);
 			expect(detected).toBeLessThan(start + SWEEP_MS);
 			expect(galaxyManager.signals(detected - 1).detected).not.toContain(index);

@@ -33,9 +33,9 @@ class Point {
 }
 
 const layouts = new WeakMap<GeneratedSystem, Layout>();
-/** The game asks for the same few bearings every tick, and a forged save could ask for endless ones. */
-const bearings = new Map<string, number>();
-const BEARING_MEMO = 512;
+/** The game asks for the same few views every tick, and a forged save could ask for endless ones. */
+const views = new Map<string, { bearing: number; range: number }>();
+const VIEW_MEMO = 512;
 
 export const sceneRadius = ({ radius }: GeneratedBody) => radius * EARTH_RADIUS;
 const reachOf = ({ orbit }: GeneratedBody) => (orbit.distance / AU_PER_EARTH_RADIUS) * EARTH_RADIUS;
@@ -143,20 +143,25 @@ function positionAt(system: GeneratedSystem, index: number, at: number, out: Poi
 	return out.set(out.x + giant.x, out.y + giant.y, out.z + giant.z);
 }
 
+function viewOf(system: GeneratedSystem, index: number, at: number) {
+	const key = `${system.star.id}:${index}:${at}`;
+	let view = views.get(key);
+	if (view === undefined) {
+		const from = positionAt(system, system.colony, at, new Point());
+		const to = positionAt(system, index, at, new Point());
+		view = { bearing: wrap(Math.atan2(from.z - to.z, to.x - from.x), TURN), range: Math.hypot(to.x - from.x, to.z - from.z) };
+		if (views.size >= VIEW_MEMO) views.clear();
+		views.set(key, view);
+	}
+	return view;
+}
+
 /**
  * Azimuth in [0, 2π) of the body around the vertical axis as seen from the colony world at wall time `at` (ms), counterclockwise from the +x
  * axis. A scene at another pace draws the bodies elsewhere, the beam and the streaks keep this bearing.
  * @see Scanner
  */
-export function bearingAt(system: GeneratedSystem, index: number, at: number) {
-	const key = `${system.star.id}:${index}:${at}`;
-	let bearing = bearings.get(key);
-	if (bearing === undefined) {
-		const from = positionAt(system, system.colony, at, new Point());
-		const to = positionAt(system, index, at, new Point());
-		bearing = wrap(Math.atan2(from.z - to.z, to.x - from.x), TURN);
-		if (bearings.size >= BEARING_MEMO) bearings.clear();
-		bearings.set(key, bearing);
-	}
-	return bearing;
-}
+export const bearingAt = (system: GeneratedSystem, index: number, at: number) => viewOf(system, index, at).bearing;
+
+/** Distance in scene units from the colony world to the body, flat on the system's plane, at wall time `at` (ms). */
+export const rangeAt = (system: GeneratedSystem, index: number, at: number) => viewOf(system, index, at).range;

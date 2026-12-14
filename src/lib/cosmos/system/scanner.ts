@@ -11,7 +11,7 @@ import {
 	SpriteNodeMaterial,
 	Vector3,
 } from 'three/webgpu';
-import { beamAngle, firstCrossing, SWEEP_MS } from '#data/starship.js';
+import { beamAngle, firstCrossing, nextCrossing } from '#data/starship.js';
 import { bearingAt } from '#data/systemLayout.js';
 import { type GeneratedSystem, passOf } from '#data/systems.js';
 import { TURN, wrap } from '#helpers/kepler.js';
@@ -73,6 +73,7 @@ export class Scanner {
 	readonly #beams: Beam[];
 	readonly #bodies: SystemBodies;
 	readonly #direction = new Vector3();
+	readonly #due: number[];
 	readonly #extent: Extent = { from: 0, to: 0 };
 	readonly #fades: Float[];
 	readonly #glows: Float[];
@@ -98,6 +99,7 @@ export class Scanner {
 		this.#alpha = system.bodies.map(() => 0);
 		this.#bearings = system.bodies.map(() => 0);
 		this.#since = system.bodies.map(() => 0);
+		this.#due = system.bodies.map(() => 0);
 		this.#passes = system.bodies.map(body => passOf(body) - 1);
 		const home = this.#apoapsis(system.colony);
 		this.#radii = [0, 1].map(pass => {
@@ -147,6 +149,7 @@ export class Scanner {
 			const start = starts[this.#passes[index]]!;
 			this.#bearings[index] = bearingAt(this.#system, index, start);
 			this.#since[index] = firstCrossing(this.#system, index, start);
+			this.#due[index] = nextCrossing(this.#system, index, start);
 		}
 		const [wasDetected, wasLocated] = [this.detected, this.located];
 		this.detected = detected;
@@ -248,12 +251,12 @@ export class Scanner {
 	/** Draws a detected body's bearing, which keeps its direction while its ends close in on where the body will be when it is located. */
 	#track(index: number, { now, rate, scene }: RouteClock) {
 		const pass = this.#passes[index];
-		const elapsed = now - this.#since[index];
-		const at = scene + ((SWEEP_MS - elapsed) / 1000) * rate;
+		const [elapsed, left] = [now - this.#since[index], this.#due[index] - now];
+		const at = scene + (left / 1000) * rate;
 		const [home, there] = [this.#bodies.positionAt(this.#bodies.colony, at, this.#home), this.#bodies.positionAt(index, at, this.#there)];
 		const radius = this.#radii[pass];
 		const target = MathUtils.clamp(Math.hypot(there.x - home.x, there.z - home.z), NEAREST * radius, radius);
-		const extent = extentAt(this.#extent, elapsed / SWEEP_MS, radius, target);
+		const extent = extentAt(this.#extent, elapsed / (elapsed + left), radius, target);
 		this.#direction.set(Math.cos(this.#bearings[index]), 0, -Math.sin(this.#bearings[index]));
 		this.#tracks.add(this.#origins[pass], this.#direction, extent);
 		this.#hang(index, (extent.from + extent.to) / 2);
