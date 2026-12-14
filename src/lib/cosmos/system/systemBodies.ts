@@ -63,9 +63,14 @@ export class SystemBodies {
 		}
 		this.world = this.bodies[this.colony];
 		this.planets = this.bodies.filter((_, index) => system.bodies[index].kind === 'planet');
-		const reach = Math.max(...this.planets.map(({ look }) => look.distance * (1 + (look.eccentricity ?? 0))));
-		this.reach = reach * 1.8;
-		this.far = reach * 3.6 + SKY_DISTANCE;
+		const aphelion = (look: BodyLook) => look.distance * (1 + (look.eccentricity ?? 0));
+		this.reach = Math.max(...this.planets.map(({ look }) => aphelion(look))) * 1.8;
+		/**
+		 * The farthest orbit point, comets and the outer belt included. The camera gets at most `2 × extent + reach` from the star (zoomed out
+		 * on a body at the edge, see `widest`), so the far plane clears the other side of every orbit from there.
+		 */
+		const extent = Math.max(...system.bodies.map(body => aphelion(this.looks[body.index]) + (body.parent === null ? 0 : aphelion(this.looks[body.parent]))));
+		this.far = 3 * extent + 2 * this.reach + SKY_DISTANCE;
 		this.signalSprites = system.bodies.map(() => signalSprite());
 	}
 

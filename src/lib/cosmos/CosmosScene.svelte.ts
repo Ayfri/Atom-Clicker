@@ -463,7 +463,8 @@ export class CosmosScene {
 	#fitZoomRange() {
 		const reach = this.#solar.reach();
 		this.#rig.controls.maxDistance = this.#reach = reach * 1.8;
-		this.stage.camera.far = reach * 3.6 + SKY_DISTANCE;
+		/** Zoomed out on the farthest body, the camera sits up to `2.8 × reach` from the Sun, and the other side of the widest orbit is `reach` past it. */
+		this.stage.camera.far = reach * 4 + SKY_DISTANCE;
 		this.stage.camera.updateProjectionMatrix();
 	}
 
