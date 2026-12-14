@@ -171,6 +171,16 @@ export interface GalaxyTrip {
 	to: number;
 }
 
+/** What the scanner of the star the ship is at shows. */
+export interface GalaxyScan {
+	/** Start of each beam still turning. */
+	beams: number[];
+	detected: number[];
+	located: number[];
+	/** Ready time of the station then the Comms mast, null while unpaid. */
+	starts: (number | null)[];
+}
+
 export interface GalaxyState {
 	/** Index of the body the ship is at, or left while a trip is under way. Null is the colony world, Sol, or a flight. */
 	body: number | null;

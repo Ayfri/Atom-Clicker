@@ -10,6 +10,7 @@ import { MAX_UNREAD } from '#data/sites.js';
 import { SKILL_UPGRADES } from '#data/skillTree.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import { CHARTS_PART, COLONY_PIECE_MS, COLONY_PIECES, SHIELDS } from '#data/starship.js';
+import { generateSystem, passOf } from '#data/systems.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -60,6 +61,14 @@ export const familyProgress = () =>
 	FAMILY_MEMBERS.map((members, i) => ({ family: FAMILY_IDS[i], lit: members.filter(z => periodicManager.identifiedSet.has(z)).length, size: members.length }));
 
 const colonyHere = () => galaxyManager.colonies.find(({ star }) => star === galaxyManager.visiting);
+
+/** Whether the scanner has located a body of the sweep `pass` at the visited star. */
+const locatedBy = (pass: 1 | 2) => {
+	const star = galaxyManager.visiting;
+	if (star === null) return false;
+	const { bodies, colony } = generateSystem(STARS_BY_ID[star]);
+	return bodies.some(body => body.index !== colony && passOf(body) === pass && (galaxyManager.locatedAt(star, body.index) ?? Infinity) <= gameManager.tickTime);
+};
 
 const realmHint = (realm: RealmType, title: string): Hint => ({
 	done: () => realmManager.selectedRealmId === realm,
@@ -460,12 +469,26 @@ export const HINTS: Hint[] = [
 		title: COLONY_PIECES[0].name,
 	},
 	{
+		done: () => locatedBy(1),
+		id: 'system:scan',
+		placement: 'top',
+		realm: 'system',
+		show: () => {
+			const start = galaxyManager.visiting === null ? null : galaxyManager.passStart(galaxyManager.visiting, 1);
+			return start !== null && gameManager.tickTime >= start;
+		},
+		/** The camera starts on the colony world, often with every signal out of frame: the Bodies list stands in. */
+		targets: ['[data-hint="system-signal"]', '[data-hint="system-bodies"]'],
+		text: 'The station sweeps the sky. Each pass finds a signal, the next one locates it.',
+		title: 'Scanner',
+	},
+	{
 		done: () => galaxyManager.surveyedBodies.length > galaxyManager.colonies.length,
 		id: 'system:survey',
 		placement: 'top',
 		realm: 'system',
-		show: () => (colonyHere()?.pieces.length ?? 0) > 0,
-		targets: ['[data-hint="system-survey"]', '[data-hint="system-signal"]'],
+		show: () => locatedBy(1),
+		targets: ['[data-hint="system-survey"]', '[data-hint="system-signal"]', '[data-hint="system-bodies"]'],
 		text: 'Tap a signal to send the ship, then hold to survey it. Every body brings Colonists.',
 		title: 'Survey',
 	},
@@ -480,14 +503,24 @@ export const HINTS: Hint[] = [
 		title: 'Bodies',
 	},
 	{
-		done: () => galaxyManager.surveyedBodies.some(({ deep }) => deep),
+		done: () => galaxyManager.colonies.some(({ pieces }) => pieces.length === COLONY_PIECES.length),
 		id: 'system:mast',
 		placement: 'top',
 		realm: 'system',
 		show: () => colonyHere()?.pieces.length === COLONY_PIECES.length - 1,
 		targets: ['[data-hint="system-build"]'],
-		text: `The ${COLONY_PIECES.at(-1)!.name} hears signals past the last planet: the outer belt and its comets.`,
+		text: `The ${COLONY_PIECES.at(-1)!.name} adds a second sweep for the faint bodies: moons, asteroids, the outer belt and comets.`,
 		title: COLONY_PIECES.at(-1)!.name,
+	},
+	{
+		done: () => locatedBy(2),
+		id: 'system:deep-scan',
+		placement: 'top',
+		realm: 'system',
+		show: () => colonyHere()?.pieces.length === COLONY_PIECES.length,
+		targets: ['[data-hint="system-build"]'],
+		text: 'The Comms mast sweeps again for faint bodies: moons, asteroids, comets.',
+		title: 'Second sweep',
 	},
 	{
 		done: () => galaxyManager.sunFound.length > 0,

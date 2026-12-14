@@ -4,41 +4,38 @@ import { generateSystem } from '#data/systems.js';
 import { bodyRows, hiddenCount } from '#lib/cosmos/system/bodyRows.js';
 
 const SYSTEMS = ['epsilon_eridani', 'epsilon_indi', 'tau_ceti'].map(id => generateSystem(STARS_BY_ID[id]));
+const NONE = { detected: [], located: [] };
 
 const flat = (rows: ReturnType<typeof bodyRows>) => rows.flatMap(row => [row.index, ...row.children.map(({ index }) => index)]);
 
 describe('bodyRows', () => {
 	test('only the colony shows at founding, as a colony row', () => {
 		for (const system of SYSTEMS) {
-			expect(bodyRows(system, [system.colony], [])).toEqual([{ children: [], index: system.colony, state: 'colony' }]);
-			expect(hiddenCount(system, [system.colony], [])).toBe(system.bodies.length - 1);
+			expect(bodyRows(system, [system.colony], NONE)).toEqual([{ children: [], index: system.colony, state: 'colony' }]);
+			expect(hiddenCount(system, [system.colony], NONE)).toBe(system.bodies.length - 1);
 		}
 	});
 
-	test('a signalled body is a signal row, the roots go outward from the star', () => {
+	test('a found body is a detected or located row by what the scanner says, the roots go outward from the star', () => {
 		for (const system of SYSTEMS) {
-			const signals = system.bodies.filter(body => body.revealedBy === null && body.index !== system.colony).map(({ index }) => index);
-			const rows = bodyRows(system, [system.colony], signals);
-			expect(rows.filter(row => row.state === 'signal').map(({ index }) => index).sort((a, b) => a - b)).toEqual(signals);
-			const distances = rows.map(({ index }) => {
-				const body = system.bodies[index];
-				return body.parent === null ? body.orbit.distance : system.bodies[body.parent].orbit.distance;
-			});
+			const roots = system.bodies.filter(body => body.kind === 'planet' && body.index !== system.colony).map(({ index }) => index);
+			const [detected, located] = [roots.slice(0, 1), roots.slice(1)];
+			const rows = bodyRows(system, [system.colony], { detected, located });
+			expect(rows.filter(row => row.state === 'detected').map(({ index }) => index)).toEqual(detected);
+			expect(rows.filter(row => row.state === 'located').map(({ index }) => index)).toEqual(located);
+			const distances = rows.map(({ index }) => system.bodies[index].orbit.distance);
 			expect(distances).toEqual([...distances].sort((a, b) => a - b));
 		}
 	});
 
-	test('moons and asteroids sit under the body that revealed them once it is surveyed, and stay hidden before', () => {
+	test('a moon sits under its giant and an asteroid under its belt when both are shown, and stands alone otherwise', () => {
 		for (const system of SYSTEMS) {
-			const revealers = [...new Set(system.bodies.flatMap(({ revealedBy }) => (revealedBy === null ? [] : [revealedBy])))];
-			for (const revealer of revealers) {
-				const revealed = system.bodies.filter(({ revealedBy }) => revealedBy === revealer).map(({ index }) => index);
-				const before = flat(bodyRows(system, [system.colony], [revealer]));
-				for (const index of revealed) if (index !== system.colony) expect(before).not.toContain(index);
-				const rows = bodyRows(system, [system.colony, revealer], revealed.filter(index => index !== system.colony));
-				const parent = rows.find(({ index }) => index === revealer)!;
-				expect(parent.state).toBe(revealer === system.colony ? 'colony' : 'surveyed');
-				expect(parent.children.map(({ index }) => index).sort((a, b) => a - b)).toEqual(revealed);
+			for (const body of system.bodies) {
+				const holder = body.kind === 'moon' ? body.parent : body.kind === 'asteroid' ? body.revealedBy : null;
+				if (holder === null) continue;
+				const together = bodyRows(system, [system.colony], { detected: [], located: [holder, body.index].filter(index => index !== system.colony) });
+				if (holder !== system.colony) expect(together.find(({ index }) => index === holder)!.children.map(({ index }) => index)).toContain(body.index);
+				if (body.index !== system.colony) expect(bodyRows(system, [system.colony], { detected: [], located: [body.index] }).map(({ index }) => index)).toContain(body.index);
 			}
 		}
 	});
@@ -46,10 +43,10 @@ describe('bodyRows', () => {
 	test('every body of a fully surveyed system is listed once and nothing is left hidden', () => {
 		for (const system of SYSTEMS) {
 			const all = system.bodies.map(({ index }) => index);
-			const rows = bodyRows(system, all, []);
+			const rows = bodyRows(system, all, NONE);
 			expect(flat(rows).sort((a, b) => a - b)).toEqual(all);
 			expect(rows.flatMap(row => [row, ...row.children]).filter(({ state }) => state === 'colony')).toHaveLength(1);
-			expect(hiddenCount(system, all, [])).toBe(0);
+			expect(hiddenCount(system, all, NONE)).toBe(0);
 		}
 	});
 });

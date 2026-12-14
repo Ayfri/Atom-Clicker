@@ -1,4 +1,5 @@
 import type { NearbyStar } from '#data/stars.js';
+import { EARTH_YEAR, type Orbit, orbitPoint, sceneTime, trueAnomaly, TURN, wrap } from '#helpers/kepler.js';
 import { createRandom, fnv1a } from '#helpers/random.js';
 import type { EffectStat } from '#lib/types/game.js';
 
@@ -13,7 +14,7 @@ export interface GeneratedBody {
 	/** Fixed per body, `amount` is never touched by the rarity roll. */
 	readonly boost: { readonly amount: number; readonly stat: EffectStat };
 	readonly colonists: number;
-	/** Its signal waits for the Comms mast of the colony, which hears what lies past the last planet. */
+	/** Lies past the last planet (outer belt, its dwarf, comets). See `passOf` for who hears it. */
 	readonly deep: boolean;
 	readonly id: string;
 	readonly index: number;
@@ -21,11 +22,11 @@ export interface GeneratedBody {
 	readonly name: string;
 	/** AU and days around the parent (a giant) or the star, `phase` a fraction of the orbit in [0, 1). A belt sits at the middle of its range. */
 	readonly orbit: { readonly distance: number; readonly eccentricity: number; readonly period: number; readonly phase: number };
-	/** Index of the giant a moon circles, null for anything that orbits the star. Only placement reads it, `revealedBy` opens a body. */
+	/** Index of the giant a moon circles, null for anything that orbits the star. */
 	readonly parent: number | null;
 	/** In Earth radii. */
 	readonly radius: number;
-	/** Index of the body whose survey opens this one: the giant of a moon, the belt of an asteroid. Null when nothing gates it but the station. */
+	/** The belt of an asteroid, the giant of a moon, null for the rest. Names only, the scanner opens bodies. */
 	readonly revealedBy: number | null;
 	/** Feeds the visuals of the body, so they never need an extra draw on the system stream. */
 	readonly seed: number;
@@ -181,6 +182,55 @@ export const luminosityOf = (star: NearbyStar) => {
 		? star.mass * star.mass * star.mass * star.mass
 		: star.radius * star.radius * temperature * temperature * temperature * temperature;
 };
+
+/** Inclination range in degrees against the ecliptic, or the planet's equator for a moon: flat planets and moons, steep comets. */
+export const INCLINATION_DEGREES = { asteroid: [0, 8], belt: [0, 5], comet: [5, 25], moon: [0, 3], planet: [0, 4] } as const satisfies Record<BodyKind, readonly [number, number]>;
+
+/**
+ * Perihelion (0 for a moon), inclination and node of a body's orbit, drawn from `createRandom(seed + 1)` between the look's own draws
+ * (3 for pole and spin after the perihelion of a star-orbiting body). The audit times surveys with these, so the draws never move.
+ */
+export const orbitAnglesOf = ({ parent, kind, seed }: GeneratedBody) => {
+	const random = createRandom(seed + 1);
+	const perihelion = parent === null ? random() * TURN : 0;
+	if (parent === null) for (let skipped = 0; skipped < 3; skipped++) random();
+	const [low, high] = INCLINATION_DEGREES[kind];
+	return { inclination: (low + (high - low) * random()) * (Math.PI / 180), node: random() * TURN, perihelion };
+};
+
+const spot = {
+	set(x: number, y: number, z: number) {
+		this.x = x;
+		this.y = y;
+		this.z = z;
+		return this;
+	},
+	x: 0,
+	y: 0,
+	z: 0,
+};
+
+/**
+ * Angle in [0, 2π) of the body (its giant for a moon) around its star at wall time `at` (ms), counterclockwise from the +x axis. Places the
+ * body like `Body.place` at scene pace 1. A scene in realistic mode or fast-forwarded for the sky runs another pace, so only a located body is
+ * drawn where the scene has it, sweeps and streaks keep this bearing.
+ */
+export function bearingAt({ bodies }: GeneratedSystem, index: number, at: number) {
+	const body = bodies[index];
+	const star = body.parent === null ? body : bodies[body.parent];
+	const orbit: Orbit = {
+		distance: 1,
+		eccentricity: star.orbit.eccentricity,
+		...orbitAnglesOf(star),
+		period: (EARTH_YEAR * star.orbit.period) / 365.25,
+		phase: star.orbit.phase * TURN,
+	};
+	const { x, z } = orbitPoint(orbit, trueAnomaly(orbit, orbit.phase + (sceneTime(at, 1) / orbit.period) * TURN), spot);
+	return wrap(Math.atan2(-z, x), TURN);
+}
+
+/** The scanner sweep that hears a body: 1 (station) for planets and the inner belt, 2 (Comms mast) for the fainter rest. */
+export const passOf = ({ deep, kind }: Pick<GeneratedBody, 'deep' | 'kind'>): 1 | 2 => (kind === 'planet' || (kind === 'belt' && !deep) ? 1 : 2);
 
 const bodyFrom = (star: NearbyStar, offset: number, random: () => number, index: number, draft: Draft, { deep, kind, revealedBy }: Role): GeneratedBody => {
 	const rarity = 1 + 0.5 * random();

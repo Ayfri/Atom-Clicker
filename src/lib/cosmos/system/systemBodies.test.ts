@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { PerspectiveCamera, Scene, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { STARS_BY_ID } from '#data/stars.js';
-import { generateSystem } from '#data/systems.js';
+import { beamAngle, firstCrossing, SWEEP_MS } from '#data/starship.js';
+import { bearingAt, generateSystem } from '#data/systems.js';
+import { sceneTime } from '#helpers/kepler.js';
 import { OrbitLine } from '../orbits.js';
 import { PICK_RADIUS } from '../picking.js';
 import { BakeQueue } from './bakeQueue.js';
 import { OVERVIEW_FOV, SystemBodies } from './systemBodies.js';
-import { sceneTime } from './wallPace.js';
 
 const system = generateSystem(STARS_BY_ID.tau_ceti);
 const renderer = { readRenderTargetPixelsAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
@@ -87,6 +88,26 @@ describe('positionAt and centerOf', () => {
 		expect(moons.centerOf(moon.index, planet)).toBe(planet);
 		expect(moons.centerOf(planet, other.index)).toBeNull();
 		expect(moons.centerOf(moon.index, other.index)).toBeNull();
+	});
+});
+
+describe('bearingAt', () => {
+	test('is the angle the scene places each body at, a moon on its giant, and the beam is there when the sweep says', () => {
+		const flat = new Vector3();
+		for (const wall of [Date.UTC(2026, 10, 24, 9, 30), Date.UTC(2026, 11, 14, 22, 5, 17)]) {
+			const built = new SystemBodies(new Scene(), system, new BakeQueue(renderer, system.bodies), 5, [], []);
+			built.place(sceneTime(wall, 1));
+			for (const { index, parent } of system.bodies) {
+				const { x, z } = built.positionOf(parent ?? index);
+				flat.set(x, 0, z).normalize();
+				const bearing = bearingAt(system, index, wall);
+				expect(flat.distanceTo(new Vector3(Math.cos(bearing), 0, -Math.sin(bearing))), system.bodies[index].name).toBeLessThan(1e-6);
+				const crossing = firstCrossing(system, index, wall);
+				expect(crossing - wall).toBeGreaterThanOrEqual(0);
+				expect(crossing - wall).toBeLessThan(SWEEP_MS);
+				expect(beamAngle(wall, crossing)).toBeCloseTo(bearing, 6);
+			}
+		}
 	});
 });
 

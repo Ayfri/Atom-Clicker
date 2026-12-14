@@ -24,8 +24,9 @@ import {
 	SHIELD_HOLD_MS,
 	SHIELDS,
 	STAR_CHART_TARGETS,
+	SWEEP_MS,
 } from '#data/starship.js';
-import { generateSystem } from '#data/systems.js';
+import { generateSystem, passOf } from '#data/systems.js';
 import { UPGRADES } from '#data/upgrades.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -736,8 +737,6 @@ describe('galaxy', () => {
 	const LIGHTS = { blue: CurrenciesTypes.BLUE_LIGHT, green: CurrenciesTypes.GREEN_LIGHT, red: CurrenciesTypes.RED_LIGHT } as const satisfies Record<LightColor, CurrencyName>;
 	const TAU_CETI = generateSystem(STARS_BY_ID.tau_ceti);
 	const INDI = generateSystem(STARS_BY_ID.epsilon_indi);
-	const INNER_BELT = TAU_CETI.bodies.findIndex(({ deep, kind }) => kind === 'belt' && !deep);
-	const ASTEROID = TAU_CETI.bodies.findIndex(({ revealedBy }) => revealedBy === INNER_BELT);
 
 	/**
 	 * A shipyard played through the real managers on explicit clock times: the elements of every part and of every control rod tier
@@ -789,7 +788,10 @@ describe('galaxy', () => {
 				galaxyManager.tick(now);
 			};
 			const surveyAll = () => {
-				for (let next = galaxyManager.signals(now)[0]; next !== undefined; next = galaxyManager.signals(now)[0]) {
+				/** Two turns of every beam locate every body it hears. */
+				now += 2 * SWEEP_MS;
+				galaxyManager.tick(now);
+				for (let next = galaxyManager.signals(now).located[0]; next !== undefined; next = galaxyManager.signals(now).located[0]) {
 					expect(galaxyManager.sendShip(next, now)).toBe(true);
 					now = galaxyManager.trip!.arrivesAt;
 					galaxyManager.tick(now);
@@ -865,14 +867,14 @@ describe('galaxy', () => {
 	const studySlots = (state: GameState) => Math.floor((latest() - state.galaxy.colonies[0].at) / STUDY_MS) + 1;
 	const currency = (state: GameState, name: CurrencyName) => state.currencies[name];
 	/**
-	 * Leaves the first colony with its station only, which has no deep body surveyed, and takes the settlement Colonists and those of the
-	 * deep bodies back out of what was earned and held.
+	 * Leaves the first colony with its station only, which has no second-sweep body surveyed, and takes the settlement Colonists and those
+	 * of the second-sweep bodies back out of what was earned and held.
 	 */
 	const unsettle = (state: GameState, stationReady: number) => {
 		const [colony] = state.galaxy.colonies;
 		colony.pieces = [{ at: stationReady - COLONY_PIECE_MS, ms: COLONY_PIECE_MS }];
 		colony.settled = false;
-		const deep = state.galaxy.surveyed.tau_ceti.filter(index => TAU_CETI.bodies[index].deep);
+		const deep = state.galaxy.surveyed.tau_ceti.filter(index => passOf(TAU_CETI.bodies[index]) === 2);
 		state.galaxy.surveyed.tau_ceti = state.galaxy.surveyed.tau_ceti.filter(index => !deep.includes(index));
 		const lost = COLONY_COLONISTS + deep.reduce((sum, index) => sum + TAU_CETI.bodies[index].colonists, 0);
 		const colonists = currency(state, CurrenciesTypes.COLONISTS);
@@ -893,8 +895,8 @@ describe('galaxy', () => {
 			expect(shields).toEqual(['flare_1']);
 			expect(tested).toEqual(['flare_1']);
 			expect(surveyed.tau_ceti).toHaveLength(TAU_CETI.bodies.length);
-			/** Epsilon Indi has its station only, so its deep bodies wait for the mast. */
-			expect(surveyed.epsilon_indi).toHaveLength(INDI.bodies.filter(({ deep }) => !deep).length);
+			/** Epsilon Indi has its station only, so the bodies of the mast's sweep wait for it. */
+			expect(surveyed.epsilon_indi).toHaveLength(INDI.bodies.filter(body => body.index === INDI.colony || passOf(body) === 1).length);
 			expect(Object.values(surveyed).flat().length).toBeGreaterThan(4);
 			expect(studies).toEqual({ [TAU_CETI.bodies[3].id]: 1 });
 			expect(audit(fixture).issues).toEqual([]);
@@ -986,10 +988,10 @@ describe('galaxy', () => {
 			}],
 
 			['an index past the system', 'bodies', state => state.galaxy.surveyed.tau_ceti.push(99)],
-			['a moon without its planet', 'bodies', state => (state.galaxy.surveyed.tau_ceti = [TAU_CETI.colony, 4])],
-			['a moon listed before its planet', 'bodies', state => (state.galaxy.surveyed.tau_ceti = [TAU_CETI.colony, 4, 3])],
-			['an asteroid listed before its belt', 'bodies', state => (state.galaxy.surveyed.tau_ceti = [TAU_CETI.colony, ASTEROID, INNER_BELT])],
-			['an asteroid without its belt', 'bodies', state => (state.galaxy.surveyed.tau_ceti = [TAU_CETI.colony, ASTEROID])],
+			['a planet surveyed before the station beam could locate it', 'bodies', state => {
+				const [station] = state.galaxy.colonies[0].pieces;
+				station.at = latest() - SWEEP_MS + 1000 - station.ms;
+			}],
 			['a comet surveyed while the mast is still building', 'bodies', state => {
 				const mast = state.galaxy.colonies[0].pieces[COLONY_PIECES.length - 1];
 				mast.at = latest() - mast.ms + 1;
@@ -1061,11 +1063,12 @@ describe('galaxy', () => {
 			expect(issuesOf(second(-1))).toContain('systems');
 		});
 
-		test('every survey past the colony world takes a whole trip after the station is ready', () => {
-			const { length } = fixture.state.galaxy.surveyed.tau_ceti.filter(index => !TAU_CETI.bodies[index].deep);
-			const stationReady = (offset: number) => (state: GameState) => unsettle(state, latest() - (length - 1) * MOON_TRIP_MS + offset);
-			expect(issuesOf(stationReady(0))).toEqual([]);
-			expect(issuesOf(stationReady(1))).toContain('bodies');
+		test('every survey past the colony world takes a whole trip after the first body is located', () => {
+			const { length } = fixture.state.galaxy.surveyed.tau_ceti.filter(index => passOf(TAU_CETI.bodies[index]) === 1);
+			const stationReady = (ready: number) => (state: GameState) => unsettle(state, ready);
+			/** Located bodies are one to two turns after the station: this start leaves every trip its time, the next one locates all of them in time but not the trips. */
+			expect(issuesOf(stationReady(latest() - (length - 1) * MOON_TRIP_MS - 2 * SWEEP_MS))).toEqual([]);
+			expect(issuesOf(stationReady(latest() - 2 * SWEEP_MS))).toContain('bodies');
 		});
 
 		/** The Starlight budget stops a study level long before this bound does, so only the `bodies` verdict is read. */

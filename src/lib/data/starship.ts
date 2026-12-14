@@ -1,7 +1,8 @@
 import { CurrenciesTypes } from '#data/currencies.js';
 import { zs } from '#data/elements.js';
 import { NEARBY_STARS, starDistance, type StarKind, STARS_BY_ID } from '#data/stars.js';
-import type { GeneratedSystem } from '#data/systems.js';
+import { bearingAt, type GeneratedSystem } from '#data/systems.js';
+import { TURN, wrap } from '#helpers/kepler.js';
 import type { GalaxyFlight, Price } from '#lib/types/game.js';
 
 /** In build order: the shipyard lists the parts and the 3D ship grows in this order, which follows the order their elements get identified. */
@@ -151,6 +152,18 @@ export const tripMs = ({ bodies }: GeneratedSystem, from: number, to: number) =>
 	const au = (index: number) => bodies[group(index)].orbit.distance;
 	return Math.min(TRIP_MAX_MS, Math.round(TRIP_BASE_MS + TRIP_MS_PER_AU * Math.abs(au(from) - au(to))));
 };
+
+/** One turn of a scanner beam. The audit reads the live value, so it never goes up: a higher one refuses saves surveyed at the old speed. */
+export const SWEEP_MS = 120_000;
+
+/** Beam angle in radians, growing like the bodies' orbits. */
+export const beamAngle = (start: number, now: number) => TURN * wrap((now - start) / SWEEP_MS, 1);
+
+/** Detection: the beam meets the bearing the body had at `start`, wherever the body goes while the beam turns. */
+export const firstCrossing = (system: GeneratedSystem, index: number, start: number) => start + (SWEEP_MS * bearingAt(system, index, start)) / TURN;
+
+/** Location: the next crossing, one turn later. */
+export const nextCrossing = (system: GeneratedSystem, index: number, start: number) => firstCrossing(system, index, start) + SWEEP_MS;
 
 /** Share of the flight covered at `now`, from 0 to 1. */
 export const flightProgress = ({ arrivesAt, departedAt }: GalaxyFlight, now: number) =>

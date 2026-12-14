@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { MathUtils } from 'three/webgpu';
 import { NEARBY_STARS, SOL, STARS_BY_ID } from '#data/stars.js';
 import { STAR_CHART_TARGETS } from '#data/starship.js';
-import { generateSystem } from '#data/systems.js';
-import { INCLINATION_DEGREES, lookOf, occludersOf, sceneDistanceOf, starLook } from './looks.js';
+import { generateSystem, INCLINATION_DEGREES } from '#data/systems.js';
+import { lookOf, occludersOf, sceneDistanceOf, starLook } from './looks.js';
 
 describe.each(STAR_CHART_TARGETS)('%s', starId => {
 	const system = generateSystem(STARS_BY_ID[starId]);
@@ -77,7 +77,7 @@ describe.each(STAR_CHART_TARGETS)('%s', starId => {
 			const above = planets.find(planet => planet.orbit.distance > belt.orbit.distance)!;
 			expect(looks[belt.index].distance).toBeGreaterThan(looks[below.index].distance);
 			expect(looks[belt.index].distance).toBeLessThan(looks[above.index].distance);
-			for (const asteroid of bodies.filter(body => body.revealedBy === belt.index)) {
+			for (const asteroid of bodies.filter(body => body.kind === 'asteroid' && body.revealedBy === belt.index)) {
 				expect(looks[asteroid.index].distance).toBeGreaterThan(looks[below.index].distance);
 				expect(looks[asteroid.index].distance).toBeLessThan(looks[above.index].distance);
 			}

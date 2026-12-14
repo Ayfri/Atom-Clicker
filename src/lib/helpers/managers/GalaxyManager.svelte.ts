@@ -8,8 +8,10 @@ import {
 	COLONY_PIECE_MS,
 	COLONY_PIECES,
 	DRIVE,
+	firstCrossing,
 	flightMs,
 	frontier,
+	nextCrossing,
 	PAID_PART_IDS,
 	PAID_PARTS,
 	type PaidPartId,
@@ -24,21 +26,18 @@ import {
 	SUPPORTED_BY_HULL,
 	tripMs,
 } from '#data/starship.js';
-import { type GeneratedBody, type GeneratedSystem, generateSystem } from '#data/systems.js';
+import { type GeneratedBody, type GeneratedSystem, generateSystem, passOf } from '#data/systems.js';
 import { mul } from '#helpers/effects.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
-import type { EffectSource, EffectStat, GalaxyColony, GalaxyColonyPiece, GalaxyFlight, GalaxyState, GalaxyTrip } from '#lib/types/game.js';
+import type { EffectSource, EffectStat, GalaxyColony, GalaxyColonyPiece, GalaxyFlight, GalaxyScan, GalaxyState, GalaxyTrip } from '#lib/types/game.js';
 
-/**
- * A body the ship can head for or stand on: one whose `revealedBy` body is surveyed (a moon needs its giant, an asteroid its belt) and, when
- * it is deep, whose colony has its Comms mast (`mastReady`).
- */
-const isOpen = ({ bodies }: GeneratedSystem, surveyed: readonly number[], index: number, mastReady: boolean) => {
+/** The sweep that hears the body has started, going by the pieces paid: a load has no clock. */
+const isOpen = ({ bodies }: GeneratedSystem, index: number, paid: number) => {
 	const body = bodies[index];
-	return Number.isInteger(index) && body !== undefined && (body.revealedBy === null || surveyed.includes(body.revealedBy)) && (!body.deep || mastReady);
+	return Number.isInteger(index) && body !== undefined && paid >= (passOf(body) === 1 ? 1 : COLONY_PIECES.length);
 };
 
 /** A clock corrected backwards would otherwise freeze the countdown of a flight or trip at its whole duration, so it restarts at `now`. */
@@ -273,16 +272,58 @@ class GalaxyManager {
 		});
 	}
 
-	/**
-	 * Bodies of the system the ship is at that show a signal to follow, ascending: they open when the station of the colony is ready, a deep
-	 * body when its mast is too, and one that another body reveals once that body is surveyed.
-	 */
-	signals(now: number): number[] {
+	/** Ready time of the station (pass 1) or the Comms mast (pass 2) of the colony at `star`, null while unpaid. */
+	passStart(star: string, pass: 1 | 2): number | null {
+		const piece = this.colonyAt(star)?.pieces[pass === 1 ? 0 : COLONY_PIECES.length - 1];
+		return piece === undefined ? null : piece.at + piece.ms;
+	}
+
+	/** When the body is detected, null while its sweep is unpaid. */
+	detectedAt(star: string, index: number): number | null {
+		const system = generateSystem(STARS_BY_ID[star]);
+		const start = this.passStart(star, passOf(system.bodies[index]));
+		return start === null ? null : firstCrossing(system, index, start);
+	}
+
+	/** When the body is located and the ship can go, null while its sweep is unpaid. */
+	locatedAt(star: string, index: number): number | null {
+		const system = generateSystem(STARS_BY_ID[star]);
+		const start = this.passStart(star, passOf(system.bodies[index]));
+		return start === null ? null : nextCrossing(system, index, start);
+	}
+
+	/** Starts of the beams still turning: one stops once every body it hears is located. */
+	beams(star: string, now: number): number[] {
+		const { bodies, colony } = generateSystem(STARS_BY_ID[star]);
+		return ([1, 2] as const).flatMap(pass => {
+			const start = this.passStart(star, pass);
+			if (start === null || now < start) return [];
+			const last = Math.max(...bodies.flatMap(body => (body.index !== colony && passOf(body) === pass ? [this.locatedAt(star, body.index)!] : [])));
+			return now < last ? [start] : [];
+		});
+	}
+
+	/** Unsurveyed bodies the scanner found here: `detected` is a direction only, the ship can go once it is `located`. */
+	signals(now: number): { detected: number[]; located: number[] } {
+		const found: { detected: number[]; located: number[] } = { detected: [], located: [] };
 		const system = this.currentSystem;
-		if (system === null || !this.signalsOpen(now)) return [];
+		if (system === null || this.flight !== null) return found;
 		const done = this.surveyed[this.location] ?? [];
-		const mastReady = this.colonyBuilt(this.location, now) === COLONY_PIECES.length;
-		return system.bodies.filter(({ index }) => !done.includes(index) && isOpen(system, done, index, mastReady)).map(({ index }) => index);
+		for (const { index } of system.bodies) {
+			const detected = this.detectedAt(this.location, index);
+			if (done.includes(index) || detected === null || now < detected) continue;
+			(now < this.locatedAt(this.location, index)! ? found.detected : found.located).push(index);
+		}
+		return found;
+	}
+
+	scan(now: number): GalaxyScan {
+		const star = this.visiting;
+		return {
+			beams: star === null ? [] : this.beams(star, now),
+			...this.signals(now),
+			starts: star === null ? [null, null] : [this.passStart(star, 1), this.passStart(star, 2)],
+		};
 	}
 
 	/**
@@ -295,12 +336,12 @@ class GalaxyManager {
 		return { bodies: generateSystem(STARS_BY_ID[star]).bodies.length, pieces: colony.pieces.length, settled: colony.settled, surveyed: this.surveyed[star]?.length ?? 0 };
 	}
 
-	/** Starts a trip to a body that shows a signal or is already surveyed, the colony world included. Returns whether the ship left. */
+	/** Starts a trip to a body the scanner has located or that is already surveyed, the colony world included. Returns whether the ship left. */
 	sendShip(bodyIndex: number, now: number): boolean {
 		const system = this.currentSystem;
-		if (system === null || this.trip !== null || !this.signalsOpen(now)) return false;
+		if (system === null || this.trip !== null || this.flight !== null) return false;
 		const from = this.body ?? system.colony;
-		if (bodyIndex === from || !(this.surveyed[this.location]?.includes(bodyIndex) || this.signals(now).includes(bodyIndex))) return false;
+		if (bodyIndex === from || !(this.surveyed[this.location]?.includes(bodyIndex) || this.signals(now).located.includes(bodyIndex))) return false;
 		this.trip = { arrivesAt: now + tripMs(system, from, bodyIndex), departedAt: now, from, to: bodyIndex };
 		return true;
 	}
@@ -395,12 +436,11 @@ class GalaxyManager {
 	 * - Settled: true only for a saved `true` with every piece paid.
 	 * - Location: Sol or a star of the frontier.
 	 * - Flight: kept when it leaves from the location, ends after it starts and heads for Sol or a star of the frontier.
-	 * - Surveyed: one list per colony, whole and unique indices in range, the colony world first, any other body only after the body that
-	 *   reveals it (a moon its giant, an asteroid its belt) and a deep body only at a colony with every piece paid.
+	 * - Surveyed: one list per colony, whole and unique indices in range, the colony world first. None is dropped for the scanner's timing: a
+	 *   load has no clock, and saves made before the scanner hold bodies it would not have opened yet. The audit checks the timing.
 	 * - Studies: kept for surveyed bodies only, with a whole level above 0. A study under way is dropped, `getState` saved it as done.
-	 * - Body: kept only at a colony without a flight, when it is open: revealed by a surveyed body, and deep only with every piece paid. The
-	 *   colony world is null.
-	 * - Trip: kept only where a body is kept, leaving from the ship's body for another body that is surveyed or open.
+	 * - Body: kept only at a colony without a flight, when its sweep has started. The colony world is null.
+	 * - Trip: kept only where a body is kept, leaving from the ship's body for another body that is surveyed or whose sweep has started.
 	 * - Sun found: colony stars once each, a missing list is none.
 	 * A kept flight or trip keeps its times as saved: a shortened one is not repaired here. A piece starting in the future is re-anchored by `tick`.
 	 * A load never sets `landed`, never pays and restarts the reactor hold.
@@ -439,15 +479,10 @@ class GalaxyManager {
 				: null;
 		this.surveyed = Object.fromEntries(
 			colonies.map(({ star }) => {
-				const mast = this.mastPaid(star);
 				const system = generateSystem(STARS_BY_ID[star]);
 				const saved: unknown[] = Array.isArray(state.surveyed?.[star]) ? state.surveyed[star] : [];
 				const indices = [...new Set(saved.filter((index): index is number => typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < system.bodies.length))];
-				const list = indices.includes(system.colony) ? indices : [system.colony, ...indices];
-				/** In list order against the bodies kept so far, so a body whose revealer was dropped goes too. */
-				const kept: number[] = [];
-				for (const index of list) if (index === system.colony || isOpen(system, kept, index, mast)) kept.push(index);
-				return [star, kept];
+				return [star, indices.includes(system.colony) ? indices : [system.colony, ...indices]];
 			}),
 		);
 		const surveyedIds = new Set(this.surveyedBodies.map(({ id }) => id));
@@ -455,8 +490,8 @@ class GalaxyManager {
 		this.studying = null;
 		const here = this.flight === null && this.colonyAt(this.location) ? this.currentSystem : null;
 		const done = this.surveyed[this.location] ?? [];
-		const mast = here !== null && this.mastPaid(this.location);
-		this.body = here !== null && state.body !== null && state.body !== here.colony && isOpen(here, done, state.body, mast) ? state.body : null;
+		const paidHere = this.paidPieces(this.location);
+		this.body = here !== null && state.body !== null && state.body !== here.colony && isOpen(here, state.body, paidHere) ? state.body : null;
 		const trip = state.trip;
 		this.trip =
 			here !== null &&
@@ -466,7 +501,7 @@ class GalaxyManager {
 			trip.arrivesAt >= trip.departedAt &&
 			trip.from === (this.body ?? here.colony) &&
 			trip.to !== trip.from &&
-			(done.includes(trip.to) || isOpen(here, done, trip.to, mast))
+			(done.includes(trip.to) || isOpen(here, trip.to, paidHere))
 				? { arrivesAt: trip.arrivesAt, departedAt: trip.departedAt, from: trip.from, to: trip.to }
 				: null;
 		this.landed = null;
@@ -500,15 +535,9 @@ class GalaxyManager {
 		return this.colonies.find(colony => colony.star === star);
 	}
 
-	/** Whether every piece of the colony at `star` is paid. A load has no clock, so it counts the mast as built, and the audit checks the time. */
-	private mastPaid(star: string) {
-		return this.colonyAt(star)?.pieces.length === COLONY_PIECES.length;
-	}
-
-	/** Whether the colony the ship is at, with no flight under way, has its station ready. */
-	private signalsOpen(now: number) {
-		const station = this.colonyAt(this.location)?.pieces[0];
-		return this.flight === null && station !== undefined && now >= station.at + station.ms;
+	/** Pieces paid, built or not. */
+	private paidPieces(star: string) {
+		return this.colonyAt(star)?.pieces.length ?? 0;
 	}
 }
 

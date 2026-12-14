@@ -93,9 +93,9 @@
 			const paid = founded?.pieces.length ?? 0;
 			return {
 				pieces: founded ? galaxyManager.pieceFractions(star, gameManager.tickTime) : null,
+				scan: galaxyManager.scan(gameManager.tickTime),
 				shipBody: galaxyManager.body ?? colony,
 				shipFocus: paid === 0,
-				signals: galaxyManager.signals(gameManager.tickTime),
 				star,
 				surveyed: galaxyManager.surveyed[star] ?? [],
 				trip: galaxyManager.trip,

@@ -9,6 +9,7 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import type { SystemScene } from '#lib/cosmos/system/SystemScene.svelte.js';
+	import type { GalaxyScan } from '#lib/types/game.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import FillLine from '#components/cosmos/FillLine.svelte';
@@ -28,6 +29,9 @@
 	const CARD = 'flex w-full max-w-sm shrink-0 flex-col gap-3 rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10';
 	const VIEW_BUTTON =
 		'flex min-h-11 items-center gap-2 rounded-lg bg-cosmos-hud/80 px-3 text-xs font-semibold text-cosmos-reticle ring-1 ring-cosmos-reticle/40';
+	const LEADER = 'invisible stroke-cosmos-reticle/45';
+	const CLUSTER =
+		'pointer-events-none invisible absolute top-0 left-0 flex min-h-8 min-w-8 items-center justify-center rounded-lg bg-cosmos-hud/80 px-2 text-[11px] font-semibold whitespace-nowrap text-cosmos-reticle tabular-nums ring-1 ring-cosmos-reticle/40 will-change-transform';
 	const ROW ='relative flex h-14 w-full max-w-sm shrink-0 items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 px-4 ring-1 ring-cosmos-workshop/40';
 
 	const star = $derived(STARS_BY_ID[scene.star]);
@@ -38,9 +42,9 @@
 	const surveyed = $derived(galaxyManager.surveyed[scene.star] ?? []);
 	/** The clock the game reads once a second: a countdown or a build share never moves faster than the game updates it. */
 	const now = $derived(gameManager.tickTime);
-	/** A string so the once-a-second clock only reruns the effect when a signal appears. */
-	const signalKey = $derived(galaxyManager.signals(now).join(' '));
-	const signals = $derived(signalKey ? signalKey.split(' ').map(Number) : []);
+	/** A string so the once-a-second clock only reruns the effect when the scanner finds something. */
+	const scanKey = $derived(JSON.stringify(galaxyManager.scan(now)));
+	const scan = $derived<GalaxyScan>(JSON.parse(scanKey));
 	const paid = $derived(entry?.pieces.length ?? 0);
 	/** A string like `signalKey`: the clock only reruns the effect while a piece builds, a standing colony keeps the same value. */
 	const pieceKey = $derived(colony ? galaxyManager.pieceFractions(scene.star, now).join(' ') : '');
@@ -55,7 +59,7 @@
 	const from = $derived(here ?? system.colony);
 	const selected = $derived(scene.selected === null ? undefined : system.bodies[scene.selected]);
 	/** The ship is already at the body of `here`: its survey row stands in for the signal, there is nowhere to send the ship. */
-	const labelled = $derived(signals.filter(index => index !== here));
+	const labelled = $derived([...scan.detected, ...scan.located].filter(index => index !== here).sort((a, b) => a - b));
 	/** The camera flies to the colony world's sky or stands in it: the bottom stack and the signal labels give way to the reticle and the Sun's card. */
 	const looking = $derived(scene.observing);
 
@@ -64,7 +68,15 @@
 	/** The survey button's tile, where the burst of a finished survey starts. */
 	let tile = $state<HTMLElement>();
 
-	$effect(() => scene.setBodies(signals, surveyed));
+	$effect(() => scene.setBodies(scan, surveyed));
+	$effect(() => {
+		const { trips } = scene.signalLabels;
+		for (const index of scan.detected) trips[index] = null;
+		for (const index of scan.located) trips[index] = tripMs(system, from, index);
+	});
+	$effect(() => {
+		scene.signalLabels.always = [scene.selected, trip?.to].filter(index => index !== null && index !== undefined);
+	});
 	$effect(() => scene.setPieces(pieces));
 	$effect(() => scene.setShip(from, trip));
 	/** A survey held while the ship leaves, or the body is surveyed some other way, ends with the button. */
@@ -109,7 +121,24 @@
 	/** A label's own place is written by the scene after each render, the button only registers itself. */
 	function label(node: HTMLElement, index: number) {
 		scene.signalLabels.labels.set(index, node);
-		return () => scene.signalLabels.labels.delete(index);
+		return () => {
+			/** A detected label is replaced by a located one with the same index, which may register before this one leaves. */
+			if (scene.signalLabels.labels.get(index) === node) scene.signalLabels.labels.delete(index);
+		};
+	}
+
+	function leader(lines: (SVGLineElement | undefined)[], key: number, node: SVGLineElement) {
+		lines[key] = node;
+		return () => {
+			if (lines[key] === node) lines[key] = undefined;
+		};
+	}
+
+	function cluster(node: HTMLElement, group: number) {
+		scene.signalLabels.clusters[group] = node;
+		return () => {
+			if (scene.signalLabels.clusters[group] === node) scene.signalLabels.clusters[group] = undefined;
+		};
 	}
 
 	function pick(index: number) {
@@ -189,15 +218,73 @@
 
 <!-- Signal labels sit on this layer only through the transform the scene writes, so they never cause a layout. -->
 <div class={['pointer-events-none absolute inset-0 z-5 overflow-hidden', looking && 'hidden']}>
+	<svg class="pointer-events-none absolute inset-0 size-full overflow-visible">
+		{#each labelled as index (index)}
+			<line
+				class={LEADER}
+				{@attach (node: SVGLineElement) => leader(scene.signalLabels.lines, index, node)}
+				stroke-dasharray="2 3"
+				stroke-width="1"
+				vector-effect="non-scaling-stroke"
+			/>
+		{/each}
+		{#each labelled as _, group (group)}
+			<line
+				class={LEADER}
+				{@attach (node: SVGLineElement) => leader(scene.signalLabels.clusterLines, group, node)}
+				stroke-dasharray="2 3"
+				stroke-width="1"
+				vector-effect="non-scaling-stroke"
+			/>
+		{/each}
+	</svg>
 	{#each labelled as index, position (index)}
+		{#if scan.located.includes(index)}
+			<button
+				class="pointer-events-none invisible absolute top-0 left-0 flex min-h-8 min-w-8 items-center justify-center rounded-lg bg-cosmos-hud/80 px-2 text-[11px] font-semibold whitespace-nowrap text-cosmos-reticle tabular-nums ring-1 ring-cosmos-reticle/40 will-change-transform"
+				{@attach node => label(node, index)}
+				data-hint={position === 0 ? 'system-signal' : undefined}
+				onclick={() => pick(index)}
+				type="button"
+			>
+				<span
+					class="mr-1.5 inline-block"
+					aria-hidden="true"
+					hidden>▶</span
+				>
+				Signal · {flightLabel(tripMs(system, from, index))}
+			</button>
+		{:else}
+			<p
+				class="pointer-events-none invisible absolute top-0 left-0 flex min-h-8 min-w-8 items-center justify-center rounded-lg bg-cosmos-hud/60 px-2 text-[11px] font-semibold whitespace-nowrap text-white/60 tabular-nums ring-1 ring-cosmos-signal/40 will-change-transform"
+				{@attach node => label(node, index)}
+				data-hint={position === 0 ? 'system-signal' : undefined}
+			>
+				<span
+					class="mr-1.5 inline-block"
+					aria-hidden="true"
+					hidden>▶</span
+				>
+				Locating… {formatDuration(Math.max(0, galaxyManager.locatedAt(scene.star, index)! - now))}
+			</p>
+		{/if}
+	{/each}
+	{#each labelled as _, group (group)}
 		<button
-			class="pointer-events-none invisible absolute top-0 left-0 flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-cosmos-hud/80 px-3 text-xs font-semibold whitespace-nowrap text-cosmos-reticle tabular-nums ring-1 ring-cosmos-reticle/40 will-change-transform"
-			{@attach node => label(node, index)}
-			data-hint={position === 0 ? 'system-signal' : undefined}
-			onclick={() => pick(index)}
+			class={CLUSTER}
+			{@attach (node: HTMLElement) => cluster(node, group)}
+			aria-label="Several signals, fly closer"
+			onclick={() => {
+				const target = scene.signalLabels.targets[group];
+				if (target >= 0) pick(target);
+			}}
 			type="button"
 		>
-			Signal · {flightLabel(tripMs(system, from, index))}
+			<span
+				class="mr-1.5 inline-block"
+				aria-hidden="true"
+				hidden>▶</span
+			><span></span>
 		</button>
 	{/each}
 </div>
@@ -246,7 +333,10 @@
 		<p class="max-w-md shrink-0 text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{world.name} can hold a colony. Founding it is free.</p>
 	{:else}
 		{#if building}
-			<div class={ROW}>
+			<div
+				class={ROW}
+				data-hint="system-build"
+			>
 				{#key building.at}
 					<FillLine
 						color={WORKSHOP}
@@ -362,7 +452,7 @@
 					{@render send(selected.index)}
 				{/if}
 			</BodyCard>
-		{:else if selected && labelled.includes(selected.index)}
+		{:else if selected && scan.located.includes(selected.index)}
 			<article class={CARD}>
 				<header class="flex items-start gap-1">
 					<div class="min-w-0 flex-1">

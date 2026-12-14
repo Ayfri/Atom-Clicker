@@ -4,8 +4,9 @@ import { MathUtils, type Object3D, type Texture, Vector3, type WebGPURenderer } 
 import { SOL, STARS_BY_ID } from '#data/stars.js';
 import { PART_IDS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { generateSystem, luminosityOf } from '#data/systems.js';
+import { sceneTime } from '#helpers/kepler.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
-import type { GalaxyTrip } from '#lib/types/game.js';
+import type { GalaxyScan, GalaxyTrip } from '#lib/types/game.js';
 import { CameraFlight, type FlightPivot } from '../cameraFlight.js';
 import { CHART_LABEL_SECONDS, CHART_PICK_RADIUS, ChartLabels } from '../chartLabels.svelte.js';
 import { ChartStar, chartStarField } from '../chartStar.js';
@@ -26,11 +27,12 @@ import { BakeQueue } from './bakeQueue.js';
 import { starLook } from './looks.js';
 import { Outposts } from './outposts.js';
 import { PulseDrive } from './pulseDrive.js';
+import { Scanner } from './scanner.js';
 import { type RouteClock, ShipRoute } from './shipRoute.js';
 import { SignalLabels } from './signalLabels.js';
 import { SkyWatch } from './skyWatch.js';
 import { OVERVIEW_FOV, SIGNAL_SIZE, SystemBodies } from './systemBodies.js';
-import { sceneTime, WallPace } from './wallPace.js';
+import { WallPace } from './wallPace.js';
 
 /** `sky` is the view from the colony world with the reticle up, `sun` the same view once the Sun is found. */
 export type SystemMode = 'intro' | 'overview' | 'sky' | 'sun';
@@ -45,12 +47,11 @@ interface SystemOptions {
 	pieces: readonly number[] | null;
 	quality?: CosmosQuality;
 	realistic?: boolean;
+	scan: GalaxyScan;
 	/** Index of the body the ship is at. */
 	shipBody: number;
 	/** The view opens on the ship and stays with it, until the colony has a piece paid. Otherwise it opens on the body the ship is at. */
 	shipFocus: boolean;
-	/** Bodies that show a signal. */
-	signals: readonly number[];
 	star: string;
 	/** Bodies already surveyed, drawn without their reveal. */
 	surveyed: readonly number[];
@@ -90,7 +91,7 @@ const FOCUS_SHIFT = { breakpoint: 768, height: 0.3 };
  * The view of a star system the ship is parked at: the star, the bodies the player surveyed drawn from textures baked on the GPU, a
  * signal on each body worth a visit, and the ship. It shares the shading, the sky and the body classes of the Solar System's scene, which
  * stays untouched.
- * @example const scene = await SystemScene.create(canvas, { hud, onSun, onZoomOut, orbits: true, shipBody: 2, signals: [], star: 'tau_ceti', surveyed: [2], trip: null });
+ * @example const scene = await SystemScene.create(canvas, { hud, onSun, onZoomOut, orbits: true, scan: galaxyManager.scan(now), shipBody: 2, star: 'tau_ceti', surveyed: [2], trip: null });
  */
 export class SystemScene {
 	/** The Sun is inside the reticle but too faint at this zoom. */
@@ -141,6 +142,7 @@ export class SystemScene {
 	readonly #projected = new Vector3();
 	readonly #rig: OrbitRig;
 	readonly #route = new ShipRoute();
+	readonly #scanner: Scanner;
 	readonly #ship = new Starship();
 	/** The signal on the Sun in the colony's sky. */
 	readonly #signal = signalSprite();
@@ -172,7 +174,7 @@ export class SystemScene {
 	private constructor(
 		canvas: HTMLCanvasElement,
 		renderer: WebGPURenderer,
-		{ hud, onSun, onZoomOut, orbits, pieces, quality, realistic = false, shipBody, shipFocus, signals, star, surveyed, trip }: SystemOptions,
+		{ hud, onSun, onZoomOut, orbits, pieces, quality, realistic = false, scan, shipBody, shipFocus, star, surveyed, trip }: SystemOptions,
 		sunMasks: Texture | null,
 		milkyWay: Texture | null,
 	) {
@@ -198,7 +200,8 @@ export class SystemScene {
 		const system = generateSystem(nearby);
 		this.#bakes = new BakeQueue(renderer, system.bodies);
 		const { radius, tint } = starLook(nearby);
-		this.#system = new SystemBodies(this.stage.scene, system, this.#bakes, radius, signals, surveyed);
+		this.#system = new SystemBodies(this.stage.scene, system, this.#bakes, radius, scan.located, surveyed);
+		this.#scanner = new Scanner(system, this.#system, scan);
 		this.stage.camera.far = this.#system.far;
 
 		this.#sun = new Sun(sunMasks, { radius, tint });
@@ -214,7 +217,7 @@ export class SystemScene {
 		this.#drive = new PulseDrive(this.#ship);
 		for (const id of PART_IDS) this.#ship.parts[id].set(1);
 		this.#outposts = new Outposts(this.#system.world, this.#system.looks[system.colony], system.bodies[system.colony].seed);
-		this.stage.scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#signal, ...this.#system.signalSprites);
+		this.stage.scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#scanner.group, this.#signal, ...this.#system.signalSprites);
 		this.#outposts.set(pieces);
 
 		this.#rig = new OrbitRig(this.stage.camera, canvas);
@@ -228,7 +231,7 @@ export class SystemScene {
 		/** The colony world is known from Earth, so it is drawn from the start, surveyed or not. Then the surveyed bodies, then the signals so a survey finds its texture ready. */
 		const drawn = [...new Set([system.colony, ...surveyed])];
 		for (const index of drawn) this.#bakes.want(index, false);
-		for (const index of new Set([...drawn, ...signals])) this.#bakes.queue(index);
+		for (const index of new Set([...drawn, ...scan.located])) this.#bakes.queue(index);
 		this.#playIntro(shipFocus);
 		this.#adaptExposure(1);
 		this.#applyGlare();
@@ -358,14 +361,12 @@ export class SystemScene {
 		);
 	}
 
-	/**
-	 * Which bodies show a signal and which are surveyed. A body surveyed since the last call grows in once its texture is baked, one that is
-	 * no longer surveyed (a save loaded at the same star) goes away. The colony world is drawn either way, a survey adds nothing to its look.
-	 */
-	setBodies(signals: readonly number[], surveyed: readonly number[]) {
+	/** A body surveyed since the last call grows in once baked, one no longer surveyed (a load at the same star) goes away. */
+	setBodies(scan: GalaxyScan, surveyed: readonly number[]) {
 		const { colony } = this.#system;
 		const before = this.#system.surveyed;
-		this.#system.signals = signals;
+		this.#system.signals = scan.located;
+		this.#scanner.set(scan);
 		this.#system.surveyed = surveyed;
 		for (const index of before) if (index !== colony && !surveyed.includes(index)) this.#close(index);
 		for (const index of surveyed) {
@@ -376,7 +377,7 @@ export class SystemScene {
 				this.#bakes.rush(index);
 			}
 		}
-		for (const index of signals) this.#bakes.queue(index);
+		for (const index of scan.located) this.#bakes.queue(index);
 	}
 
 	/** Shows the station and the base with the build share of each piece of the colony, or nothing for null. */
@@ -558,9 +559,10 @@ export class SystemScene {
 
 		this.#outposts.place(this.#simTime, this.stage.camera, this.#size.height);
 		this.#system.placeSignals(this.stage.camera, this.#size.height, this.#looking);
+		this.#scanner.update(Date.now(), dt, this.stage.camera, this.#size.height, this.#looking);
 		this.#render();
-		const { bodies, generated, looks, signals } = this.#system;
-		this.signalLabels.place(this.stage.camera, this.#size, bodies, looks, generated, signals);
+		const { bodies, generated, looks } = this.#system;
+		this.signalLabels.place(this.stage.camera, this.#size, bodies, looks, generated, this.#scanner);
 		this.charts.follow(dt, this.mode === 'overview' && !this.#flight.active);
 		if (this.stage.measure(dt, this.mode !== 'intro') && this.quality === 'high') this.setQuality('low');
 		perfTracker.track('canvas:system', start);
@@ -571,7 +573,7 @@ export class SystemScene {
 	 * stalls on compiling a shader. The bodies still carry the blank texture, a bake swaps it without a recompile.
 	 */
 	#compileHidden() {
-		const hidden: Object3D[] = [...this.#system.bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#system.signalSprites, this.#signal, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#drive.group];
+		const hidden: Object3D[] = [...this.#system.bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#system.signalSprites, this.#signal, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#drive.group, this.#scanner.group];
 		const states: [Object3D, boolean, boolean][] = [];
 		/** The ship is fully built, so its wireframe stays out: it would compile a shader that is never drawn. */
 		for (const root of [...hidden, this.#ship.group])

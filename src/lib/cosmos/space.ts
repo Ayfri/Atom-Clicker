@@ -8,10 +8,8 @@ export const STAR_DISTANCE = 1500;
 /** Between the stars and the Milky Way dome, so the stars draw over the nebulae. */
 export const DEEP_SKY_DISTANCE = 1650;
 export const SKY_DISTANCE = 1800;
-/** Seconds per turn, compressed so the system visibly moves without turning days into a blur. */
-export const EARTH_YEAR = 720;
+export { EARTH_YEAR, TURN } from '#helpers/kepler.js';
 export const EARTH_DAY = 40;
-export const TURN = Math.PI * 2;
 export const ORIGIN = new Vector3();
 export const UP = new Vector3(0, 1, 0);
 

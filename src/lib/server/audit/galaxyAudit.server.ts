@@ -10,6 +10,7 @@ import {
 	frontier,
 	HOP_MS,
 	MOON_TRIP_MS,
+	nextCrossing,
 	PAID_PARTS,
 	type PaidPartId,
 	SHIELD_IDS,
@@ -18,7 +19,7 @@ import {
 	STAR_CHART_TARGETS,
 	SUPPORTED_BY_HULL,
 } from '#data/starship.js';
-import { generateSystem } from '#data/systems.js';
+import { generateSystem, passOf } from '#data/systems.js';
 import { CLOCK_TOLERANCE_MS, DATE_TOLERANCE_MS, isAmount, isCount, isObject, isUnique, priced } from '#lib/server/audit/guards.server.js';
 import type { GalaxyColony, GalaxyColonyPiece, GalaxyState, GameState } from '#lib/types/game.js';
 
@@ -185,27 +186,29 @@ export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalax
 		if (built) exact += COLONY_COLONISTS;
 
 		const list = surveyed[star] ?? [];
-		const { bodies, colony } = generateSystem(STARS_BY_ID[star]);
-		/**
-		 * A body comes after the one that reveals it (a moon its giant, an asteroid its belt), and a deep one needs the finished colony: its
-		 * signal only opens with the Comms mast.
-		 */
+		const system = generateSystem(STARS_BY_ID[star]);
+		const { bodies, colony } = system;
+		/** @see GalaxyManager.passStart */
+		const starts = [pieces[0], pieces[COLONY_PIECES.length - 1]].map(piece => (piece === undefined ? null : piece.at + piece.ms));
+		const located = (index: number) => {
+			const start = starts[passOf(bodies[index]) - 1];
+			return start === null ? null : nextCrossing(system, index, start);
+		};
+		/** A body is surveyed only once located: moons, asteroids and the rest wait for the Comms mast's sweep. */
 		check(
 			list.length <= bodies.length &&
 				isUnique(list) &&
 				list[0] === colony &&
-				list.every((index, position) => {
-					const body = bodies[index];
+				list.every(index => {
 					if (index === colony) return true;
-					if (body === undefined || (body.deep && !built)) return false;
-					const { revealedBy } = body;
-					return revealedBy === null || (list.indexOf(revealedBy) >= 0 && list.indexOf(revealedBy) < position);
+					const at = bodies[index] === undefined ? null : located(index);
+					return at !== null && at <= latest;
 				}),
 			'bodies',
 		);
-		/** A trip takes `MOON_TRIP_MS` at least and opens once the station is ready, so each survey past the colony world needs that long after it. */
-		const ready = pieces.length > 0 ? pieces[0].at + pieces[0].ms : Infinity;
-		check(list.length <= 1 || list.length - 1 <= Math.floor((latest - ready) / MOON_TRIP_MS), 'bodies');
+		/** Each survey past the colony world takes a trip of `MOON_TRIP_MS` at least, from the first located body on. */
+		const first = Math.min(...bodies.flatMap(({ index }) => (index === colony ? [] : (located(index) ?? []))));
+		check(list.length <= 1 || list.length - 1 <= Math.floor((latest - first) / MOON_TRIP_MS), 'bodies');
 		for (const index of list) exact += bodies[index]?.colonists ?? 0;
 	});
 

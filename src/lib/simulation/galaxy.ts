@@ -275,7 +275,7 @@ export class GalaxyBot {
 		return system !== null && colony !== undefined && colony.pieces.length === COLONY_PIECES.length && (galaxyManager.surveyed[galaxyManager.location]?.length ?? 0) === system.bodies.length;
 	}
 
-	/** Holds on the body the ship stands on until it is surveyed, otherwise sends the ship to the signal with the shortest trip. */
+	/** Holds on the body the ship stands on until it is surveyed, otherwise sends the ship to the located signal with the shortest trip. */
 	private survey(tickMs: number, now: number, can: () => boolean, details: string[]) {
 		const system = galaxyManager.currentSystem;
 		const { body, location, trip } = galaxyManager;
@@ -294,7 +294,7 @@ export class GalaxyBot {
 		}
 		this.surveyMs = 0;
 		const from = body ?? system.colony;
-		const next = galaxyManager.signals(now).sort((a, b) => tripMs(system, from, a) - tripMs(system, from, b))[0];
+		const next = galaxyManager.signals(now).located.sort((a, b) => tripMs(system, from, a) - tripMs(system, from, b))[0];
 		if (next !== undefined && can() && galaxyManager.sendShip(next, now)) details.push(`trip ${location}:${next}`);
 	}
 }

@@ -9,6 +9,7 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { type BodyRow, bodyRows, hiddenCount } from '#lib/cosmos/system/bodyRows.js';
 	import { tintOf } from '#lib/cosmos/system/palettes.js';
+	import type { GalaxyScan } from '#lib/types/game.js';
 	import { formatNumber } from '#lib/utils.js';
 	import Currency from '#components/ui/Currency.svelte';
 	import { Ellipsis, Flag, Gem, Globe, Moon, Radar, Sparkle, X } from '@lucide/svelte';
@@ -29,11 +30,11 @@
 
 	const system = $derived(generateSystem(STARS_BY_ID[star]));
 	const surveyed = $derived(galaxyManager.surveyed[star] ?? []);
-	/** A string so the once-a-second clock only rebuilds the rows when a signal appears. */
-	const signalKey = $derived(galaxyManager.signals(gameManager.tickTime).join(' '));
-	const signals = $derived(signalKey ? signalKey.split(' ').map(Number) : []);
-	const rows = $derived(bodyRows(system, surveyed, signals));
-	const hidden = $derived(hiddenCount(system, surveyed, signals));
+	/** A string so the once-a-second clock only rebuilds the rows when the scanner finds something. */
+	const foundKey = $derived(JSON.stringify(galaxyManager.signals(gameManager.tickTime)));
+	const found = $derived<Pick<GalaxyScan, 'detected' | 'located'>>(JSON.parse(foundKey));
+	const rows = $derived(bodyRows(system, surveyed, found));
+	const hidden = $derived(hiddenCount(system, surveyed, found));
 	const from = $derived(galaxyManager.body ?? system.colony);
 </script>
 
@@ -41,18 +42,19 @@
 	{const body = $derived(system.bodies[index])}
 	{const Icon = $derived(ICONS[body.kind])}
 	<button
-		class={['flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-white/5', selected === index && 'bg-white/8']}
+		class={['flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left enabled:hover:bg-white/5', selected === index && 'bg-white/8']}
+		disabled={state === 'detected'}
 		onclick={() => onPick(index)}
 		type="button"
 	>
-		{#if state === 'signal'}
+		{#if state === 'detected' || state === 'located'}
 			<Radar
 				class="shrink-0 text-cosmos-signal"
 				aria-hidden="true"
 				size={16}
 			/>
 			<span class="min-w-0 flex-1 text-sm font-semibold text-white/45">???</span>
-			<span class="shrink-0 text-xs text-white/45 tabular-nums">Signal · {flightLabel(tripMs(system, from, index))}</span>
+			<span class="shrink-0 text-xs text-white/45 tabular-nums">{state === 'detected' ? 'Locating' : `Signal · ${flightLabel(tripMs(system, from, index))}`}</span>
 		{:else}
 			{const level = $derived(galaxyManager.level(body.id))}
 			<span
@@ -126,7 +128,7 @@
 			</li>
 		{/each}
 		{#if hidden > 0}
-			<li class="px-2 pt-2 text-xs text-white/45">More signals appear as you survey.</li>
+			<li class="px-2 pt-2 text-xs text-white/45">The scanner finds more with every sweep.</li>
 		{/if}
 	</ul>
 </section>
