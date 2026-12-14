@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { SOL, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
-	import { COLONY_PIECES, flightLabel, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
+	import { COLONY_PIECES, flightLabel, SURVEY_HOLD_MS, SWEEP_MS, tripMs } from '#data/starship.js';
 	import { generateSystem } from '#data/systems.js';
 	import { cosmosFx, WORKSHOP } from '#helpers/cosmosFx.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -17,6 +17,9 @@
 	import Scanner from '#components/cosmos/Scanner.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import { Crosshair, Flag, Hammer, Orbit, Rocket, Telescope, X } from '@lucide/svelte';
+	import { untrack } from 'svelte';
+	import type { Attachment } from 'svelte/attachments';
+	import { prefersReducedMotion } from 'svelte/motion';
 
 	interface Props {
 		/** The body list is open: on phones it takes the bottom, where this HUD's stack gives way to it. */
@@ -129,6 +132,19 @@
 		return () => {
 			if (scene.signalLabels.clusters[group] === node) scene.signalLabels.clusters[group] = undefined;
 		};
+	}
+
+	/** Fills a locating label's ring in step with the sweep that locates the body, from where it stands when the label appears. */
+	function ring(index: number): Attachment<SVGCircleElement> {
+		return node =>
+			untrack(() => {
+				const left = Math.max(0, galaxyManager.locatedAt(scene.star, index)! - gameManager.clock());
+				const empty = Math.min(1, left / SWEEP_MS);
+				node.style.strokeDashoffset = String(empty);
+				if (prefersReducedMotion.current) return;
+				const fill = node.animate({ strokeDashoffset: [empty, 0] }, { duration: left, easing: 'linear', fill: 'forwards' });
+				return () => fill.cancel();
+			});
 	}
 
 	function pick(index: number) {
@@ -245,7 +261,7 @@
 			</button>
 		{:else}
 			<p
-				class="pointer-events-none invisible absolute top-0 left-0 flex min-h-8 min-w-8 items-center justify-center rounded-lg bg-cosmos-hud/60 px-2 text-[11px] font-semibold whitespace-nowrap text-white/60 tabular-nums ring-1 ring-cosmos-signal/40 will-change-transform"
+				class="pointer-events-none invisible absolute top-0 left-0 flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-lg bg-cosmos-hud/60 px-2 text-[11px] font-semibold whitespace-nowrap text-white/60 ring-1 ring-cosmos-signal/40 will-change-transform"
 				{@attach node => label(node, index)}
 				data-hint={position === 0 ? 'system-signal' : undefined}
 			>
@@ -254,7 +270,33 @@
 					aria-hidden="true"
 					hidden>▶</span
 				>
-				Locating… {formatDuration(Math.max(0, galaxyManager.locatedAt(scene.star, index)! - now))}
+				<svg
+					class="size-3.5 shrink-0 -rotate-90"
+					aria-hidden="true"
+					viewBox="0 0 16 16"
+				>
+					<circle
+						class="stroke-cosmos-signal/25"
+						cx="8"
+						cy="8"
+						fill="none"
+						r="6"
+						stroke-width="2"
+					/>
+					<circle
+						class="stroke-cosmos-signal"
+						{@attach ring(index)}
+						cx="8"
+						cy="8"
+						fill="none"
+						pathLength="1"
+						r="6"
+						stroke-dasharray="1"
+						stroke-linecap="round"
+						stroke-width="2"
+					/>
+				</svg>
+				Locating
 			</p>
 		{/if}
 	{/each}

@@ -77,6 +77,8 @@ const EXPOSURE_ADAPTATION = 0.5;
 const ORBIT_FADE = 0.2;
 const INTRO_SECONDS = 2.5;
 const FLY_SECONDS = 2.2;
+/** Zooming out back to the star is a quicker move than flying to a body. */
+const OVERVIEW_SECONDS = 1.6;
 /** On a phone (under `breakpoint` px) the followed body sits at `height` of the screen, clear of the cards on the bottom half. */
 const FOCUS_SHIFT = { breakpoint: 768, height: 0.3 };
 
@@ -325,13 +327,13 @@ export class SystemScene {
 		});
 	}
 
-	/** Flies back to the wide view of the star and orbits it. Zooming out of a body (`from`) lands close enough to keep its planet in view. */
-	overview(from: number | null = null) {
+	/** Flies back to the wide view of the star and orbits it. */
+	overview() {
 		this.selected = null;
 		this.#flyTo(
-			() => this.#system.overviewPosition(from, this.stage.camera.aspect),
+			() => this.#system.overviewPosition(),
 			() => ORIGIN,
-			FLY_SECONDS,
+			OVERVIEW_SECONDS,
 			() => this.#enterOverview(null),
 		);
 	}
@@ -519,7 +521,7 @@ export class SystemScene {
 
 		this.#outposts.place(this.#simTime, this.stage.camera, this.#size.height);
 		this.#system.placeSignals(this.stage.camera, this.#size.height, this.#looking);
-		this.#scanner.update(Date.now(), dt, this.stage.camera, this.#size.height, this.#looking);
+		this.#scanner.update(this.#clock, this.stage.camera, this.#size.height, this.#looking);
 		this.#render();
 		const { bodies, generated, looks } = this.#system;
 		this.signalLabels.place(this.stage.camera, this.#size, bodies, looks, generated, this.#scanner);
@@ -663,7 +665,7 @@ export class SystemScene {
 	}
 
 	#shipWidest() {
-		return this.#trip ? this.#system.reach : this.#system.widest(this.#shipBody);
+		return this.#system.widest(this.#shipBody);
 	}
 
 	#playIntro(shipFocus: boolean) {
@@ -678,9 +680,7 @@ export class SystemScene {
 	#pullOut(amount: number, time: number) {
 		if (this.#paused || this.mode !== 'overview' || this.#flight.active) return;
 		if (!this.#rig.pull.add(amount, time)) return;
-		/** Each pull leaves for the next wider view: the whole system from a body or the ship, the star map from the system. */
-		if (this.focused === null && !this.#shipView) this.#onZoomOut();
-		else this.overview(this.#shipView && this.#trip ? null : this.focused);
+		this.#onZoomOut();
 	}
 
 	#render() {

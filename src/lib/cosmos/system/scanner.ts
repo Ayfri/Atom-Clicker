@@ -1,12 +1,7 @@
-import { attribute, color, cos, length, mix, oneMinus, positionLocal, pow, sin, smoothstep, uniform, uv, vec3 } from 'three/tsl';
+import { color, length, mix, oneMinus, pow, smoothstep, uniform, uv } from 'three/tsl';
 import {
 	AdditiveBlending,
-	BufferGeometry,
-	DoubleSide,
-	Float32BufferAttribute,
 	Group,
-	LineBasicNodeMaterial,
-	LineSegments,
 	MathUtils,
 	Mesh,
 	MeshBasicNodeMaterial,
@@ -16,24 +11,32 @@ import {
 	SpriteNodeMaterial,
 	Vector3,
 } from 'three/webgpu';
-import { beamAngle } from '#data/starship.js';
-import { bearingAt, type GeneratedSystem, passOf } from '#data/systems.js';
+import { beamAngle, firstCrossing, SWEEP_MS } from '#data/starship.js';
+import { bearingAt } from '#data/systemLayout.js';
+import { type GeneratedSystem, passOf } from '#data/systems.js';
+import { TURN, wrap } from '#helpers/kepler.js';
 import type { GalaxyScan } from '#lib/types/game.js';
 import { fresnel } from '../shading.js';
+import { scanBeam } from './scanBeam.js';
+import { type Extent, extentAt, NEAREST, ScanTracks } from './scanTracks.js';
+import { parkingSpot, type RouteClock } from './shipRoute.js';
 import type { SystemBodies } from './systemBodies.js';
 
-const SIGNAL = '#4a90e2';
 const RIM = '#8ff5ff';
+const SIGNAL = '#4a90e2';
 const DARK = '#0a1626';
-const TRAIL = MathUtils.degToRad(40);
-const SEGMENTS = 24;
+const FLICKER = MathUtils.degToRad(12);
 const FADE_IN = 0.4;
 const FADE_OUT = 1.2;
 const PING_COUNT = 6;
-const PING_SECONDS = 0.6;
-const PING_SIZE = 64;
-const STREAK_FROM = 0.12;
-const LABEL_AT = 0.6;
+const PING_SECONDS = 0.45;
+const PING_SIZE = 48;
+/** The beam reaches this much past the farthest body its pass hears. */
+const REACH_MARGIN = 1.08;
+/** The beam's thickness across its middle on the screen, at least this many scene units and at most this share of its length. */
+const BEAM_PIXELS = 7;
+const MIN_THICKNESS = 0.08;
+const THICKEST = 0.03;
 
 type Float = ReturnType<typeof uniform<'float'>>;
 
@@ -41,6 +44,7 @@ interface Beam {
 	angle: Float;
 	mesh: Mesh;
 	start: number;
+	thickness: Float;
 }
 
 interface Ping {
@@ -49,31 +53,15 @@ interface Ping {
 	sprite: Sprite;
 }
 
-function wedge(radius: number) {
-	const positions: number[] = [];
-	const fades: number[] = [];
-	const at = (slice: number) => {
-		const angle = -TRAIL * (1 - slice / SEGMENTS);
-		return [Math.cos(angle) * radius, 0, -Math.sin(angle) * radius] as const;
-	};
-	for (let slice = 0; slice < SEGMENTS; slice++) {
-		positions.push(0, 0, 0, ...at(slice), ...at(slice + 1));
-		fades.push((2 * slice + 1) / (2 * SEGMENTS), slice / SEGMENTS, (slice + 1) / SEGMENTS);
-	}
-	const geometry = new BufferGeometry();
-	geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-	geometry.setAttribute('fade', new Float32BufferAttribute(fades, 1));
-	return geometry;
-}
-
 /**
- * The colony's scanner in a star system: a beam per sweep, a streak along each detected bearing, a dark silhouette on each located body.
- * Idle once every body is surveyed.
+ * The colony's scanner in a star system: from the ship's parking spot (pass 1) or the colony world (pass 2) a grid-lined sheet turns around
+ * the vertical axis, a detected body shows as a bearing whose ends close in on it, a located body as a dark silhouette. Idle once
+ * every body is surveyed.
  * @see GalaxyManager.signals
  */
 export class Scanner {
 	readonly group = new Group();
-	/** Where the label of a detected body hangs, on its streak: its place stays unknown until it is located. */
+	/** Where the label of a detected body hangs, on its bearing: its place stays unknown until it is located. */
 	readonly spots: Vector3[];
 
 	detected: readonly number[] = [];
@@ -81,50 +69,51 @@ export class Scanner {
 
 	#active = false;
 	readonly #alpha: number[];
+	readonly #bearings: number[];
 	readonly #beams: Beam[];
 	readonly #bodies: SystemBodies;
+	readonly #direction = new Vector3();
+	readonly #extent: Extent = { from: 0, to: 0 };
 	readonly #fades: Float[];
+	readonly #glows: Float[];
+	readonly #home = new Vector3();
 	#nextPing = 0;
+	readonly #origins = [new Vector3(), new Vector3()];
+	readonly #passes: number[];
 	readonly #pings: Ping[];
+	readonly #radii: number[];
 	readonly #silhouettes: Mesh[];
+	readonly #since: number[];
 	/** Reduced motion: a thin marker moved once per game tick, no pings. */
 	readonly #still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-	readonly #streaks: LineSegments;
 	readonly #system: GeneratedSystem;
+	readonly #there = new Vector3();
+	readonly #tracks: ScanTracks;
 
 	constructor(system: GeneratedSystem, bodies: SystemBodies, scan: GalaxyScan) {
 		this.#system = system;
 		this.#bodies = bodies;
-		const radius = bodies.reach;
+		const count = system.bodies.length;
 		this.spots = system.bodies.map(() => new Vector3());
 		this.#alpha = system.bodies.map(() => 0);
-
-		const motion = this.#still ? 0 : 1;
-		this.#beams = [0, 1].map(() => {
-			const angle = uniform(0);
-			const [c, s] = [cos(angle), sin(angle)];
-			const material = new MeshBasicNodeMaterial({ blending: AdditiveBlending, depthWrite: false, side: DoubleSide, transparent: true });
-			material.positionNode = vec3(positionLocal.x.mul(c).add(positionLocal.z.mul(s)), positionLocal.y, positionLocal.z.mul(c).sub(positionLocal.x.mul(s)));
-			material.colorNode = color(SIGNAL).mul(2);
-			const fade = attribute('fade', 'float');
-			material.opacityNode = mix(smoothstep(0.9, 1, fade), fade, motion).mul(0.35).mul(mix(0.3, 1, length(positionLocal.xz).div(radius)));
-			const mesh = new Mesh(wedge(radius), material);
-			mesh.frustumCulled = false;
-			mesh.visible = false;
-			return { angle, mesh, start: 0 };
+		this.#bearings = system.bodies.map(() => 0);
+		this.#since = system.bodies.map(() => 0);
+		this.#passes = system.bodies.map(body => passOf(body) - 1);
+		const home = this.#apoapsis(system.colony);
+		this.#radii = [0, 1].map(pass => {
+			const farthest = Math.max(0, ...system.bodies.flatMap(({ index }) => (index !== system.colony && this.#passes[index] === pass ? [this.#apoapsis(index)] : [])));
+			return Math.min(bodies.reach, (farthest + home) * REACH_MARGIN);
 		});
 
-		const streakMaterial = new LineBasicNodeMaterial({ color: SIGNAL, depthWrite: false, opacity: 0.3, transparent: true });
-		const streaks = new BufferGeometry();
-		streaks.setAttribute('position', new Float32BufferAttribute(new Float32Array(system.bodies.length * 6), 3));
-		this.#streaks = new LineSegments(streaks, streakMaterial);
-		this.#streaks.frustumCulled = false;
+		this.#beams = this.#radii.map(radius => ({ ...scanBeam(radius, this.#still), start: 0 }));
+		this.#tracks = new ScanTracks(count);
 
 		const sphere = new SphereGeometry(1, 20, 14);
 		this.#fades = system.bodies.map(() => uniform(0));
+		this.#glows = system.bodies.map(() => uniform(0));
 		this.#silhouettes = system.bodies.map((_, index) => {
 			const material = new MeshBasicNodeMaterial({ depthWrite: false, transparent: true });
-			material.colorNode = mix(color(DARK), color(RIM), pow(fresnel, 2).mul(0.4));
+			material.colorNode = mix(color(DARK), color(RIM), pow(fresnel, 2).mul(0.4).add(this.#glows[index].mul(0.6)));
 			material.opacityNode = this.#fades[index];
 			const mesh = new Mesh(sphere, material);
 			mesh.scale.setScalar(bodies.looks[index].radius);
@@ -134,44 +123,40 @@ export class Scanner {
 
 		this.#pings = Array.from({ length: PING_COUNT }, (): Ping => {
 			const progress = uniform(1);
-			const ring = oneMinus(smoothstep(0, 0.1, length(uv().sub(0.5)).mul(2).sub(progress).abs())).mul(oneMinus(progress));
+			const ring = oneMinus(smoothstep(0, 0.05, length(uv().sub(0.5)).mul(2).sub(progress).abs())).mul(oneMinus(progress));
 			const material = new SpriteNodeMaterial({ blending: AdditiveBlending, depthTest: false, depthWrite: false, transparent: true });
-			material.colorNode = color(SIGNAL).mul(ring.mul(3));
+			material.colorNode = mix(color(SIGNAL), color(RIM), 0.4).mul(ring.mul(3));
 			const sprite = new Sprite(material);
 			sprite.renderOrder = 10;
 			sprite.visible = false;
 			return { age: PING_SECONDS, progress, sprite };
 		});
 
-		this.group.add(...this.#beams.map(({ mesh }) => mesh), this.#streaks, ...this.#silhouettes, ...this.#pings.map(({ sprite }) => sprite));
+		this.group.add(...this.#beams.map(({ mesh }) => mesh), this.#tracks.mesh, ...this.#silhouettes, ...this.#pings.map(({ sprite }) => sprite));
 		this.set(scan, true);
 	}
 
 	set({ beams, detected, located, starts }: GalaxyScan, quiet = false) {
-		const { bodies } = this.#system;
-		const radius = this.#bodies.reach;
 		this.#beams.forEach((beam, pass) => {
 			const start = starts[pass];
 			beam.start = start ?? 0;
 			beam.mesh.visible = start !== null && beams.includes(start);
 			if (this.#still && beam.mesh.visible) beam.angle.value = beamAngle(beam.start, Date.now());
 		});
-		const positions = this.#streaks.geometry.getAttribute('position');
-		detected.forEach((index, slot) => {
-			const bearing = bearingAt(this.#system, index, starts[passOf(bodies[index]) - 1]!);
-			const [x, z] = [Math.cos(bearing), -Math.sin(bearing)];
-			positions.setXYZ(2 * slot, x * radius * STREAK_FROM, 0, z * radius * STREAK_FROM);
-			positions.setXYZ(2 * slot + 1, x * radius, 0, z * radius);
-			this.spots[index].set(x * radius * LABEL_AT, 0, z * radius * LABEL_AT);
-		});
-		positions.needsUpdate = true;
-		this.#streaks.geometry.setDrawRange(0, detected.length * 2);
-		if (!quiet && !this.#still) {
-			for (const index of detected) if (!this.detected.includes(index)) this.#ping(this.spots[index]);
-			for (const index of located) if (!this.located.includes(index)) this.#ping(this.#bodies.positionOf(index));
+		for (const index of detected) {
+			const start = starts[this.#passes[index]]!;
+			this.#bearings[index] = bearingAt(this.#system, index, start);
+			this.#since[index] = firstCrossing(this.#system, index, start);
 		}
+		const [wasDetected, wasLocated] = [this.detected, this.located];
 		this.detected = detected;
 		this.located = located;
+		this.#aim();
+		for (const index of detected) this.#hang(index, ((1 + NEAREST) / 2) * this.#radii[this.#passes[index]]);
+		if (!quiet && !this.#still) {
+			for (const index of detected) if (!wasDetected.includes(index)) this.#ping(this.spots[index]);
+			for (const index of located) if (!wasLocated.includes(index)) this.#ping(this.#bodies.positionOf(index));
+		}
 		this.#active = true;
 	}
 
@@ -179,15 +164,24 @@ export class Scanner {
 		return this.located.includes(index) ? this.#bodies.positionOf(index) : this.spots[index];
 	}
 
-	update(now: number, dt: number, camera: PerspectiveCamera, height: number, looking: boolean) {
+	update(clock: RouteClock, camera: PerspectiveCamera, height: number, looking: boolean) {
 		this.group.visible = !looking;
 		if (!this.#active || looking) return;
-		let busy = this.detected.length > 0;
-		for (const beam of this.#beams) {
+		const { dt, now } = clock;
+		this.#aim();
+		let busy = false;
+		for (const [pass, beam] of this.#beams.entries()) {
 			if (!beam.mesh.visible) continue;
 			busy = true;
 			if (!this.#still) beam.angle.value = beamAngle(beam.start, now);
+			this.#thicken(beam, pass, camera, height);
 		}
+		this.#tracks.begin(camera, height);
+		for (const index of this.detected) {
+			busy = true;
+			this.#track(index, clock);
+		}
+		this.#tracks.end();
 		for (const [index, mesh] of this.#silhouettes.entries()) {
 			const target = this.located.includes(index) ? 1 : 0;
 			const alpha = target > this.#alpha[index] ? Math.min(target, this.#alpha[index] + dt / FADE_IN) : Math.max(target, this.#alpha[index] - dt / FADE_OUT);
@@ -196,6 +190,7 @@ export class Scanner {
 			if (alpha === 0) continue;
 			busy = true;
 			mesh.position.copy(this.#bodies.positionOf(index));
+			this.#glows[index].value = this.#flicker(index, now);
 		}
 		const viewHeight = 2 * Math.tan(MathUtils.degToRad(camera.fov) / 2);
 		for (const ping of this.#pings) {
@@ -209,10 +204,67 @@ export class Scanner {
 		this.#active = busy;
 	}
 
+	/** Pass 1 turns around the ship's parking spot by the colony world, pass 2 around the world, and both follow it as it orbits. */
+	#aim() {
+		const { colony } = this.#bodies;
+		const world = this.#bodies.positionOf(colony);
+		parkingSpot(world, this.#bodies.radiusOf(colony), this.#origins[0]);
+		this.#origins[1].copy(world);
+		this.#origins.forEach((origin, pass) => this.#beams[pass].mesh.position.copy(origin));
+	}
+
+	/** Farthest the body gets from its star in the scene, a moon's orbit around its giant's included. */
+	#apoapsis(index: number): number {
+		const { distance, eccentricity = 0 } = this.#bodies.looks[index];
+		const parent = this.#system.bodies[index].parent;
+		return distance * (1 + eccentricity) + (parent === null ? 0 : this.#apoapsis(parent));
+	}
+
+	/** Brightness of a located body for the moment after its pass's beam has crossed it, 0 to 1. */
+	#flicker(index: number, now: number) {
+		const beam = this.#beams[this.#passes[index]];
+		if (this.#still || !beam.mesh.visible) return 0;
+		const [origin, body] = [this.#origins[this.#passes[index]], this.#bodies.positionOf(index)];
+		const behind = wrap(beamAngle(beam.start, now) - Math.atan2(origin.z - body.z, body.x - origin.x), TURN);
+		return behind < FLICKER ? 1 - behind / FLICKER : 0;
+	}
+
+	/** Hangs the label of a detected body on its bearing, `distance` from the scan origin. */
+	#hang(index: number, distance: number) {
+		const bearing = this.#bearings[index];
+		this.spots[index]
+			.set(Math.cos(bearing), 0, -Math.sin(bearing))
+			.multiplyScalar(distance)
+			.add(this.#origins[this.#passes[index]]);
+	}
+
 	#ping(at: Vector3) {
 		const ping = this.#pings[this.#nextPing++ % PING_COUNT];
 		ping.age = 0;
 		ping.sprite.position.copy(at);
 		ping.sprite.visible = true;
+	}
+
+	/** Draws a detected body's bearing, which keeps its direction while its ends close in on where the body will be when it is located. */
+	#track(index: number, { now, rate, scene }: RouteClock) {
+		const pass = this.#passes[index];
+		const elapsed = now - this.#since[index];
+		const at = scene + ((SWEEP_MS - elapsed) / 1000) * rate;
+		const [home, there] = [this.#bodies.positionAt(this.#bodies.colony, at, this.#home), this.#bodies.positionAt(index, at, this.#there)];
+		const radius = this.#radii[pass];
+		const target = MathUtils.clamp(Math.hypot(there.x - home.x, there.z - home.z), NEAREST * radius, radius);
+		const extent = extentAt(this.#extent, elapsed / SWEEP_MS, radius, target);
+		this.#direction.set(Math.cos(this.#bearings[index]), 0, -Math.sin(this.#bearings[index]));
+		this.#tracks.add(this.#origins[pass], this.#direction, extent);
+		this.#hang(index, (extent.from + extent.to) / 2);
+	}
+
+	/** A beam keeps about `BEAM_PIXELS` on the screen across its middle, from close to the ship or from the whole system. */
+	#thicken(beam: Beam, pass: number, camera: PerspectiveCamera, height: number) {
+		const radius = this.#radii[pass];
+		const angle = beam.angle.value;
+		const middle = this.#direction.set(Math.cos(angle), 0, -Math.sin(angle)).multiplyScalar(radius / 2).add(this.#origins[pass]);
+		const scale = (2 * Math.tan(MathUtils.degToRad(camera.fov) / 2)) / height;
+		beam.thickness.value = MathUtils.clamp(camera.position.distanceTo(middle) * scale * BEAM_PIXELS, MIN_THICKNESS, THICKEST * radius);
 	}
 }

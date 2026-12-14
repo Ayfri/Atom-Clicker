@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { MathUtils } from 'three/webgpu';
 import { NEARBY_STARS, SOL, STARS_BY_ID } from '#data/stars.js';
 import { STAR_CHART_TARGETS } from '#data/starship.js';
+import { sceneDistanceOf } from '#data/systemLayout.js';
 import { generateSystem, INCLINATION_DEGREES } from '#data/systems.js';
-import { lookOf, occludersOf, sceneDistanceOf, starLook } from './looks.js';
+import { lookOf, occludersOf, starLook } from './looks.js';
 
 describe.each(STAR_CHART_TARGETS)('%s', starId => {
 	const system = generateSystem(STARS_BY_ID[starId]);

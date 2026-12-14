@@ -13,9 +13,6 @@ const MINOR_DOT = 0.6;
 export const SIGNAL_SIZE = 44;
 export const OVERVIEW_FOV = 50;
 const OVERVIEW_VIEW = new Vector3(0, 0.3, 0.55);
-/** A zoom out lands this much farther than the view that just fits the body's planet, and never closer than `PULL_OUT_CLOSEST` star radii. */
-const PULL_OUT_MARGIN = 1.25;
-const PULL_OUT_CLOSEST = 3;
 /**
  * Closest the camera gets to a body, in its radii. The colony world gets nearer, its base stands on the surface. A gas giant stays further:
  * its band edges are a few texels wide, and the sharp bake (`SHARP_WIDTH`) magnified 2.5 to 3 px per texel at 1.6 radii steps visibly, 1.2 at 2.2.
@@ -23,9 +20,6 @@ const PULL_OUT_CLOSEST = 3;
 const COLONY_CLOSEST = 1.15;
 const BODY_CLOSEST = 1.6;
 const GAS_CLOSEST = 2.2;
-/** Widest view around a body, in its radii or in the reach of its moons' orbits: past it the camera pulls out to the whole system. */
-const WIDEST_RADII = 40;
-const WIDEST_MOONS = 3;
 
 /** The bodies of a star system with their looks and signals: where they are, which one a screen point hits, how they grow in after a survey. */
 export class SystemBodies {
@@ -117,18 +111,9 @@ export class SystemBodies {
 		return index === this.colony || this.surveyed.includes(index);
 	}
 
-	/**
-	 * View from above the ecliptic, looking at the star: the whole system, or with `from` (the body a zoom out leaves) only so far that its
-	 * planet stays in view at any place of its orbit, on the narrower side of the screen. Going straight to the whole system from a
-	 * close-up zooms out by a factor of hundreds and the world is a dot.
-	 */
-	overviewPosition(from: number | null = null, aspect = 1) {
-		const wide = OVERVIEW_VIEW.length() * this.reach;
-		if (from === null) return OVERVIEW_VIEW.clone().setLength(wide);
-		const planet = this.generated[from].parent ?? from;
-		const half = Math.atan(Math.tan(MathUtils.degToRad(OVERVIEW_FOV) / 2) * Math.min(1, aspect));
-		const fit = (this.positionOf(planet).length() / Math.sin(half)) * PULL_OUT_MARGIN;
-		return OVERVIEW_VIEW.clone().setLength(MathUtils.clamp(fit, this.#starRadius * PULL_OUT_CLOSEST, wide));
+	/** The whole system from above the ecliptic, looking at the star. */
+	overviewPosition() {
+		return OVERVIEW_VIEW.clone().multiplyScalar(this.reach);
 	}
 
 	/** The body, signal or star under a screen point, the smallest where they overlap. Undefined for none, null for the star. */
@@ -195,11 +180,8 @@ export class SystemBodies {
 		return this.viewFrom(this.bodies[index].group.position, this.looks[index].radius);
 	}
 
-	/** The widest view around a body (its planet and its moons' orbits) or the star (the whole system): pulling out past it leaves for the next wider view. */
+	/** The widest view around a body or the star frames the whole system, so zooming out never flies back to the star; past it the star map opens. */
 	widest(index: number | null) {
-		if (index === null) return this.reach;
-		const planet = this.generated[index].parent ?? index;
-		const moons = this.generated.flatMap(body => (body.parent === planet ? [this.looks[body.index].distance + this.looks[body.index].radius] : []));
-		return Math.min(this.reach, Math.max(this.looks[planet].radius * WIDEST_RADII, WIDEST_MOONS * Math.max(0, ...moons)));
+		return this.reach + this.positionOf(index).length();
 	}
 }

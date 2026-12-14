@@ -25,7 +25,8 @@ import {
 	SWEEP_MS,
 	tripMs,
 } from '#data/starship.js';
-import { bearingAt, generateSystem, passOf } from '#data/systems.js';
+import { bearingAt } from '#data/systemLayout.js';
+import { generateSystem, passOf } from '#data/systems.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';

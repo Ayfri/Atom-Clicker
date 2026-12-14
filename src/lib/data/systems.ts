@@ -1,5 +1,5 @@
 import type { NearbyStar } from '#data/stars.js';
-import { EARTH_YEAR, type Orbit, orbitPoint, sceneTime, trueAnomaly, TURN, wrap } from '#helpers/kepler.js';
+import { TURN } from '#helpers/kepler.js';
 import { createRandom, fnv1a } from '#helpers/random.js';
 import type { EffectStat } from '#lib/types/game.js';
 
@@ -175,36 +175,6 @@ export const orbitAnglesOf = ({ parent, kind, seed }: GeneratedBody) => {
 	const [low, high] = INCLINATION_DEGREES[kind];
 	return { inclination: (low + (high - low) * random()) * (Math.PI / 180), node: random() * TURN, perihelion };
 };
-
-const spot = {
-	set(x: number, y: number, z: number) {
-		this.x = x;
-		this.y = y;
-		this.z = z;
-		return this;
-	},
-	x: 0,
-	y: 0,
-	z: 0,
-};
-
-/**
- * Angle in [0, 2π) of the body (its giant for a moon) around its star at wall time `at` (ms), counterclockwise from the +x axis, placed like
- * `Body.place` at scene pace 1. A scene at another pace draws a located body elsewhere, sweeps and streaks keep this bearing.
- */
-export function bearingAt({ bodies }: GeneratedSystem, index: number, at: number) {
-	const body = bodies[index];
-	const star = body.parent === null ? body : bodies[body.parent];
-	const orbit: Orbit = {
-		distance: 1,
-		eccentricity: star.orbit.eccentricity,
-		...orbitAnglesOf(star),
-		period: (EARTH_YEAR * star.orbit.period) / 365.25,
-		phase: star.orbit.phase * TURN,
-	};
-	const { x, z } = orbitPoint(orbit, trueAnomaly(orbit, orbit.phase + (sceneTime(at, 1) / orbit.period) * TURN), spot);
-	return wrap(Math.atan2(-z, x), TURN);
-}
 
 /** The scanner sweep that hears a body: 1 (station) for planets and the inner belt, 2 (Comms mast) for the fainter rest. */
 export const passOf = ({ deep, kind }: Pick<GeneratedBody, 'deep' | 'kind'>): 1 | 2 => (kind === 'planet' || (kind === 'belt' && !deep) ? 1 : 2);

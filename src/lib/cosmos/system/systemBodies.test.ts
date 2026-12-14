@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { PerspectiveCamera, Scene, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { STARS_BY_ID } from '#data/stars.js';
 import { beamAngle, firstCrossing, SWEEP_MS } from '#data/starship.js';
-import { bearingAt, generateSystem } from '#data/systems.js';
+import { bearingAt } from '#data/systemLayout.js';
+import { generateSystem } from '#data/systems.js';
 import { sceneTime } from '#helpers/kepler.js';
 import { OrbitLine } from '../orbits.js';
 import { PICK_RADIUS } from '../picking.js';
 import { BakeQueue } from './bakeQueue.js';
-import { OVERVIEW_FOV, SystemBodies } from './systemBodies.js';
+import { SystemBodies } from './systemBodies.js';
 
 const system = generateSystem(STARS_BY_ID.tau_ceti);
 const renderer = { readRenderTargetPixelsAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
@@ -92,22 +93,58 @@ describe('positionAt and centerOf', () => {
 });
 
 describe('bearingAt', () => {
-	test('is the angle the scene places each body at, a moon on its giant, and the beam is there when the sweep says', () => {
-		const flat = new Vector3();
+	const flatFrom = (from: Vector3, to: Vector3) => new Vector3(to.x - from.x, 0, to.z - from.z).normalize();
+
+	test('is the azimuth the scene places each body at as seen from the colony world, and the beam is there when the sweep says', () => {
 		for (const wall of [Date.UTC(2026, 10, 24, 9, 30), Date.UTC(2026, 11, 14, 22, 5, 17)]) {
 			const built = new SystemBodies(new Scene(), system, new BakeQueue(renderer, system.bodies), 5, [], []);
 			built.place(sceneTime(wall, 1));
-			for (const { index, parent } of system.bodies) {
-				const { x, z } = built.positionOf(parent ?? index);
-				flat.set(x, 0, z).normalize();
+			for (const { index } of system.bodies) {
+				if (index === system.colony) continue;
 				const bearing = bearingAt(system, index, wall);
-				expect(flat.distanceTo(new Vector3(Math.cos(bearing), 0, -Math.sin(bearing))), system.bodies[index].name).toBeLessThan(1e-6);
+				expect(flatFrom(built.positionOf(system.colony), built.positionOf(index)).distanceTo(new Vector3(Math.cos(bearing), 0, -Math.sin(bearing))), system.bodies[index].name).toBeLessThan(1e-6);
 				const crossing = firstCrossing(system, index, wall);
 				expect(crossing - wall).toBeGreaterThanOrEqual(0);
 				expect(crossing - wall).toBeLessThan(SWEEP_MS);
 				expect(beamAngle(wall, crossing)).toBeCloseTo(bearing, 6);
 			}
 		}
+	});
+
+	test('follows the scene for the moons and the colony being a moon too, whose giant tilts their orbits', () => {
+		const withMoons = Object.values(STARS_BY_ID)
+			.map(star => generateSystem(star))
+			.filter(({ bodies: all }) => all.some(({ parent }) => parent !== null))
+			.slice(0, 3);
+		expect(withMoons.length).toBeGreaterThan(0);
+		for (const moons of withMoons) {
+			const built = new SystemBodies(new Scene(), moons, new BakeQueue(renderer, moons.bodies), 5, [], []);
+			for (const wall of [Date.UTC(2026, 10, 24, 9, 30), Date.UTC(2026, 11, 14, 22, 5, 17)]) {
+				built.place(sceneTime(wall, 1));
+				for (const { index, name } of moons.bodies) {
+					if (index === moons.colony) continue;
+					const bearing = bearingAt(moons, index, wall);
+					expect(flatFrom(built.positionOf(moons.colony), built.positionOf(index)).distanceTo(new Vector3(Math.cos(bearing), 0, -Math.sin(bearing))), `${moons.star.id} ${name}`).toBeLessThan(1e-6);
+				}
+			}
+		}
+	});
+
+	test('is not the azimuth around the star: a body at a quarter turn from the colony is seen further around', () => {
+		let furthest = 0;
+		const built = new SystemBodies(new Scene(), system, new BakeQueue(renderer, system.bodies), 5, [], []);
+		for (let hour = 0; hour < 24 * 365; hour += 11) {
+			const wall = Date.UTC(2026, 10, 24) + hour * 3_600_000;
+			built.place(sceneTime(wall, 1));
+			for (const { index } of system.bodies) {
+				if (system.bodies[index].parent !== null || index === system.colony) continue;
+				const { x, z } = built.positionOf(index);
+				const around = Math.atan2(-z, x);
+				const seen = bearingAt(system, index, wall);
+				furthest = Math.max(furthest, Math.abs(Math.atan2(Math.sin(seen - around), Math.cos(seen - around))));
+			}
+		}
+		expect(furthest).toBeGreaterThan(0.5);
 	});
 });
 
@@ -162,40 +199,6 @@ describe('closestOf', () => {
 	});
 });
 
-describe('overviewPosition', () => {
-	test('the whole system by default, and closer from a body so its planet stays in view', () => {
-		const wide = bodies.overviewPosition().length();
-		const planet = system.bodies[SIGNAL].parent ?? SIGNAL;
-		const near = bodies.overviewPosition(SIGNAL);
-		expect(near.length()).toBeLessThan(wide);
-		expect(near.length()).toBeGreaterThan(bodies.positionOf(planet).length());
-		expect(near.clone().normalize().distanceTo(bodies.overviewPosition().normalize())).toBeLessThan(1e-9);
-	});
-
-	test.each([
-		['a portrait phone', 412 / 915],
-		['a landscape screen', 16 / 9],
-	])('the planet of the body a zoom out leaves is inside the view on %s', (_, aspect) => {
-		const view = new PerspectiveCamera(OVERVIEW_FOV, aspect, 0.05, bodies.far);
-		const wide = bodies.overviewPosition().length();
-		let fitted = 0;
-		for (const { index, parent } of system.bodies) {
-			const planet = parent ?? index;
-			view.position.copy(bodies.overviewPosition(index, aspect));
-			view.lookAt(0, 0, 0);
-			view.updateMatrixWorld();
-			/** Past the whole system's view the zoom out stays at it, which the next test holds. */
-			if (view.position.length() >= wide - 1e-9) continue;
-			fitted++;
-			const { x, y } = bodies.positionOf(planet).clone().project(view);
-			expect(Math.abs(x)).toBeLessThan(1);
-			expect(Math.abs(y)).toBeLessThan(1);
-		}
-		expect(fitted).toBeGreaterThan(0);
-	});
-
-	test('never wider than the whole system, even from the outermost planet', () => {
-		const wide = bodies.overviewPosition().length();
-		for (const { index } of system.bodies) expect(bodies.overviewPosition(index).length()).toBeLessThanOrEqual(wide + 1e-9);
-	});
+test('zooming out around any body goes as wide as around the star plus its distance, so the whole system stays reachable', () => {
+	for (const { index } of system.bodies) expect(bodies.widest(index)).toBeCloseTo(bodies.widest(null) + bodies.positionOf(index).length(), 9);
 });

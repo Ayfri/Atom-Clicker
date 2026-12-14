@@ -1,7 +1,8 @@
 import { CurrenciesTypes } from '#data/currencies.js';
 import { zs } from '#data/elements.js';
 import { NEARBY_STARS, starDistance, type StarKind, STARS_BY_ID } from '#data/stars.js';
-import { bearingAt, type GeneratedSystem, passOf } from '#data/systems.js';
+import { bearingAt } from '#data/systemLayout.js';
+import { type GeneratedSystem, passOf } from '#data/systems.js';
 import { TURN, wrap } from '#helpers/kepler.js';
 import type { GalaxyColonyPiece, GalaxyFlight, Price } from '#lib/types/game.js';
 
@@ -153,7 +154,7 @@ export const SWEEP_MS = 120_000;
 
 export const beamAngle = (start: number, now: number) => TURN * wrap((now - start) / SWEEP_MS, 1);
 
-/** Detection: the beam meets the bearing the body had at `start`, wherever the body goes while the beam turns. */
+/** Detection: the beam meets the bearing the body had at `start` from the colony, wherever the body goes while the beam turns. */
 export const firstCrossing = (system: GeneratedSystem, index: number, start: number) => start + (SWEEP_MS * bearingAt(system, index, start)) / TURN;
 
 export const nextCrossing = (system: GeneratedSystem, index: number, start: number) => firstCrossing(system, index, start) + SWEEP_MS;

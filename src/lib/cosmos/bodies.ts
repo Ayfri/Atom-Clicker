@@ -50,6 +50,7 @@ import {
 	Vector3,
 } from 'three/webgpu';
 import type { CosmosObject } from '#data/cosmos.js';
+import { JOVIAN_SPREAD } from '#helpers/kepler.js';
 import { type Orbit, OrbitLine, orbitNormal, orbitPoint, solarOrbit, startLongitude, trueAnomaly } from './orbits.js';
 import { ROCK_SHAPES, type RockShape, rockLumps } from './rockShapes.js';
 import { bodyMaterial, centerOf, condense, darkSky, eclipse, type Finish, hazeShell, realism, type Rim, sphere, sunlight, toSun } from './shading.js';
@@ -75,8 +76,6 @@ const SATURN_POLE = ecliptic(79.53, 61.95);
 const URANUS_POLE = ecliptic(77.65, -7.72);
 const RING_INNER = RADII.saturn * 1.24;
 const RING_OUTER = RADII.saturn * 2.27;
-/** The Galilean moons at their real spacing, 0.41 times their real distance in Jupiter radii. */
-export const JOVIAN_SPREAD = 0.41;
 const NOWHERE = new Vector3(1e7, 1e7, 1e7);
 
 /** Opacity of Saturn's rings at `radius` (in Saturn radii), with the Cassini Division and Encke Gap. At `resolved` 0 they are one soft band, as Galileo saw them. */

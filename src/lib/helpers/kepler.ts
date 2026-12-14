@@ -4,6 +4,13 @@
 export const EARTH_YEAR = 720;
 export const TURN = Math.PI * 2;
 
+/** The scenes' scale, here so the layout of a generated system (`systemLayout.ts`) is computed without Three.js. */
+export const EARTH_RADIUS = 1.6;
+export const EARTH_ORBIT = 260;
+export const SUN_RADIUS = 18.5;
+/** Factor on the real distances of the Galilean moons, in Jupiter radii. */
+export const JOVIAN_SPREAD = 0.41;
+
 /** Recent on purpose: the seconds since it stay small enough for the orbits' angles to keep their precision. */
 const SCENE_EPOCH = Date.UTC(2026, 0, 1);
 
