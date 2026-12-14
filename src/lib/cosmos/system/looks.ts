@@ -94,12 +94,21 @@ export const clearanceOf = (system: GeneratedSystem) => Math.min(...system.bodie
 /** The farthest point of any orbit from the star, comets and the outer belt included. */
 export const extentOf = (system: GeneratedSystem) => Math.max(...system.bodies.map(body => swingOf(system, body, 1)));
 
+/** The drawn star stays under this share of the overview's widest framing (1.8 times the outermost planet's aphelion)... */
+const OVERVIEW_SHARE = 0.038;
+/** ...and this many of its radii away from the colony's planet, or it would fill the colony's sky. */
+const COLONY_SKY = 4.2;
+
 /**
- * Radius and color of a star's disc in the Sun's scale. `layoutOf` already pushes every orbit `STAR_CLEARANCE` true radii out, so a giant
- * keeps its true radius: its whole system scales with it, and from the overview it spans 2 to 5°, like a red dwarf. The bound only holds a
- * tiny star raised to `LEAST_STAR_RADIUS` that same clearance inside its nearest body (a cool white dwarf's innermost planet sits 1.3 units out).
+ * Radius and color of a star's disc in the Sun's scale. `layoutOf` already pushes every orbit `STAR_CLEARANCE` true radii out, so most stars
+ * keep their true radius. A giant, or a star whose colony world orbits close in (a compact system of known planets), is drawn smaller so it
+ * never fills the overview or the colony's sky, and a tiny star raised to `LEAST_STAR_RADIUS` stays that clearance inside its nearest body.
  */
 export function starLook(system: GeneratedSystem) {
 	const { radius, temperature } = system.star;
-	return { radius: Math.min(Math.max(SUN_RADIUS * radius, LEAST_STAR_RADIUS), clearanceOf(system) / STAR_CLEARANCE), tint: starTint(temperature) };
+	const planets = system.bodies.flatMap(body => (body.kind === 'planet' ? [lookOf(body, system)] : []));
+	const reach = 1.8 * Math.max(...planets.map(({ distance, eccentricity = 0 }) => distance * (1 + eccentricity)));
+	const colony = system.bodies[system.colony];
+	const sky = lookOf(system.bodies[colony.parent ?? colony.index], system).distance / COLONY_SKY;
+	return { radius: Math.min(Math.max(SUN_RADIUS * radius, LEAST_STAR_RADIUS), clearanceOf(system) / STAR_CLEARANCE, reach * OVERVIEW_SHARE, sky), tint: starTint(temperature) };
 }

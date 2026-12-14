@@ -177,9 +177,9 @@ describe.each(ALL_STARS.map(star => [star.id, star] as const))('star look of %s'
 		expect(distance * (1 - eccentricity) - planetRadius).toBeGreaterThan(radius);
 	});
 
-	test('keeps its true radius from the Earth size up, and never draws a tiny star smaller than its true size', () => {
+	test('is never drawn bigger than its true size from the Earth size up, and a tiny star never smaller than its true size', () => {
 		const truth = SUN_RADIUS * star.radius;
-		if (truth >= EARTH_RADIUS) expect(radius).toBe(truth);
+		if (truth >= EARTH_RADIUS) expect(radius).toBeLessThanOrEqual(truth);
 		else expect(radius).toBeGreaterThan(truth);
 	});
 
