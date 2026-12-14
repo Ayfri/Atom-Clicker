@@ -29,9 +29,8 @@ export class Eyepiece {
 		this.hud.progress.style.opacity = '0';
 	}
 
-	/** `projected` is the signal in normalized device coordinates, a `z` above 1 is behind the camera. Returns whether it is too faint at this field of view. */
-	update(dt: number, projected: Vector3, width: number, height: number, fov: number, needsZoom: boolean) {
-		const behind = projected.z > 1;
+	/** `projected` is the signal in normalized device coordinates, mirrored when `behind` the camera. Returns whether it is too faint at this field of view. */
+	update(dt: number, projected: Vector3, behind: boolean, width: number, height: number, fov: number, needsZoom: boolean) {
 		const x = (projected.x * width) / 2;
 		const y = (-projected.y * height) / 2;
 		const inside = !behind && Math.hypot(x, y) < RETICLE_RADIUS;

@@ -14,7 +14,7 @@ import { direction, LookAround, MAX_PITCH } from '../lookAround.js';
 import { loadSurface } from '../maps.js';
 import { OrbitRig } from '../orbitRig.js';
 import { orbitFade } from '../orbits.js';
-import { hitSize, screenPoint, SHIP_PICK_RADIUS } from '../picking.js';
+import { behindCamera, hitSize, screenPoint, SHIP_PICK_RADIUS } from '../picking.js';
 import { BLOOM_STRENGTH, type CosmosQuality, createRenderer, MAX_PIXEL_RATIO, SceneStage } from '../sceneStage.svelte.js';
 import { detail, exposure, glare, realism, REALISTIC_PACE } from '../shading.js';
 import { Sky } from '../sky.js';
@@ -774,8 +774,9 @@ export class SystemScene {
 		/** The sky group follows the camera, so a star is `STAR_DISTANCE` from it along its direction. */
 		signal.position.copy(sun).multiplyScalar(STAR_DISTANCE).add(this.stage.camera.position);
 		signal.scale.setScalar((2 * Math.tan(MathUtils.degToRad(this.stage.camera.fov) / 2) * STAR_DISTANCE * SIGNAL_SIZE) / this.#size.height);
+		const behind = behindCamera(signal.position, this.stage.camera, this.#projected);
 		const projected = this.#projected.copy(signal.position).project(this.stage.camera);
-		const tooFaint = this.#eyepiece.update(dt, projected, this.#size.width, this.#size.height, this.stage.camera.fov, faint);
+		const tooFaint = this.#eyepiece.update(dt, projected, behind, this.#size.width, this.#size.height, this.stage.camera.fov, faint);
 		if (tooFaint !== this.faint) this.faint = tooFaint;
 		if (this.#eyepiece.progress < 1) return;
 		this.#eyepiece.hide();

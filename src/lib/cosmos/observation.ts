@@ -5,6 +5,7 @@ import { ChartStar } from './chartStar.js';
 import { Eyepiece, type EyepieceHud, MIN_ELONGATION, SKY_DRIFT } from './eyepiece.js';
 import { direction, type LookAround } from './lookAround.js';
 import { orbitFade } from './orbits.js';
+import { behindCamera } from './picking.js';
 import type { Nebula } from './sky.js';
 import { type SolarSystem, toward } from './solarSystem.js';
 import { DEEP_SKY_DISTANCE, EARTH_ORBIT, EARTH_YEAR } from './space.js';
@@ -46,6 +47,7 @@ export class Observation {
 	readonly #eyepiece: Eyepiece;
 	/** Scratch of the look point of the flight to the eyepiece. */
 	readonly #heading = new Vector3();
+	readonly #scratch = new Vector3();
 	readonly #look: LookAround;
 	readonly #options: ObservationOptions;
 	readonly #solar: SolarSystem;
@@ -123,9 +125,10 @@ export class Observation {
 		const viewHeight = 2 * distance * Math.tan(MathUtils.degToRad(this.#camera.fov) / 2);
 		scale.setScalar((viewHeight * SIGNAL_SIZE) / this.#canvas.clientHeight);
 
-		const projected = position.clone().project(this.#camera);
+		const behind = behindCamera(position, this.#camera, this.#scratch);
+		const projected = this.#scratch.copy(position).project(this.#camera);
 		const needsZoom = target instanceof ChartStar ? target.faint : target.object.era !== CosmosEras.NAKED_EYE;
-		return this.#eyepiece.update(dt, projected, this.#canvas.clientWidth, this.#canvas.clientHeight, this.#camera.fov, needsZoom);
+		return this.#eyepiece.update(dt, projected, behind, this.#canvas.clientWidth, this.#canvas.clientHeight, this.#camera.fov, needsZoom);
 	}
 
 	/** The sky clock at progress `t` of the flight, null when no warp is running. */

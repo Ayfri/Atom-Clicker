@@ -1,6 +1,6 @@
 import { type PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { type ChartSpot, type ChartStar, nearestChartStar } from './chartStar.js';
-import type { Rect } from './picking.js';
+import { projectAhead, type Rect } from './picking.js';
 import { STAR_DISTANCE } from './space.js';
 
 /** Screen radius, in CSS px, around a chart star that counts as pointing at it: a fingertip needs more room than a mouse pointer. */
@@ -63,8 +63,9 @@ export class ChartLabels {
 
 	/** Where a chart star is on the screen, null behind the camera or past the edge of the view. */
 	#spotOf({ direction, star }: ChartStar, rect: Rect): ChartSpot | null {
-		const projected = this.#point.copy(direction).multiplyScalar(STAR_DISTANCE).add(this.#camera.position).project(this.#camera);
-		if (projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) return null;
+		const projected = this.#point;
+		if (!projectAhead(projected.copy(direction).multiplyScalar(STAR_DISTANCE).add(this.#camera.position), this.#camera, projected)) return null;
+		if (Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) return null;
 		return { id: star.id, x: rect.left + ((1 + projected.x) * rect.width) / 2, y: rect.top + ((1 - projected.y) * rect.height) / 2 };
 	}
 }

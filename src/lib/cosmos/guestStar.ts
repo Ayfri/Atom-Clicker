@@ -1,7 +1,7 @@
 import { color, length, max, oneMinus, pow, saturate, smoothstep, uniform, uv } from 'three/tsl';
 import { AdditiveBlending, MathUtils, type Node, type PerspectiveCamera, Sprite, SpriteNodeMaterial, Vector3 } from 'three/webgpu';
 import { flareIntensity, GUEST_STAR_LIFE } from '#data/guestStars.js';
-import type { Rect } from './picking.js';
+import { projectAhead, type Rect } from './picking.js';
 import { DEEP_SKY_DISTANCE } from './space.js';
 
 /** Screen size of the guest star's quad in CSS px, its spikes reach the edges. */
@@ -68,8 +68,7 @@ export class GuestStarFlare {
 
 	/** Client position of the flare, null while it is behind the camera. */
 	point(camera: PerspectiveCamera, rect: Rect): { x: number; y: number } | null {
-		this.#scratch.copy(camera.position).addScaledVector(this.direction, DEEP_SKY_DISTANCE).project(camera);
-		if (this.#scratch.z > 1) return null;
+		if (!projectAhead(this.#scratch.copy(camera.position).addScaledVector(this.direction, DEEP_SKY_DISTANCE), camera, this.#scratch)) return null;
 		return { x: rect.left + ((1 + this.#scratch.x) * rect.width) / 2, y: rect.top + ((1 - this.#scratch.y) * rect.height) / 2 };
 	}
 
