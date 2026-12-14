@@ -23,6 +23,7 @@
 
 	let { actionable, scene, selected, shipOpen, skyOpen }: Props = $props();
 
+	const NOTE = 'max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]';
 	const TABLE_LINK = 'max-w-md justify-center text-center [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]';
 
 	const atoms = $derived(currenciesManager.getAmount(CurrenciesTypes.ATOMS));
@@ -48,7 +49,7 @@
 			onclick={() => scene.observe(next.id, () => gameManager.startObservation())}
 			pulse={actionable && observable}
 		/>
-		<p class="max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">A faint signal waits somewhere in the night sky. Tap an object to study it.</p>
+		<p class={NOTE}>A faint signal waits somewhere in the night sky. Tap an object to study it.</p>
 	{:else if next || (instrument && !research && !cosmosManager.apertureMaxed)}
 		{const widening = $derived(cosmosManager.wideningMs > 0)}
 		{const widenable = $derived(starlight >= cosmosManager.nextApertureCost)}
@@ -68,7 +69,7 @@
 				/>
 			{/snippet}
 		</ActionButton>
-		<p class="max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">
+		<p class={NOTE}>
 			{#if next}
 				The next signal shines at magnitude {formatMagnitude(next.magnitude)}, your sight reaches {formatMagnitude(cosmosManager.limit)}.
 			{:else}
@@ -103,7 +104,7 @@
 				style:transform="scaleX({progress})"
 			></span>
 		</div>
-		<p class="max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">The workshop lights up on the Earth while it works. {researched.description}</p>
+		<p class={NOTE}>The workshop lights up on the Earth while it works. {researched.description}</p>
 		<TableLink
 			class={TABLE_LINK}
 			instrumentId={researched.id}
@@ -119,7 +120,7 @@
 			onclick={event => cosmosManager.purchaseInstrument(instrument.id) && cosmosFx.instrument(event)}
 			pulse={actionable && buildable}
 		/>
-		<p class="max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{instrument.tool ? '' : 'Your instruments have found everything they can. '}{instrument.description}</p>
+		<p class={NOTE}>{instrument.tool ? '' : 'Your instruments have found everything they can. '}{instrument.description}</p>
 		<TableLink
 			class={TABLE_LINK}
 			instrumentId={instrument.id}

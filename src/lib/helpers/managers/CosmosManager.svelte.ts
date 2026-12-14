@@ -28,47 +28,38 @@ import type { CosmosState, EffectSource } from '#lib/types/game.js';
 /** Everything here is kept through every prestige. */
 class CosmosManager {
 	aperture = $state(0);
-	/** Flushed taps, sky taps are kept apart from the atom click counters so Click Mastery and the run click bound never see them. */
+	/** Flushed taps, kept apart from the atom click counters so Click Mastery and the run click bound never see them. */
 	clicks = $state.raw<Record<string, number>>({});
+	/** Set by GameManager and GalaxyManager, which this module never imports. */
+	currencyBoost = $state.raw<() => number>(() => 1);
 	discovered = $state.raw<string[]>([]);
-	guestStars = $state(0);
-	/** A guest star is in the sky, read by its hint and never saved. */
+	extraStarlight = $state.raw<() => number>(() => 0);
 	guestStarShown = $state(false);
+	guestStars = $state(0);
 	instruments = $state.raw<string[]>([]);
 	/** Counts the saves loaded and the offline catch-ups, so a watcher tells a replaced state from an instrument that was built. */
 	loads = $state(0);
-	/** Instrument paid for and still being built, owned once `leftMs` runs out. */
 	research = $state.raw<CosmosState['research']>(null);
 	studies = $state.raw<Record<string, number>>({});
-	/** The one study being run, paid for and raising its object's level once `leftMs` runs out. */
 	studying = $state.raw<{ id: string; leftMs: number } | null>(null);
-	/** 0 when no paid Aperture level is widening. */
 	wideningMs = $state(0);
-	/** Reads the Starlight currency boost live, GameManager sets it since this module never imports it. */
-	currencyBoost = $state.raw<() => number>(() => 1);
-	/** Reads the Starlight of the surveyed worlds live, GalaxyManager sets it since this module never imports it. */
-	extraStarlight = $state.raw<() => number>(() => 0);
 
-	/**
-	 * Taps since the last tick, so an auto-clicker never writes the currency or a new `clicks` record per tap. Only the total is reactive, one
-	 * number that lets `tapsOf()` follow taps live.
-	 */
+	/** Taps since the last tick, so an auto-clicker writes no `clicks` record per tap. Only the total is reactive, for `tapsOf()`. */
 	#pendingClicks: Record<string, number> = {};
 	#pendingTotal = $state(0);
-	/** Cosmos time left before the next guest star, -1 until drawn. Never saved, so time away earns none. */
+	/** -1 until drawn. Never saved, so time away earns no guest star. */
 	#guestStarDueMs = -1;
 
 	unlocked = $derived(radiationManager.ionizes > 0);
 
 	objects = $derived(COSMOS_OBJECTS.filter(object => object.given || this.discovered.includes(object.id)));
 
-	/** First undiscovered object in history order, null once the owned instruments see nothing new. */
+	/** First undiscovered object in history order that an owned instrument can see. */
 	nextDiscovery = $derived.by((): CosmosObject | null => {
 		const next = COSMOS_OBJECTS.find(object => !object.given && !this.discovered.includes(object.id));
 		return next && COSMOS_INSTRUMENTS.some(instrument => instrument.era === next.era && this.owns(instrument)) ? next : null;
 	});
 
-	/** Latest owned instrument that sees further, the one the player looks through. */
 	instrument = $derived(COSMOS_INSTRUMENTS.findLast(instrument => !instrument.tool && this.owns(instrument))!);
 
 	limit = $derived(Math.min(this.instrument.reach, this.instrument.limit + APERTURE_STEP * this.aperture));
@@ -83,7 +74,6 @@ class CosmosManager {
 
 	starlightMultiplier = $derived(ionizeStarlightMultiplier(radiationManager.ionizes));
 
-	/** The Starlight currency boost, applied to every Starlight credit: the online tick, offline catch-up and the Ionize flash. */
 	starlightBoost = $derived(this.currencyBoost());
 
 	/** Also counted while locked so the first Ionize can size its flash. */
@@ -103,7 +93,7 @@ class CosmosManager {
 		return rates;
 	});
 
-	/** Folded into `gameManager.effects`, so the run bounds and the simulation read the Cosmos like any upgrade. */
+	/** Folded into `gameManager.effects`, so the run bounds and the simulation see the Cosmos like any upgrade. */
 	effectSources = $derived.by((): EffectSource[] => {
 		if (!this.unlocked) return [];
 		return this.objects.map(object => ({ effects: cosmosEffects(object, this.level(object.id)), id: `cosmos_${object.id}`, name: object.name }));
@@ -136,7 +126,7 @@ class CosmosManager {
 		return true;
 	}
 
-	/** IONIZE_FLASH_SECONDS of Starlight times the squared ratio of the run's peak CPM to the ionization line, at the new Ionize count and the current boost. */
+	/** `IONIZE_FLASH_SECONDS` of Starlight scaled by the squared ratio of the run's peak CPM to the ionization line. */
 	flashFor(peakCpm: number, ionizeCpm: number, ionizes: number): number {
 		return this.baseStarlight * ionizeStarlightMultiplier(ionizes) * this.starlightBoost * IONIZE_FLASH_SECONDS * (peakCpm / ionizeCpm) ** 2;
 	}
@@ -164,7 +154,6 @@ class CosmosManager {
 		return true;
 	}
 
-	/** Online ticks and offline catch-up both widen the Aperture, finish the study and build the instrument. */
 	advance(deltaMs: number) {
 		if (this.wideningMs > 0) {
 			this.wideningMs = Math.max(0, this.wideningMs - deltaMs);
@@ -218,7 +207,7 @@ class CosmosManager {
 		return true;
 	}
 
-	/** Counts `elapsedMs` of eligible Cosmos time down, true once a guest star is due and until `guestStarSpawned()` is called. */
+	/** True once a guest star is due, until `guestStarSpawned()` is called. */
 	guestStarDue(elapsedMs: number, random = Math.random): boolean {
 		if (this.#guestStarDueMs < 0) this.#guestStarDueMs = GUEST_STAR_INTERVAL_MS[0] + random() * (GUEST_STAR_INTERVAL_MS[1] - GUEST_STAR_INTERVAL_MS[0]);
 		this.#guestStarDueMs = Math.max(0, this.#guestStarDueMs - elapsedMs);
@@ -229,7 +218,6 @@ class CosmosManager {
 		this.#guestStarDueMs = -1;
 	}
 
-	/** Pays the catch at the current Starlight rate and returns the amount, 0 while the Cosmos is locked. */
 	catchGuestStar(): number {
 		const starlight = this.starlightPerSecond * GUEST_STAR_REWARD_SECONDS;
 		if (starlight > 0) currenciesManager.add(CurrenciesTypes.STARLIGHT, starlight);
@@ -237,7 +225,7 @@ class CosmosManager {
 		return Math.max(starlight, 0);
 	}
 
-	/** Counts a tap on a sky object, false for moons, rings and objects not in the sky yet. */
+	/** False for moons, rings and objects not in the sky yet. */
 	click(objectId: string): boolean {
 		const object = COSMOS_OBJECTS_BY_ID[objectId];
 		if (!object || object.orbits || !this.objects.includes(object)) return false;
@@ -246,15 +234,11 @@ class CosmosManager {
 		return true;
 	}
 
-	/** Taps on an object, the ones the next tick counts included. */
 	tapsOf(objectId: string): number {
 		return (this.clicks[objectId] ?? 0) + (this.#pendingTotal > 0 ? (this.#pendingClicks[objectId] ?? 0) : 0);
 	}
 
-	/**
-	 * Pending taps within `limit`, every object's count scaled down by the same factor and rounded down. The server holds taps to
-	 * `MAX_CLICKS_PER_SECOND`, so the excess of a macro is dropped instead of being counted and paid.
-	 */
+	/** The server holds taps to `MAX_CLICKS_PER_SECOND`, so a macro's excess is dropped by scaling every count down by the same factor. */
 	#cappedPending(limit: number): { counts: Record<string, number>; total: number } {
 		if (this.#pendingTotal <= limit) return { counts: this.#pendingClicks, total: this.#pendingTotal };
 		const scale = limit / this.#pendingTotal;
@@ -269,7 +253,7 @@ class CosmosManager {
 		return { counts, total };
 	}
 
-	/** Merges the pending taps the elapsed time allows into `clicks` and pays their Starlight at the current rate, returns the amount credited. */
+	/** Merges the pending taps the elapsed time allows into `clicks`, returns the Starlight paid. */
 	#flushClicks(deltaMs: number): number {
 		if (this.#pendingTotal === 0) return 0;
 		const { counts, total } = this.#cappedPending(Math.floor((MAX_CLICKS_PER_SECOND * deltaMs) / 1000));
@@ -287,7 +271,7 @@ class CosmosManager {
 		return merged;
 	}
 
-	/** Returns the Starlight credited, the daily stat counts the same amount. */
+	/** Returns the Starlight credited. */
 	tick(deltaMs: number): number {
 		const starlight = (this.starlightPerSecond * deltaMs) / 1000;
 		if (starlight > 0) currenciesManager.add(CurrenciesTypes.STARLIGHT, starlight);
@@ -295,10 +279,7 @@ class CosmosManager {
 		return Math.max(starlight, 0) + this.#flushClicks(deltaMs);
 	}
 
-	/**
-	 * A level still widening and a study still running are saved as done, a reload only skips their last seconds. The taps not flushed
-	 * yet are saved up to one second of the tap bound, the next tick pays the rest.
-	 */
+	/** A widening level and a running study are saved as done, and unflushed taps up to one second of the tap bound. */
 	getState(): CosmosState {
 		const studies = this.studying ? { ...this.studies, [this.studying.id]: this.level(this.studying.id) + 1 } : this.studies;
 		return {

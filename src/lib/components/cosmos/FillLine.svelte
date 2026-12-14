@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 
+	/** A line along the top edge of its positioned parent, filled over `duration` ms on the compositor with `scale`. */
 	interface Props {
 		color?: string;
-		/** Full fill time. */
 		duration: number;
-		/** Part of `duration` already run when the line mounts, read once so a ticking value never restarts the animation. */
+		/** Read once, so a ticking value never restarts the animation. */
 		elapsed?: number;
 	}
 
@@ -14,7 +14,6 @@
 	const delay = untrack(() => -elapsed);
 </script>
 
-<!-- A thin line along the top edge of its positioned parent, filled on the compositor with `scale`. -->
 <span
 	aria-hidden="true"
 	class="fill-line pointer-events-none absolute inset-x-0 top-0 h-0.5 origin-left"

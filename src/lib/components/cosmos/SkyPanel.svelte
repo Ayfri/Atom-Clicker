@@ -56,8 +56,6 @@
 		xp_gain: ChevronsUp,
 	};
 
-	const CHIP =
-		'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white/6 px-2.5 py-1.5 ring-1 ring-cosmos-signal/30 transition-colors enabled:hover:bg-cosmos-signal/15 disabled:cursor-not-allowed disabled:ring-white/8';
 
 	const TABS = [
 		{ icon: Orbit, id: 'objects', label: 'Objects' },
@@ -66,6 +64,10 @@
 
 	let tab = $state<(typeof TABS)[number]['id']>('objects');
 
+	const chip = $derived([
+		'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white/6 px-2.5 py-1.5 ring-1 ring-cosmos-signal/30 transition-colors enabled:hover:bg-cosmos-signal/15 disabled:cursor-not-allowed disabled:ring-white/8',
+		!cosmosManager.unlocked && 'opacity-40',
+	]);
 	const starlight = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT));
 
 	const shown = $derived(new Set(cosmosManager.objects.map(object => object.id)));
@@ -132,7 +134,7 @@
 			</span>
 		</button>
 		<button
-			class={[CHIP, 'relative overflow-hidden', !cosmosManager.unlocked && 'opacity-40']}
+			class={[chip, 'relative overflow-hidden']}
 			aria-label="Study {object.name}"
 			data-hint="cosmos-study"
 			disabled={!cosmosManager.unlocked || busy || starlight < cost}
@@ -220,7 +222,7 @@
 					/>
 				{:else}
 					<button
-						class={[CHIP, 'relative overflow-hidden', !cosmosManager.unlocked && 'opacity-40']}
+						class={[chip, 'relative overflow-hidden']}
 						disabled={!cosmosManager.unlocked || widening || starlight < cosmosManager.nextApertureCost}
 						onclick={event => cosmosManager.purchaseAperture() && cosmosFx.aperture(event)}
 					>
@@ -277,7 +279,7 @@
 						<span class="w-14 shrink-0 text-right font-mono text-xs tabular-nums text-white/60">{formatDuration(cosmosManager.research.leftMs)}</span>
 					{:else if next && cosmosManager.apertureMaxed}
 						<button
-							class={[CHIP, !cosmosManager.unlocked && 'opacity-40']}
+							class={chip}
 							disabled={!cosmosManager.unlocked || starlight < instrument.cost}
 							in:reveal
 							onclick={event => onBuyInstrument(instrument.id, event)}

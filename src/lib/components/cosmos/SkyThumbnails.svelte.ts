@@ -19,7 +19,7 @@ interface Entry {
 	visible: boolean;
 }
 
-/** Copied from `DEEP_SKY` in `cosmos/nebulae.ts`: importing it would pull Three.js into the HUD chunk. A body's map is `/cosmos/<id>.webp`. */
+/** Copied from `DEEP_SKY` in `cosmos/nebulae.ts`, importing it would pull Three.js into the HUD chunk. */
 export const DEEP_MAPS: Record<string, string> = {
 	andromeda: 'm31',
 	cmb: 'cmb',
@@ -31,12 +31,11 @@ export const DEEP_MAPS: Record<string, string> = {
 	tycho: 'sn1572',
 };
 
-/** Crop center in UV when it is not the middle: Mira's star sits at the right end of its tail. */
+/** Crop centers in UV when not the middle (Mira's star sits at the end of its tail). */
 const FLAT_CENTERS: Record<string, readonly [number, number]> = { mira: [0.86, 0.5] };
 
 const CLOUD_COLOR = [244, 247, 251] as const;
 const FRAME_MS = 1000 / 15;
-/** A long frame (a busy tab) never throws the globes forward. */
 const MAX_STEP_S = 0.25;
 const TURN_S = 24;
 
@@ -73,7 +72,6 @@ async function decodeEarth() {
 	return day;
 }
 
-/** Brightened with `autoLevel`, most of these maps are dim. */
 async function decodeFlat(id: string, size: number) {
 	const bitmap = await fetchBitmap(DEEP_MAPS[id]);
 	const side = Math.min(bitmap.width, bitmap.height);
@@ -89,7 +87,7 @@ async function decodeFlat(id: string, size: number) {
 	return pixels;
 }
 
-/** One decode at a time in attach order, opening the list would start dozens at once. A failure resolves null and is retried later. */
+/** One decode at a time, opening the list would start dozens at once. A failure resolves null and is retried later. */
 function loadSource(id: string, kind: ThumbKind, size: number) {
 	const key = kind === 'flat' ? `${id}:${size}` : id;
 	const cached = sources.get(key);
@@ -105,7 +103,7 @@ function loadSource(id: string, kind: ThumbKind, size: number) {
 	return loaded;
 }
 
-/** One shared 15 fps timer for every on-screen globe, stopped while the tab is hidden, a modal or the Table covers the Cosmos, or no globe shows. */
+/** One shared 15 fps timer for every on-screen globe, stopped while nothing shows (hidden tab, modal or Table over the Cosmos). */
 class SkyThumbnails {
 	#active = true;
 	#entries = new Map<Element, Entry>();
@@ -113,10 +111,8 @@ class SkyThumbnails {
 	#observer: IntersectionObserver | null = null;
 	#stopTracking: (() => void) | null = null;
 	#timer = 0;
-	/** Map columns, negative: the surface moves from left to right. */
 	#turn = 0;
 
-	/** `size` and `radius` are CSS pixels. Returns the release. */
 	attach(canvas: HTMLCanvasElement, id: string, kind: ThumbKind, size: number, radius: number, onReady = () => {}) {
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return () => {};
@@ -138,7 +134,7 @@ class SkyThumbnails {
 		loadSource(id, kind, pixels).then(source => {
 			if (!source || this.#entries.get(canvas) !== entry) return;
 
-			/** Ray marching costs a few ms per rock, it runs here so a list of rocks builds one after the other as their maps decode. */
+			/** Ray marching costs a few ms per rock, so it runs as each map decodes instead of all at once. */
 			if (rock) entry.lut = rockLut(pixels, (radius * pixels) / size, rock);
 			entry.source = source;
 			this.#draw(entry);

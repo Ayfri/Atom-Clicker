@@ -106,7 +106,7 @@
 		transform-origin: 20px 20px;
 	}
 
-	/** Two turns of the sweep, a contact lighting up as it passes and the ring closing, so the hold reads as a scan in progress. */
+	/* Two turns of the sweep, a contact lighting up as it passes and the ring closing, so the hold reads as a scan in progress. */
 	@media (prefers-reduced-motion: no-preference) {
 		.scanning .contact {
 			animation: scan-contact 0.6s ease-out calc(var(--scan-duration) * var(--at)) both;

@@ -22,7 +22,6 @@
 	import { fly } from 'svelte/transition';
 
 	interface Props {
-		/** The body list of the star system on screen. */
 		bodiesOpen: boolean;
 		mapOpen: boolean;
 		onMap: () => void;
@@ -85,7 +84,7 @@
 			</p>
 		{/key}
 	</div>
-	<!-- Under the buttons, right of the Starlight and over the panels' tops. Before the buttons in the markup, so their settings menu stays above it. Phones show the dock row. -->
+	<!-- Before the buttons in the markup, so their settings menu stays above it. Phones show the dock row instead. -->
 	{#if view && !mobile.current && gameManager.settings.gameplay.goalLine}
 		<GoalLine placement="cosmos" />
 	{/if}

@@ -4,14 +4,14 @@
 	interface Props {
 		color: string;
 		id: string;
-		/** Map resolution in CSS pixels, the box then fills its parent instead of the fixed 24 or 32 px. */
+		/** Map resolution in CSS pixels, the box then fills its parent. */
 		size?: number;
 		small?: boolean;
 	}
 
 	let { color, id, size: fixed, small = false }: Props = $props();
 
-	/** Saturn's rings from the outside in (A, then B past the Cassini Division), in pixels of a 32 x 32 box. */
+	/** In pixels of a 32 x 32 box. */
 	const SATURN_RINGS = [
 		{ rx: 14.7, ry: 4.6, stroke: '#a9a59d', width: 1.1 },
 		{ rx: 12.5, ry: 3.9, stroke: '#d8d2c4', width: 2.5 },

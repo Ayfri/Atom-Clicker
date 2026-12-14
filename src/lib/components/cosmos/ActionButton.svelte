@@ -12,7 +12,6 @@
 		class?: ClassValue;
 		cost?: { affordable: boolean; amount: number; currency: CurrencyName };
 		disabled?: boolean;
-		/** Part of `busyMs` already run when the button mounts the progress line. */
 		elapsedMs?: number;
 		hint?: string;
 		icon?: typeof Telescope;
@@ -80,7 +79,7 @@
 </button>
 
 <style>
-	/** A few beats then a steady glow: an endless one restyles on every frame the 3D sky draws. */
+	/* A few beats then a steady glow: an endless one restyles on every frame the 3D sky draws. */
 	.action-pulse {
 		animation: action-pulse 1.2s ease-in-out 5 alternate forwards;
 	}
