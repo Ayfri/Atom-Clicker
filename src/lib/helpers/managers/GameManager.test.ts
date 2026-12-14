@@ -732,3 +732,16 @@ describe('run achievements', () => {
 		expect(gameManager.unlockedAchievementIds.has('atoms_1000_no_upgrades')).toBe(false);
 	});
 });
+
+describe('power-ups', () => {
+	const surge = (startTime: number) => ({ description: '', duration: 10_000, id: `surge-${startTime}`, multiplier: 2.5, name: 'Surge', startTime });
+
+	test('a second power-up of the same type restarts it instead of multiplying again, another type still stacks', () => {
+		gameManager.addPowerUp(surge(1000));
+		gameManager.addPowerUp(surge(2000));
+		expect(gameManager.activePowerUps.map(({ startTime }) => startTime)).toEqual([2000]);
+		expect(gameManager.bonusMultiplier).toBe(2.5);
+		gameManager.addPowerUp({ description: '', duration: 3000, id: 'overload', multiplier: 6, name: 'Overload', startTime: 2500 });
+		expect(gameManager.bonusMultiplier).toBe(15);
+	});
+});

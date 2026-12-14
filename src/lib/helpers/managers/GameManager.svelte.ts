@@ -471,7 +471,8 @@ export class GameManager {
 
 	addPowerUp(powerUp: PowerUp) {
 		const newPowerUp = { ...powerUp, startTime: powerUp.startTime || this.clock() };
-		this.activePowerUps = [...this.activePowerUps, newPowerUp];
+		/** A power-up of a type already running restarts it rather than stacking a copy: copies multiply, and long durations kept dozens alive. */
+		this.activePowerUps = [...this.activePowerUps.filter(({ name }) => name !== powerUp.name), newPowerUp];
 		this.powerUpsCollected++;
 		this.dailyStats.powerUpsCollected++;
 		if (!this.features[FeatureTypes.STABLE_BONUS_CLICK]) this.lastInteractionTime = this.clock();
