@@ -2,18 +2,15 @@ import { instancedBufferAttribute, length, max, mix, oneMinus, smoothstep, uv } 
 import { AdditiveBlending, Color, InstancedBufferAttribute, MathUtils, type Node, PointsNodeMaterial, type Sprite, Vector3 } from 'three/webgpu';
 import { apparentMagnitude, directionFrom, type NearbyStar, SOL, starColor } from '#data/stars.js';
 import { realism, skyLight } from './shading.js';
-import { instancedSprite } from './sky.js';
 import { STAR_DISTANCE } from './space.js';
+import { instancedSprite } from './sprites.js';
 
-/** Real naked-eye limit: a fainter star only resolves zoomed in, like the telescope-era objects. */
+/** A fainter star only resolves zoomed in, like the telescope-era objects. */
 const NAKED_EYE_MAGNITUDE = 6;
-/** Sprite side in px of the faintest and of the brightest chart target. */
+/** Sprite side in px of the faintest and brightest target. */
 const SIZE = [16, 26] as const;
 
-/**
- * A nearby star the player measures at the reticle, a third kind of target next to the bodies and the nebulae. `from` is the star the sky is
- * seen from, the Sun by default: the direction and the brightness are those of that sky.
- */
+/** A nearby star measured at the reticle, a third target kind next to bodies and nebulae. Direction and brightness are those of the sky seen `from` a star (the Sun by default). */
 export class ChartStar {
 	readonly direction: Vector3;
 	/** A measured star stays observable: the manager picks the next target and refuses a repeat. */
@@ -29,14 +26,13 @@ export class ChartStar {
 	}
 }
 
-/** Where a chart star is on the screen, in client px. */
+/** In client px. */
 export interface ChartSpot {
 	id: string;
 	x: number;
 	y: number;
 }
 
-/** The spot closest to a point and within `radius` px of it, null when none is. */
 export function nearestChartStar(spots: readonly ChartSpot[], x: number, y: number, radius: number): ChartSpot | null {
 	let nearest: ChartSpot | null = null;
 	let nearestDistance = radius;
@@ -49,16 +45,12 @@ export function nearestChartStar(spots: readonly ChartSpot[], x: number, y: numb
 	return nearest;
 }
 
-/**
- * The chart targets in one instanced draw call, static in the sky group so a frame costs nothing extra. They are drawn far larger and
- * brighter than their magnitude gives, with a halo and four rays: the player has to pick each one out of the thousands of the random field,
- * where a star drawn to scale is one more dot. The faintest still gets `SIZE[0]`, the brightest `SIZE[1]`.
- */
+/** Drawn far larger and brighter than their magnitude, with a halo and four rays: a star to scale is one more dot among the thousands of the random field. */
 export function chartStarField(stars: readonly ChartStar[]): Sprite {
 	const data = new Float32Array(stars.length * 4);
 	const tints = new Float32Array(stars.length * 3);
 	stars.forEach(({ direction, from, star }, i) => {
-		/** 1 for Sirius down to 0 at the naked-eye limit and beyond. */
+		/** 1 for Sirius down to 0 at the naked-eye limit. */
 		const prominence = MathUtils.clamp((NAKED_EYE_MAGNITUDE - apparentMagnitude(star, from)) / 7.5, 0, 1);
 		const point = direction.clone().multiplyScalar(STAR_DISTANCE);
 		data.set([point.x, point.y, point.z, MathUtils.lerp(SIZE[0], SIZE[1], prominence)], i * 4);
@@ -73,7 +65,7 @@ export function chartStarField(stars: readonly ChartStar[]): Sprite {
 	const ray = (along: Node<'float'>, across: Node<'float'>) => oneMinus(smoothstep(0, 0.02, across.abs())).mul(oneMinus(smoothstep(0.03, 0.5, along.abs())));
 	const material = new PointsNodeMaterial({ blending: AdditiveBlending, depthWrite: false, sizeAttenuation: false, transparent: true });
 	material.positionNode = star.xyz;
-	/** The realistic lighting draws every star as a pinpoint: the targets shrink and lose their rays there, and keep their halo. */
+	/** The realistic lighting draws pinpoints: targets shrink and lose their rays but keep the halo. */
 	material.sizeNode = star.w.mul(mix(1, 0.6, realism));
 	material.colorNode = tint.mul(skyLight(star.xyz));
 	material.opacityNode = max(

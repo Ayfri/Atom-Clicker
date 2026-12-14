@@ -37,7 +37,7 @@ import {
 	PlaneGeometry,
 	PointsNodeMaterial,
 	SphereGeometry,
-	Sprite,
+	type Sprite,
 	type Vector3,
 } from 'three/webgpu';
 import { COSMOS_OBJECTS_BY_ID, type CosmosObject, skySight } from '#data/cosmos.js';
@@ -45,6 +45,7 @@ import { SITE_IDS, SITES } from '#data/sites.js';
 import { DEEP_SKY } from './nebulae.js';
 import { darkSky, realism, skyLight } from './shading.js';
 import { DEEP_SKY_DISTANCE, EARTH_POLE, galactic, ORIGIN, SKY_DISTANCE, STAR_DISTANCE } from './space.js';
+import { instancedSprite } from './sprites.js';
 
 const STAR_COUNT = 3500;
 const FAINT_STAR_COUNT = 14_000;
@@ -52,18 +53,11 @@ const FAINT_STAR_MAGNITUDES = [8, 17] as const;
 /** The random bright field stays under the chart stars the player has to pick out of it. */
 const STAR_FIELD_GAIN = 0.85;
 
-/** Random galactic latitude in degrees, a `band` share of them crowding the Milky Way's plane within about `spread` degrees. */
+/** Galactic latitude in degrees, a `band` share of them crowding the Milky Way's plane within about `spread` degrees. */
 const starLatitude = (band: number, spread: number) =>
 	Math.random() < band ? (Math.random() + Math.random() + Math.random() - 1.5) * spread : Math.asin(Math.random() * 2 - 1) * MathUtils.RAD2DEG;
 
-export const instancedSprite = (material: PointsNodeMaterial, count: number) => {
-	const sprite = new Sprite(material);
-	sprite.count = count;
-	sprite.frustumCulled = false;
-	return sprite;
-};
-
-/** The bright field in one instanced draw call, `sight` runs from 0 (brightest stars only) to 1 (whole field). */
+/** `sight` runs from 0 (brightest stars only) to 1 (whole field). */
 function starField(sight: Node<'float'>) {
 	const data = new Float32Array(STAR_COUNT * 4);
 	const tints = new Float32Array(STAR_COUNT * 3);
@@ -80,9 +74,9 @@ function starField(sight: Node<'float'>) {
 	}
 	const star = instancedBufferAttribute<'vec4'>(new InstancedBufferAttribute(data, 4), 'vec4');
 	const tint = instancedBufferAttribute<'vec3'>(new InstancedBufferAttribute(tints, 3), 'vec3');
-	/** Twinkling comes from the Earth's air, the realistic lighting holds stars steady. */
+	/** Twinkling is the Earth's air, the realistic lighting holds stars steady. */
 	const twinkle = mix(sin(time.mul(star.w.mul(1.3).add(0.5)).add(star.x.mul(0.37))).mul(0.2).add(0.85), 0.85, realism);
-	/** The ~2% brightest stars get a bigger sprite with a faint four-point sparkle, in the realistic lighting every star is a plain pinpoint. */
+	/** The ~2% brightest stars get a bigger sprite with a four-point sparkle, none in the realistic lighting. */
 	const sparkle = smoothstep(3.2, 3.4, star.w).mul(oneMinus(realism));
 	const offset = uv().sub(0.5);
 	const disc = oneMinus(smoothstep(0.08, 0.18, length(offset).mul(mix(1, 3, sparkle))));
@@ -91,16 +85,15 @@ function starField(sight: Node<'float'>) {
 	const material = new PointsNodeMaterial({ blending: AdditiveBlending, depthWrite: false, sizeAttenuation: false, transparent: true });
 	material.positionNode = star.xyz;
 	material.sizeNode = star.w.mul(mix(mix(1.8, 6, sparkle), 1.3, realism));
-	/** A star shows once the sight reaches its brightness, the faint majority last. */
 	const seen = smoothstep(mix(2.5, 0.7, sight), mix(2.8, 1, sight), star.w);
-	/** Real brightness spreads far wider than the cartoon's: a handful stand out, most are barely there. */
+	/** Real brightness spreads far wider than the cartoon's. */
 	const brightness = mix(star.w.mul(0.3).add(0.35), pow(star.w.div(3.6), 3).mul(1.6), realism);
 	material.colorNode = tint.mul(twinkle).mul(brightness).mul(seen).mul(STAR_FIELD_GAIN).mul(skyLight(star.xyz));
 	material.opacityNode = max(disc, ray(offset.x, offset.y).add(ray(offset.y, offset.x)).mul(sparkle));
 	return instancedSprite(material, STAR_COUNT);
 }
 
-/** Faint stars, plain dots each showing once the limit passes its magnitude. Counts triple per magnitude, the faintest crowd the Milky Way. */
+/** Plain dots, each showing once the limit passes its magnitude. Counts triple per magnitude, the faintest crowd the Milky Way. */
 function faintStars(limit: Node<'float'>) {
 	const [brightest, faintest] = FAINT_STAR_MAGNITUDES;
 	const data = new Float32Array(FAINT_STAR_COUNT * 4);
@@ -113,7 +106,6 @@ function faintStars(limit: Node<'float'>) {
 	const material = new PointsNodeMaterial({ blending: AdditiveBlending, depthWrite: false, sizeAttenuation: false, transparent: true });
 	material.positionNode = star.xyz;
 	material.sizeNode = float(2);
-	/** Dimmer the fainter, the brightest of them stay under the faintest of the bright field. */
 	const glow = mix(0.45, 0.18, star.w.sub(brightest).div(faintest - brightest));
 	material.colorNode = color('#dfe6ff').mul(glow).mul(smoothstep(star.w.sub(0.3), star.w.add(0.7), limit)).mul(skyLight(star.xyz));
 	material.opacityNode = oneMinus(smoothstep(0.15, 0.5, length(uv().sub(0.5))));
@@ -122,16 +114,14 @@ function faintStars(limit: Node<'float'>) {
 
 const span = (degrees: number) => 2 * DEEP_SKY_DISTANCE * Math.tan(MathUtils.degToRad(degrees) / 2);
 
-/** Own clock for the deep-sky animations, TSL's `time` keeps running while the scene pauses. Wrapped every hour so floats stay precise. */
+/** TSL's `time` keeps running while the scene pauses, so the deep-sky animations have their own clock, wrapped hourly for float precision. */
 const skyClock = uniform(0);
-/** 1 for the deep-sky animations, eased to 0 under reduced motion. */
 const skyMotion = uniform(1);
 
 /** A deep-sky object the player discovers: a faint smudge until then, resolved into its drawing as `reveal` rises. */
 export class Nebula {
-	/** Field of view that frames it with some sky around it. */
 	readonly fov: number;
-	/** Half its drawn width, for the pointer picking. */
+	/** Half its drawn width, for picking. */
 	readonly radius: number;
 	readonly reveal = uniform(0);
 	/** Seconds since the discovery started, -1 when not resolving. */
@@ -139,7 +129,6 @@ export class Nebula {
 
 	constructor(
 		readonly object: CosmosObject,
-		/** The same from anywhere in the scene, it is that far. */
 		readonly direction: Vector3,
 		width: number,
 		public discovered: boolean,
@@ -154,7 +143,6 @@ export class Nebula {
 		this.revealTime = 0;
 	}
 
-	/** Same pace as a body condensing. */
 	updateReveal(dt: number) {
 		this.revealTime += dt;
 		this.reveal.value = MathUtils.clamp((this.revealTime - 0.6) / 1.4, 0, 1);
@@ -162,7 +150,7 @@ export class Nebula {
 	}
 }
 
-/** One flat glow per deep-sky object, faded by the eased limit. A discoverable one is a smudge until resolved, flaring cyan halfway like Saturn's rings. */
+/** A discoverable object is a smudge until resolved, flaring cyan halfway like Saturn's rings. */
 function deepSky(limit: Node<'float'>, discovered: readonly string[], albedo: (id: string) => Node<'vec3'>) {
 	return DEEP_SKY.map(({ angle, animate, at, discovery, id, magnitude, size }) => {
 		const p = uv().sub(0.5).mul(2);
@@ -181,21 +169,18 @@ function deepSky(limit: Node<'float'>, discovered: readonly string[], albedo: (i
 		mesh.position.copy(galactic(...at)).multiplyScalar(DEEP_SKY_DISTANCE);
 		mesh.up.copy(EARTH_POLE);
 		mesh.lookAt(ORIGIN);
-		/** Seen from inside the sky with north up, +x points west, a position angle of 270°, and angles turn counterclockwise. */
+		/** Seen from inside the sky with north up, +x points west (position angle 270°) and angles turn counterclockwise. */
 		mesh.rotateZ(MathUtils.degToRad(angle + 90));
 		return { magnitude, mesh, nebula };
 	});
 }
 
-/** Cells per radian of each zoom star layer, every one three times finer than the last. */
+/** Cells per radian of each zoom star layer. */
 const ZOOM_STAR_LAYERS = [400, 1200, 3600, 10_800] as const;
 /** A layer shows once its cells span this many CSS pixels, fully at the second. */
 const ZOOM_STAR_CELL = [5, 14] as const;
 
-/**
- * Stars too many to store, drawn from the view direction alone: one candidate per cell of a 3D grid, a few lit, in layers whose cells
- * shrink threefold and fade in once they span a few pixels. Crowded along the Milky Way's `band`, `pixel` is the angle a CSS pixel covers.
- */
+/** Stars too many to store, drawn from the view direction alone: one candidate per 3D grid cell, a few lit, each layer fading in once its cells span a few pixels. */
 function zoomStars(pixel: Node<'float'>, band: Node<'float'>) {
 	const direction = positionLocal.normalize();
 	return ZOOM_STAR_LAYERS.reduce<Node<'vec3'>>((sum, scale) => {
@@ -212,8 +197,11 @@ function zoomStars(pixel: Node<'float'>, band: Node<'float'>) {
 	}, vec3(0));
 }
 
-/** The Milky Way rises out of the dark from 30% of the sight, slowly at first. */
+/** The Milky Way rises from 30% of the sight, slowly at first. */
 const milkyGlow = (limit: number) => Math.max(0, (skySight(limit) - 0.3) / 0.7) ** 2;
+
+/** Moves `value` a share `rate` (at most 1) of the way to `goal`, and onto it once within a thousandth. */
+const approach = (value: number, goal: number, rate: number) => (Math.abs(goal - value) < 1e-3 ? goal : value + (goal - value) * Math.min(1, rate));
 
 const RING_FADE = 0.6;
 /** Smallest ring in CSS px, the Crab is a few pixels wide in the overview. */
@@ -221,7 +209,7 @@ const RING_MIN_SIZE = 28;
 /** Ring radius against the sprite's half size: the sprite is 1.25 times the object, so the ring lands on its edge. */
 const RING_RADIUS = 0.8;
 
-/** A thin ring on each deep-sky object whose source is forging, drawn at a fixed screen width however far the view is zoomed. */
+/** A ring on each deep-sky object whose source is forging, at a fixed screen width at any zoom. */
 class SiteRings {
 	readonly sprite: Sprite;
 	readonly #attribute: InstancedBufferAttribute;
@@ -255,13 +243,11 @@ class SiteRings {
 		/** Distance from the ring in CSS px: the line stays about 1.5 px wide at any sprite size. */
 		const away = length(uv().sub(0.5)).mul(2).sub(RING_RADIUS).abs().mul(size).mul(0.5);
 		material.opacityNode = oneMinus(smoothstep(0.5, 1.5, away)).mul(ring.w).mul(0.6);
-		this.sprite = new Sprite(material);
-		this.sprite.count = rings.length;
-		this.sprite.frustumCulled = false;
+		this.sprite = instancedSprite(material, rings.length);
 		this.sprite.visible = false;
 	}
 
-	/** Rings the given sources: the ones newly shown fade in from nothing, the removed ones go at once. */
+	/** New rings fade in, removed ones go at once. */
 	set(sites: readonly string[]) {
 		const still = prefersReducedMotion.current;
 		this.#active = false;
@@ -276,7 +262,7 @@ class SiteRings {
 		this.show();
 	}
 
-	/** Drawn at all only with a ring to show, `all` draws it anyway so its shader compiles. */
+	/** `all` draws it without a ring so its shader compiles. */
 	show(all = false) {
 		this.sprite.visible = all || (this.#active && !this.#observing);
 	}
@@ -311,13 +297,11 @@ export class Sky {
 	readonly #dome: Mesh;
 	readonly #faint: Sprite;
 	#high = true;
-	/** Limiting magnitude, eased toward `#goal`. */
 	readonly #limit = uniform(0);
 	#goal: number;
 	/** Milky Way brightness, eased far slower than the limit: a new instrument raises the limit by several magnitudes at once. */
 	readonly #milky = uniform(0);
 	readonly #pixel = uniform(1);
-	/** Share of the bright field and Milky Way shown at the eased limit, see `skySight`. */
 	readonly #sight = uniform(0);
 	readonly #stars: Sprite;
 	/** Off while even the widest layer's cells are too small to show, so the overview never pays for them. */
@@ -357,7 +341,6 @@ export class Sky {
 		this.#zoomStars.visible = this.#high && this.#pixel.value * ZOOM_STAR_LAYERS[0] * ZOOM_STAR_CELL[0] < 1;
 	}
 
-	/** Low quality drops the Milky Way and the zoom stars, and keeps a quarter of the stars. */
 	setQuality(high: boolean) {
 		this.#high = high;
 		this.#dome.visible = high;
@@ -379,12 +362,9 @@ export class Sky {
 		if (!still) skyClock.value = (skyClock.value + dt) % 3600;
 		skyMotion.value = still ? Math.max(0, skyMotion.value - dt * 2) : Math.min(1, skyMotion.value + dt * 2);
 		this.rings.update(dt);
-		const glow = milkyGlow(this.#goal);
-		const left = glow - this.#milky.value;
-		if (left !== 0) this.#milky.value = Math.abs(left) < 1e-3 ? glow : this.#milky.value + left * Math.min(1, dt * 0.25);
+		this.#milky.value = approach(this.#milky.value, milkyGlow(this.#goal), dt * 0.25);
 		if (this.#limit.value === this.#goal) return;
-		const gap = this.#goal - this.#limit.value;
-		this.#limit.value = Math.abs(gap) < 1e-3 ? this.#goal : this.#limit.value + gap * Math.min(1, dt * 1.2);
+		this.#limit.value = approach(this.#limit.value, this.#goal, dt * 1.2);
 		this.#sight.value = skySight(this.#limit.value);
 		this.showDepth();
 	}

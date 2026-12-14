@@ -6,26 +6,21 @@ import { loadShipOcclusion } from './shipOcclusion.js';
 
 export type ShipParts = Readonly<Record<PartId, number>>;
 
-/** Over half an Earth radius, far out of scale on purpose so the ship can be seen next to the Earth. */
+/** Far out of scale on purpose, so the ship can be seen next to the Earth. */
 export const SHIP_LENGTH = 0.75;
-/** Angles around the ship's axis (0 is +Y, a quarter turn is +Z) of the parts that sit between the axes. */
+/** Angles around the ship's axis (0 is +Y, a quarter turn +Z) of the parts between the axes. */
 const DIAGONALS = [1, 3, 5, 7].map(i => (i * Math.PI) / 4);
 const AXES = [0, 1, 2, 3].map(i => i * QUARTER_TURN);
 
-/**
- * Faces of the model never lie in the same plane: where two parts meet, one ends a few thousandths of the ship's length inside the other
- * (`SINK`) or stops short of it, because two coplanar faces flicker against each other, the wireframe lines included.
- */
+/** Where two parts meet, one ends this far inside the other (or stops short): coplanar faces and wireframe lines flicker against each other. */
 const SINK = 0.01;
 
-/** Shock absorbers from inside the pusher plate to inside the pulse unit magazine. */
 const absorbers = () =>
 	AXES.map(angle => {
 		const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
 		return strut(new Vector3(-0.49, 0.25 * cos, 0.25 * sin), new Vector3(-0.28, 0.105 * cos, 0.105 * sin));
 	});
 
-/** The control rods stand around the magazine, between the angles of the absorbers, from inside the shadow shield to a ring at their free end. */
 const controlRods = () => [
 	...[0, 1, 2, 3, 4, 5, 6, 7].map(i => {
 		const angle = QUARTER_TURN / 4 + (i * Math.PI) / 4;
@@ -34,23 +29,18 @@ const controlRods = () => [
 	accented(new CylinderGeometry(0.17, 0.17, 0.008, RADIAL, 1, true).rotateZ(-QUARTER_TURN).translate(-0.29, 0, 0)),
 ];
 
-/**
- * A square frame of the truss at `x`. Its z bars are thinner and shorter than its y bars, so the two never share a face where they cross
- * at the corners.
- */
+/** A square frame of the truss at `x`, its z bars thinner and shorter than the y bars so they never share a face at the corners. */
 const frame = (x: number) => [0.04, -0.04].flatMap(offset => [new BoxGeometry(0.008, 0.092, 0.008).translate(x, 0, offset), new BoxGeometry(0.006, 0.008, 0.084).translate(x, offset, 0)]);
 
-/** Core and longerons from inside the shield cone to inside the cabin, joined by the frames. */
 const truss = () => [
 	rod(0.012, -0.03, 0.3 + SINK, 8),
 	...DIAGONALS.map(angle => rod(0.007, 0, 0.3 + SINK, 4).translate(0, 0.057 * Math.cos(angle), 0.057 * Math.sin(angle))),
 	...[0.09, 0.17, 0.25].flatMap(frame),
 ];
 
-/** Rotates a piece of the dish from its own axis (+X, the way it faces) to the dish's place on top of the mast, tilted a little toward the nose. */
+/** Moves a piece of the dish from its own axis (+X, the way it faces) to the top of the mast, tilted toward the nose. */
 const dished = (geometry: BufferGeometry) => geometry.rotateZ(QUARTER_TURN - 0.4).translate(0.34, 0.2, 0);
 
-/** A shell with a hollow face, a feed on a rod in front and a mast down to the cabin. */
 const dish = () => [
 	new CylinderGeometry(0.008, 0.008, 0.138, 8).translate(0.34, 0.134, 0),
 	dished(
@@ -69,18 +59,13 @@ const dish = () => [
 	accented(dished(new SphereGeometry(0.009, 8, 5).translate(0.078, 0, 0))),
 ];
 
-/** A generator on the end of the boom, `side` is 1 or -1, its cooling fins in the accent color. */
+/** `side` is 1 or -1. */
 const generator = (side: number) => [
 	new CylinderGeometry(0.026, 0.026, 0.09, 12).translate(0.06, side * 0.3, 0),
 	...[0.27, 0.3, 0.33].map(y => accented(new CylinderGeometry(0.048, 0.048, 0.006, 12).translate(0.06, side * y, 0))),
 ];
 
-/**
- * An Orion-style nuclear pulse ship, 1 long in its own space with the nose toward +X, scaled to `SHIP_LENGTH` by the group. Back to
- * front: the pusher `plate`, the `pulse` magazine with its `rods`, the `shadow` and `shield` discs, then the `truss` that carries
- * everything else up to the `cabin`. Each part is built on its own, along the axis that reads best, and painted in its own colors:
- * tungsten, lead and carbon for the drive, white and aluminium for the crew, gold foil on the battery bank and the telescope.
- */
+/** An Orion-style nuclear pulse ship, 1 long in its own space with the nose toward +X, scaled to `SHIP_LENGTH` by the group. Each part is built on its own, along the axis that reads best. */
 export class Starship {
 	readonly group = new Group();
 	readonly parts: Readonly<Record<PartId, Buildable>> = {
@@ -211,9 +196,8 @@ export class Starship {
 		truss: new Buildable(truss(), 'x', { accent: '#7f8691', base: '#b6bcc5', gloss: 0.6 }),
 	};
 
-	/** Middle of the ship's bounding box, in the group's parent space while the group is at the origin and unturned, scaled like the ship. */
+	/** Middle of the bounding box in the group's parent space while the group is at the origin and unturned, scaled like the ship. */
 	readonly center = new Vector3();
-	/** Radius of the sphere around `center` that holds the whole ship. */
 	readonly radius: number;
 
 	constructor() {
@@ -225,10 +209,7 @@ export class Starship {
 		loadShipOcclusion(PART_IDS.map(id => this.parts[id].mesh.geometry));
 	}
 
-	/**
-	 * Shows only the first parts of `PART_IDS`, `share` of them rounded up: 0 shows none and 1 shows the whole ship. Only hides, a part
-	 * keeps its own build progress.
-	 */
+	/** Shows the first `share` of `PART_IDS` (rounded up). Only hides, a part keeps its build progress. */
 	reveal(share: number) {
 		const shown = Math.ceil(share * PART_IDS.length);
 		PART_IDS.forEach((id, index) => (this.parts[id].group.visible = index < shown));

@@ -41,7 +41,7 @@ import { SUN_RADIUS } from './space.js';
 
 const CORONA_REACH = 2.8;
 
-/** `masks` reads the baked flow and cells, two reads drifting apart in longitude stand in for the live noise moving through the surface. */
+/** Two baked reads drifting apart in longitude stand in for the live noise moving through the surface. */
 function sunMaterial(masks: Texture | null, gain: Node<'float'>, tint: Node<'color'>) {
 	const [flow, blobs] = masks
 		? [texture(masks, uv().add(vec2(time.mul(0.0015), 0))).r, texture(masks, uv().add(vec2(time.mul(-0.002), 0))).g]
@@ -51,19 +51,19 @@ function sunMaterial(masks: Texture | null, gain: Node<'float'>, tint: Node<'col
 			];
 	const surface = mix(mix(color('#fff4dc'), color('#fffdf6'), flow), color('#ffe4ad'), blobs.mul(0.35));
 	const material = new MeshBasicNodeMaterial();
-	/** Near white with a warm limb, past ~2x the neutral tone mapping washes the disc out, the glow comes from the corona and bloom. */
+	/** Past ~2x the neutral tone mapping washes the disc out, so the glow comes from the corona and bloom. */
 	material.colorNode = mix(surface, color('#ffc88a'), smoothstep(0.6, 0.98, fresnel)).mul(gain).mul(tint);
 	return material;
 }
 
-/** Cartoon corona on one camera-facing sprite: an inner corona hugging the limb, drifting solar wind streamers and a thin halo ring. */
+/** Cartoon corona on one camera-facing sprite. */
 function coronaSprite(right: Node<'vec3'>, up: Node<'vec3'>, rays: Node<'float'>, tint: Node<'color'>) {
 	const offset = uv().sub(0.5).mul(2);
 	const radius = length(offset).mul(CORONA_REACH);
 	const above = max(radius.sub(1), 0);
-	/** Each pixel's direction from the Sun in the world, so the rays reshape as the camera moves, read on the screen they stuck to it. */
+	/** Directions in the world, not on screen: screen-space rays stuck to the camera. */
 	const direction = right.mul(offset.x).add(up.mul(offset.y)).div(max(length(offset), 1e-4));
-	/** Rays from plane waves bent by slower drifting waves, with pulses running outward. Far cheaper than noise, the sprite can cover the screen. */
+	/** Plane waves bent by slower ones: far cheaper than noise, and the sprite can cover the screen. */
 	const along = (x: number, y: number, z: number) => dot(direction, vec3(new Vector3(x, y, z).normalize()));
 	const wave = (rays: Node<'float'>, bend: Node<'float'>, drift: number) => sin(rays.add(sin(bend.add(time.mul(drift))).mul(1.6))).mul(0.5).add(0.5);
 	const wide = smoothstep(0.3, 1, wave(along(1, 0.3, -0.5).mul(10), along(-0.2, 1, 0.4).mul(3), 0.11));
@@ -75,7 +75,7 @@ function coronaSprite(right: Node<'vec3'>, up: Node<'vec3'>, rays: Node<'float'>
 	const ring = oneMinus(smoothstep(0, max(fwidth(radius).mul(1.5), 0.05), radius.sub(1.35).abs())).mul(0.12);
 	const fade = oneMinus(smoothstep(CORONA_REACH * 0.7, CORONA_REACH, radius));
 	const material = new SpriteNodeMaterial({ blending: AdditiveBlending, depthWrite: false, transparent: true });
-	/** A real corona only shows in a total eclipse, the realistic lighting fades it out. */
+	/** A real corona only shows in a total eclipse. */
 	material.colorNode = mix(color('#ffe6bd'), color('#fff8ec'), inner)
 		.mul(inner.mul(0.55).add(streamers.mul(0.22)).add(ring))
 		.mul(fade)
@@ -86,7 +86,7 @@ function coronaSprite(right: Node<'vec3'>, up: Node<'vec3'>, rays: Node<'float'>
 	return sprite;
 }
 
-/** Stands in for bloom around the Sun: a bright halo hugging the disc and a faint warm wash spreading far past it. */
+/** Stands in for bloom around a Sun too small for it. */
 function sunGlowSprite(strength: Node<'float'>, tint: Node<'color'>) {
 	const fade = saturate(oneMinus(length(uv().sub(0.5)).mul(2)));
 	const material = new SpriteNodeMaterial({ blending: AdditiveBlending, depthWrite: false, transparent: true });
@@ -98,24 +98,24 @@ function sunGlowSprite(strength: Node<'float'>, tint: Node<'color'>) {
 
 interface SunOptions {
 	radius?: number;
-	/** Multiplies the disc, the corona and the glow: the color of another star. */
+	/** The color of another star. */
 	tint?: ColorRepresentation;
 }
 
 export class Sun {
 	readonly group = new Group();
 	readonly radius: number;
-	/** The camera's right and up axes in the world, the corona's rays are laid out with them. */
+	/** The camera's axes in the world, which the corona's rays are laid out with. */
 	readonly #cameraRight = uniform(new Vector3(1, 0, 0));
 	readonly #cameraUp = uniform(new Vector3(0, 1, 0));
-	/** The corona's rays, faded out on a far Sun where they are thinner than a pixel and flickered as the camera moved. */
+	/** Faded out on a far Sun, where rays thinner than a pixel flickered. */
 	readonly #rays = uniform(1);
 	readonly #tint = uniform(new Color());
 	readonly #corona = coronaSprite(this.#cameraRight, this.#cameraUp, this.#rays, this.#tint);
 	readonly #gain = uniform(1.7);
 	readonly #glowStrength = uniform(1);
 	readonly #glow = sunGlowSprite(this.#glowStrength, this.#tint);
-	/** The Sun's radius on screen at the last frame, in CSS pixels. */
+	/** Radius on screen at the last frame, in CSS pixels. */
 	#pixels = 0;
 
 	constructor(masks: Texture | null, { radius = SUN_RADIUS, tint = 0xffffff }: SunOptions = {}) {
@@ -129,11 +129,7 @@ export class Sun {
 		this.#corona.visible = shown;
 	}
 
-	/**
-	 * A Sun a few pixels wide flickered through the half resolution bloom as it slid across pixels: under ~16 px it dims below the bloom
-	 * threshold and the smooth glow sprite takes over. Returns whether the Sun's size changed since the last frame, the bloom has to be
-	 * redrawn meanwhile or a stale halo pulses.
-	 */
+	/** A Sun a few pixels wide flickered in the half resolution bloom: under ~16 px it dims below the threshold and the glow sprite takes over. Returns whether its size changed, the bloom must redraw then or a stale halo pulses. */
 	fit(camera: PerspectiveCamera, height: number, bloom: boolean) {
 		this.#cameraRight.value.setFromMatrixColumn(camera.matrixWorld, 0);
 		this.#cameraUp.value.setFromMatrixColumn(camera.matrixWorld, 1);
@@ -142,7 +138,7 @@ export class Sun {
 		sunView.direction.value.copy(camera.position).negate().divideScalar(distance);
 		sunView.inner.value = Math.cos(angle);
 		sunView.outer.value = Math.cos(angle * 1.04);
-		/** ~25° to the whole sky from the Earth, 3.5° to 26° from seven times farther. The inner angle stays under 180° so the two never meet up close. */
+		/** The inner angle stays under 180° so the two halos never meet up close. */
 		sunView.haloInner.value = Math.cos(Math.min(Math.PI * 0.95, angle * 6));
 		sunView.haloOuter.value = Math.cos(Math.min(Math.PI, angle * 45));
 		const halfHeight = distance * Math.tan(MathUtils.degToRad(camera.fov) / 2);

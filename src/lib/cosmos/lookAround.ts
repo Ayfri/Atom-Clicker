@@ -1,29 +1,24 @@
 import { MathUtils, type PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { ZOOM_EASE } from './orbitRig.js';
 
-/** Highest the player can look up or down, a pitch of 90 degrees would flip the view. */
+/** A pitch of 90 degrees would flip the view. */
 export const MAX_PITCH = 1.45;
 
 export const direction = (yaw: number, pitch: number, out: Vector3) => out.setFromSphericalCoords(1, Math.PI / 2 - pitch, yaw);
 
-/**
- * A camera that stands in one place and turns on the spot, at the eyepiece, on a nebula or in a colony's sky: a drag looks around like
- * grabbing the sky, a wheel or a pinch narrows the field of view, which eases toward `fovGoal`.
- */
+/** A camera that turns on the spot (eyepiece, nebula, colony sky): a drag grabs the sky, a wheel or pinch narrows the field of view, easing toward `fovGoal`. */
 export class LookAround {
 	fovGoal: number;
 	pitch = 0;
 	yaw = 0;
 
 	readonly #aim = new Vector3();
-	/** The fingers and the mouse button held down, which turn the view or zoom it. */
 	readonly #pointers = new Map<number, { x: number; y: number }>();
 
 	constructor(fovGoal: number) {
 		this.fovGoal = fovGoal;
 	}
 
-	/** Eases the field of view, then stands the camera on `position` looking along the yaw and pitch. */
 	apply(camera: PerspectiveCamera, position: Vector3, dt: number) {
 		if (Math.abs(this.fovGoal - camera.fov) > 1e-3) {
 			camera.fov += (this.fovGoal - camera.fov) * (1 - Math.exp(-dt * ZOOM_EASE));

@@ -4,19 +4,19 @@ export type BenchScenario = 'home' | 'jupiter' | 'saturn' | 'sky' | 'sun' | 'sys
 
 /** Rendering switches the benchmark compares, `DEFAULT_TUNING` is what players get. */
 export interface CosmosTuning {
-	/** Size of the bloom buffers against the canvas, 0 turns bloom off. */
+	/** Bloom buffer size against the canvas, 0 turns bloom off. */
 	bloom: number;
 	/** Bloom is redrawn every N frames and reused in between: its passes cost far more CPU time than the scene's objects. */
 	bloomEvery: number;
-	/** The overview renders at 30 fps while the player isn't touching it. */
+	/** The overview renders at 30 fps while untouched. */
 	idleCap: boolean;
 	pixelRatio: number;
 }
 
 interface BenchTarget {
-	/** What players get, every variant applies over it. */
+	/** Every variant applies over it. */
 	defaults: CosmosTuning;
-	/** Runs or stops the scene's own animation loop, with its clock and idle cap. */
+	/** The scene's own animation loop, with its clock and idle cap. */
 	loop: (on: boolean) => void;
 	render: () => void;
 	renderer: WebGPURenderer;
@@ -28,20 +28,20 @@ interface BenchTarget {
 interface BenchExperiment {
 	name: string;
 	scenarios: readonly BenchScenario[];
-	/** Applied over the defaults, the first one is the baseline. */
+	/** The first one is the baseline. */
 	variants: Readonly<Record<string, Partial<CosmosTuning>>>;
 }
 
 export interface BenchOptions {
-	/** Experiment names, `idle` compares the real loop with and without the idle cap. */
+	/** `idle` compares the real loop with and without the idle cap. */
 	experiments: readonly string[];
 	frames: number;
 	idleSeconds: number;
-	/** Variants run in a rotated order each round, so clock boosts and heat land on every one of them alike. */
+	/** Variants rotate order each round so clock boosts and heat land on all alike. */
 	rounds: number;
-	/** Multiplies every variant's pixel ratio, a fast GPU otherwise finishes most passes inside one timestamp step. */
+	/** Multiplies the pixel ratio: a fast GPU otherwise finishes most passes inside one timestamp step. */
 	scale: number;
-	/** Frames dropped after each switch, they absorb shader compiles and buffer resizes. */
+	/** Frames dropped after each switch, absorbing shader compiles and buffer resizes. */
 	warmup: number;
 }
 
@@ -54,7 +54,7 @@ const DEFAULT_OPTIONS: BenchOptions = { experiments: [...EXPERIMENTS.map(({ name
 
 /** Chrome floors GPU timestamps to 65.5 µs steps without WebGPU developer features: the median snaps to steps, the mean stays exact. */
 interface Stats {
-	/** Half width of the mean's 95% confidence interval. */
+	/** Half width of the 95% confidence interval of the mean. */
 	ci: number;
 	mean: number;
 	median: number;
@@ -64,16 +64,16 @@ interface Stats {
 
 interface Comparison extends Stats {
 	delta: number;
-	/** Rounds where the variant's mean beat the baseline's: a real gain wins nearly all of them. */
+	/** Rounds where the variant beat the baseline: a real gain wins nearly all. */
 	wins: string;
 }
 
 interface BenchRow {
-	/** Time to record and submit a frame, `performance.now()` is floored to 100 µs so it compares means too. */
+	/** `performance.now()` is floored to 100 µs, so this compares means too. */
 	cpu: Comparison;
 	experiment: string;
 	gpu: Comparison;
-	/** Mean GPU time of each render pass in call order: output, scene, then bloom. */
+	/** Mean GPU time per render pass: output, scene, then bloom. */
 	passes: number[];
 	scenario: string;
 	variant: string;
@@ -94,7 +94,6 @@ interface TimestampBackend {
 	timestampQueryPool: { render?: { timestamps: Map<string, number> } };
 }
 
-/** GPU time of each pass of every frame rendered since the last call. */
 async function gpuFrames(renderer: WebGPURenderer) {
 	await renderer.resolveTimestampsAsync('render');
 	const pool = (renderer.backend as unknown as TimestampBackend).timestampQueryPool.render;
@@ -109,10 +108,7 @@ async function gpuFrames(renderer: WebGPURenderer) {
 		.map(([, passes]) => passes.toSorted(([a], [b]) => a - b).map(([, ms]) => ms));
 }
 
-/**
- * Renders on the display's own pacing so the GPU runs at player clocks, and returns each frame's CPU time.
- * Chrome throttles an occluded window to ~1 fps while reporting it visible, which inflates every time.
- */
+/** Renders on the display's own pacing so the GPU runs at player clocks. Chrome throttles an occluded window to ~1 fps while reporting it visible, which inflates every time. */
 function renderFrames({ render, renderer }: BenchTarget, count: number) {
 	return new Promise<number[]>(resolve => {
 		const cpu: number[] = [];
@@ -130,7 +126,7 @@ function renderFrames({ render, renderer }: BenchTarget, count: number) {
 	});
 }
 
-/** Rotated each round and flipped every other one, so no variant always follows the same one. */
+/** So no variant always follows the same one. */
 const roundOrder = (names: readonly string[], round: number) => {
 	const rotated = names.map((_, i) => names[(i + round) % names.length]);
 	return round % 2 ? rotated.reverse() : rotated;
@@ -163,10 +159,7 @@ async function idleRun(target: BenchTarget, options: BenchOptions) {
 	return variants.map(variant => ({ gpuPerSecond: stats(samples.get(variant)!.gpu), rendered: stats(samples.get(variant)!.rendered), variant }));
 }
 
-/**
- * Times every variant of the chosen experiments on their fixed views with the GPU's own timestamps, and tables the results.
- * @example const { idle, rows } = await runBench(target, { experiments: ['bloom'], rounds: 4 });
- */
+/** @example const { idle, rows } = await runBench(target, { experiments: ['bloom'], rounds: 4 }); */
 export async function runBench(target: BenchTarget, overrides: Partial<BenchOptions> = {}) {
 	const options = { ...DEFAULT_OPTIONS, ...overrides };
 	const rows: BenchRow[] = [];

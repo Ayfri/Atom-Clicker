@@ -22,10 +22,10 @@ import {
 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 
-export interface DeepSkyObject {
+interface DeepSkyObject {
 	/** Position angle of the drawing's +x axis, its long axis, in degrees from the sky's north through east. */
 	angle: number;
-	/** Live change over the baked map, read at runtime only: `clock` runs in seconds, `motion` is 0 under reduced motion and 1 otherwise. */
+	/** Live change over the baked map: `clock` in seconds, `motion` 0 under reduced motion. */
 	animate?: (baked: Node<'vec3'>, p: Node<'vec2'>, clock: Node<'float'>, motion: Node<'float'>) => Node<'vec3'>;
 	/** Galactic longitude and latitude in degrees. */
 	at: readonly [number, number];
@@ -35,24 +35,23 @@ export interface DeepSkyObject {
 	draw: (p: Node<'vec2'>) => Node<'vec3'>;
 	/** Its catalogue number, the name of its baked map. */
 	id: string;
-	/** Integrated apparent magnitude, the object fades in as the sight passes it. */
+	/** Integrated apparent magnitude, the object fades in as the limit passes it. */
 	magnitude: number;
 	size: readonly [number, number];
 }
 
-/** Hydrogen alpha, the red-pink of emission nebulae, and doubly ionized oxygen, the teal of the hottest gas. */
+/** Hydrogen alpha, the red-pink of emission nebulae, and ionized oxygen, the teal of the hottest gas. */
 const HYDROGEN = '#ff4d70';
 const OXYGEN = '#7fe6d4';
 
 const noise = (p: Node<'vec2'>, scale: number, seed: number, octaves = 4) => mx_fractal_noise_float(vec3(p.mul(scale), seed), octaves, 2, 0.55);
 
-/** Fractal noise read through a second one, so gas curls into wisps and knots instead of round blobs: about 0 to 1. */
+/** Noise warped by a second one so gas curls into wisps instead of round blobs, about 0 to 1. */
 const gas = (p: Node<'vec2'>, scale: number, seed: number) => {
 	const warp = vec2(noise(p, scale * 0.6, seed, 3), noise(p, scale * 0.6, seed + 17, 3));
 	return saturate(noise(p.add(warp.mul(0.35 / scale)), scale, seed, 6).mul(0.7).add(0.5));
 };
 
-/** Thin bright strands along the zero lines of warped noise, `width` sets how thin. */
 const strands = (p: Node<'vec2'>, scale: number, seed: number, width: number) => {
 	const warp = vec2(noise(p, scale * 0.5, seed + 5, 3), noise(p, scale * 0.5, seed + 9, 3));
 	return oneMinus(smoothstep(0, width, noise(p.add(warp.mul(0.5 / scale)), scale, seed, 4).abs()));
@@ -64,28 +63,25 @@ const blob = (p: Node<'vec2'>, [x, y]: readonly [number, number], stretch: reado
 	return exp(dot(offset, offset).mul(-sharpness));
 };
 
-/** Stars of a cluster: a slice through 3D cells, so the dots come at uneven sizes and brightness, `size` in cells. */
+/** A slice through 3D cells, so the dots come at uneven sizes and brightness. */
 const cluster = (p: Node<'vec2'>, scale: number, seed: number, size: number) => pow(oneMinus(smoothstep(0, size, mx_worley_noise_float(vec3(p.mul(scale), seed)))), 3);
 
-/** Named stars as [x, y, brightness], drawn as sharp dots `size` wide. */
 const stars = (p: Node<'vec2'>, list: readonly (readonly [number, number, number])[], stretch: readonly [number, number], size: number) =>
 	list.reduce<Node<'float'>>((sum, [x, y, brightness]) => sum.add(blob(p, [x, y], stretch, 1 / size ** 2).mul(brightness)), float(0));
 
-/** The brightest galaxy and nebulae at their real places in the galactic frame, the small ones drawn a few times larger than life: true to size the Crab is a few pixels. */
+/** At their real places in the galactic frame, the small ones a few times larger than life: true to size the Crab is a few pixels. */
 export const DEEP_SKY: DeepSkyObject[] = [
 	{
-		/** Andromeda tilted 77° to us: a warm bulge, a cooler disc with dust-ring arms darker on the near side, pink knots, M32 and M110. */
 		angle: 215,
 		at: [121.17, -21.57],
 		discovery: ['andromeda', '#d6d4ea'],
 		draw: p => {
-			/** The plane is three times wider than tall, `sky` measures it in true angles and `disc` in the galaxy's own plane. */
+			/** The plane is three times wider than tall: `sky` measures true angles, `disc` the galaxy's own plane. */
 			const sky = p.mul(vec2(3, 1));
 			const disc = vec2(p.x, p.y.mul(1.08));
 			const radius = length(disc);
 			const angle = atan(disc.y, disc.x);
 			const bulge = exp(pow(length(sky).div(0.16), 0.75).mul(-2.4));
-			/** Arms wound so tight they read as rings, as its 77° tilt shows them, and none inside the bulge. */
 			const arms = cos(angle.mul(2).sub(log(max(radius, 0.05)).mul(9))).mul(0.5).add(0.5).mul(smoothstep(0.2, 0.38, radius));
 			const texture = gas(disc, 5, 31);
 			const near = smoothstep(-0.2, 0.4, p.y);
@@ -105,7 +101,7 @@ export const DEEP_SKY: DeepSkyObject[] = [
 		size: [4.2, 1.4],
 	},
 	{
-		/** The Orion Nebula, +x north and +y east: hydrogen wings around the teal Huygens region, the dark Fish's Mouth from the east, M43 north. */
+		/** +x is north and +y east. */
 		angle: 0,
 		at: [209.01, -19.38],
 		discovery: ['orion_nebula', '#d7b8d8'],
@@ -150,7 +146,6 @@ export const DEEP_SKY: DeepSkyObject[] = [
 		size: [1.4, 1.4],
 	},
 	{
-		/** The Lagoon Nebula: a dark dust lane crossing the glow, the bright Hourglass west of it and the young cluster NGC 6530 east. */
 		angle: 90,
 		at: [6.05, -1.2],
 		draw: p => {
@@ -171,11 +166,10 @@ export const DEEP_SKY: DeepSkyObject[] = [
 		size: [1.6, 0.8],
 	},
 	{
-		/** The Eagle Nebula's Pillars of Creation: three dust columns, the left one tallest, rims glowing where NGC 6611's stars boil them away. */
 		angle: 225,
 		at: [16.95, 0.79],
 		draw: p => {
-			/** Each pillar as its distance from its leaning, lumpy axis in widths, rounded over its head: 1 on its outline. */
+			/** Each pillar as its distance from its leaning, lumpy axis in widths: 1 on its outline. */
 			const pillars = (
 				[
 					[-0.18, 0.075, 0.42],
@@ -206,7 +200,6 @@ export const DEEP_SKY: DeepSkyObject[] = [
 		size: [1, 1],
 	},
 	{
-		/** The Crab Nebula, what is left of the supernova of 1054: a lumpy cage of red and yellow filaments around the blue glow of its pulsar's wind. */
 		angle: 125,
 		at: [184.56, -5.78],
 		discovery: ['crab_nebula', '#c9c4d8'],
@@ -227,7 +220,6 @@ export const DEEP_SKY: DeepSkyObject[] = [
 		size: [0.42, 0.3],
 	},
 	{
-		/** The Ring Nebula, a dying star's gas shell: a clumpy ring, teal inside and red at the rim, a faint red halo, the white dwarf at its center. */
 		angle: 60,
 		at: [63.17, 13.98],
 		draw: p => {
@@ -247,7 +239,7 @@ export const DEEP_SKY: DeepSkyObject[] = [
 		size: [0.25, 0.2],
 	},
 	{
-		/** Tycho's Supernova remnant as X-rays show it: red and gold knots inside a thin blue rim where the blast wave meets the surrounding gas. */
+		/** As X-rays show it. */
 		angle: 0,
 		at: [120.09, 1.42],
 		discovery: ['tycho', '#e6e8f6'],
@@ -265,13 +257,8 @@ export const DEEP_SKY: DeepSkyObject[] = [
 		size: [0.4, 0.4],
 	},
 	{
-		/** Mira, a red giant shedding a 13 light year tail of gas as it races through space, as ultraviolet images found it in 2007. */
 		angle: 0,
-		/**
-		 * Its 332 day pulsation sped up to a 20 s cycle, a quick rise and a longer fall, held halfway under reduced motion. Only the head breathes, the
-		 * tail stays steady: a dimming in brightness alone is lost on a head a few pixels wide, so a live halo also swells and turns orange-white at
-		 * the peak, and shrinks to deep red at the low point, the way the real star cools as it dims.
-		 */
+		/** The 332 day pulsation sped up to 20 s, held halfway under reduced motion. Brightness alone is lost on a head a few pixels wide, so the halo also swells and changes color. */
 		animate: (baked, p, clock, motion) => {
 			const phase = clock.div(20).fract();
 			const breath = mix(0.5, mix(smoothstep(0, 0.4, phase), oneMinus(smoothstep(0.4, 1, phase)), step(0.4, phase)), motion);
@@ -299,9 +286,8 @@ export const DEEP_SKY: DeepSkyObject[] = [
 		size: [0.9, 0.3],
 	},
 	{
-		/** Cosmic rays falling toward Cygnus: streaks crossing the sky in the same slant, like rain. */
 		angle: 0,
-		/** A shower every 20 s: a bright front sweeps across the streaks' slant in the first eighth of the cycle. */
+		/** A shower every 20 s: a bright front sweeps the streaks in the first eighth of the cycle. */
 		animate: (baked, p, clock, motion) => {
 			const phase = clock.div(20).fract();
 			const along = p.x.mul(0.8).add(p.y.mul(0.6));
@@ -322,10 +308,7 @@ export const DEEP_SKY: DeepSkyObject[] = [
 		size: [5, 5],
 	},
 	{
-		/**
-		 * The cosmic microwave background as Planck mapped it, in false colors: warmer and cooler by a few parts in 100,000. A faint patch
-		 * that fades out toward its edges, a full-strength rectangle read as a glitch over the sky.
-		 */
+		/** A faint patch fading toward its edges: a full-strength rectangle read as a glitch over the sky. */
 		angle: 0,
 		animate: (baked, _p, clock, motion) => baked.mul(sin(clock.mul((Math.PI * 2) / 45)).mul(motion).mul(0.15).add(1)),
 		at: [264, 48],
@@ -336,7 +319,6 @@ export const DEEP_SKY: DeepSkyObject[] = [
 		size: [26, 17],
 	},
 	{
-		/** NGC 4993, the galaxy around the GW170817 kilonova, with its violet flash off the core as in August 2017. */
 		angle: 0,
 		at: [308.37, 39.3],
 		discovery: ['kilonova', '#d9c4ff'],

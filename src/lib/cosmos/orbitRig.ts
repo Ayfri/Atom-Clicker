@@ -4,28 +4,20 @@ import { ZoomPull } from '#helpers/zoomPull.js';
 
 /** Rate of the exponential ease toward a wheel zoom goal, ~90% of the way in 0.25 s. */
 export const ZOOM_EASE = 9;
-/**
- * Zoom out asked past the widest view, as the natural log of the distance factor, that calls for the next wider view: about five wheel
- * notches, or a pinch closing by a third. One notch too many never leaves the system, and a pull stopped for `ZOOM_OUT_RESET_MS` starts over.
- */
+/** Log of the distance factor asked past the widest view that opens the next wider one (~5 wheel notches). A pull idle for `ZOOM_OUT_RESET_MS` starts over. */
 const ZOOM_OUT_PULL = 0.4;
 const ZOOM_OUT_RESET_MS = 600;
 
-/**
- * The orbit controls of a scene's overview and what goes with them: the camera follows what it orbits, the wheel eases toward a distance goal
- * instead of jumping a whole step per notch, and zooming out past the widest view or pinching it adds up in `pull`.
- */
+/** The orbit controls of an overview: the camera follows what it orbits, the wheel eases toward a distance goal instead of jumping a step per notch, zooming past the widest view adds up in `pull`. */
 export class OrbitRig {
 	readonly controls: OrbitControls;
 	readonly pull = new ZoomPull(ZOOM_OUT_PULL, ZOOM_OUT_RESET_MS);
 	readonly #camera: PerspectiveCamera;
-	/** The follow step and the zoom offset of `follow`. */
 	readonly #delta = new Vector3();
 	readonly #offset = new Vector3();
-	/** The touches of the overview: OrbitControls pinches and clamps the zoom by itself, these only measure a pinch past the widest view. */
+	/** OrbitControls pinches by itself, these only measure a pinch past the widest view. */
 	readonly #touches = new Map<number, { x: number; y: number }>();
 
-	/** Wheel zoom eases toward this goal every frame instead of jumping a whole step per notch. */
 	#distanceGoal: number | null = null;
 	#lastFocus = new Vector3();
 
@@ -41,7 +33,6 @@ export class OrbitRig {
 		this.controls.dispose();
 	}
 
-	/** Moves the camera and its orbit target along with what it orbits, then eases a pending wheel zoom and lets the controls damp. */
 	follow(focus: Vector3, dt: number) {
 		const delta = this.#delta.copy(focus).sub(this.#lastFocus);
 		this.#camera.position.add(delta);
@@ -57,7 +48,6 @@ export class OrbitRig {
 		this.controls.update();
 	}
 
-	/** Hands the camera to the controls around a point, within a zoom range. `follow` then moves it along with the point. */
 	hold(target: Vector3, minDistance: number, maxDistance: number) {
 		this.#lastFocus.copy(target);
 		this.controls.target.copy(target);
@@ -71,11 +61,7 @@ export class OrbitRig {
 		this.#touches.delete(pointerId);
 	}
 
-	/**
-	 * Reads a touch move and returns the zoom out past the widest view it asks for, as the amount to add to `pull`: 0 within the range, null
-	 * when it is no pinch or no clear change. A finger trembling a pixel apart is no zoom in: only a clear spread, or leaving the widest view,
-	 * starts the pull over.
-	 */
+	/** Returns the zoom out past the widest view a touch move asks for, to add to `pull` (0 within range, null when no pinch or no clear change: a trembling finger starts nothing over). */
 	pinch(event: PointerEvent) {
 		const touch = this.#touches.get(event.pointerId);
 		if (!touch) return null;
@@ -94,7 +80,6 @@ export class OrbitRig {
 		return amount;
 	}
 
-	/** Stops the controls and any pending wheel goal, at the start of a flight that moves the camera by itself. */
 	release() {
 		this.controls.enabled = false;
 		this.stopZoom();
@@ -108,7 +93,7 @@ export class OrbitRig {
 		this.#touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
 	}
 
-	/** Sets the wheel goal a factor of the distance away, within the zoom range, and returns the natural log of how far past that range the wheel asked. */
+	/** Sets the distance goal and returns the log of how far past the zoom range the wheel asked. */
 	wheel(factor: number) {
 		const wanted = (this.#distanceGoal ?? this.#camera.position.distanceTo(this.controls.target)) * factor;
 		this.#distanceGoal = MathUtils.clamp(wanted, this.controls.minDistance, this.controls.maxDistance);

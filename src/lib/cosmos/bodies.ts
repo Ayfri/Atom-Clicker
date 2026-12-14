@@ -45,7 +45,7 @@ import {
 	Quaternion,
 	RingGeometry,
 	SphereGeometry,
-	Sprite,
+	type Sprite,
 	Vector2,
 	Vector3,
 } from 'three/webgpu';
@@ -54,7 +54,7 @@ import { type Orbit, OrbitLine, orbitNormal, orbitPoint, solarOrbit, startLongit
 import { ROCK_SHAPES, type RockShape, rockLumps } from './rockShapes.js';
 import { bodyMaterial, centerOf, condense, darkSky, eclipse, type Finish, hazeShell, realism, type Rim, sphere, sunlight, toSun } from './shading.js';
 import { EARTH_DAY, EARTH_ORBIT, EARTH_YEAR, ecliptic, RADII, type RoundBody, TURN, UP } from './space.js';
-import { glowSprite } from './sprites.js';
+import { glowSprite, instancedSprite } from './sprites.js';
 import {
 	bandedSurface,
 	ceresSurface,
@@ -79,7 +79,7 @@ const RING_OUTER = RADII.saturn * 2.27;
 export const JOVIAN_SPREAD = 0.41;
 const NOWHERE = new Vector3(1e7, 1e7, 1e7);
 
-/** Opacity of Saturn's rings at `radius` (in Saturn radii), with the Cassini Division and Encke Gap. While `resolved` is 0 they are one soft band, as Galileo saw them. */
+/** Opacity of Saturn's rings at `radius` (in Saturn radii), with the Cassini Division and Encke Gap. At `resolved` 0 they are one soft band, as Galileo saw them. */
 function ringDensity(radius: Node<'float'>, resolved: Node<'float'>) {
 	const band = (from: number, to: number, soft = 0.012) => smoothstep(from - soft, from + soft, radius).mul(oneMinus(smoothstep(to - soft, to + soft, radius)));
 	const ringlets = mx_noise_float(vec3(radius.mul(70), 0, 0)).mul(0.25).add(0.75);
@@ -95,7 +95,7 @@ function planetShadow(planetRadius: number) {
 	return smoothstep(0, 1, along).mul(oneMinus(smoothstep(planetRadius * 0.96, planetRadius * 1.04, length(toPlanet.sub(toSun.mul(along))))));
 }
 
-/** Uranus' nine rings at their real radii in Uranus radii as [radius, half width], ε last and widest. */
+/** Uranus' nine rings as [radius, half width] in Uranus radii. */
 const URANUS_RINGS = [
 	[1.637, 0.004],
 	[1.652, 0.004],
@@ -117,7 +117,7 @@ function uranusRingMaterial(reveal: Node<'float'>) {
 		return max(cover, oneMinus(smoothstep(width.mul(0.5), width, radius.sub(at).abs())).mul(float(half).div(width)));
 	}, float(0));
 	const material = new MeshBasicNodeMaterial({ depthWrite: false, side: DoubleSide, transparent: true });
-	/** Darker than coal in truth, lifted to a dim grey so they read against space, darker again in the realistic lighting. */
+	/** Darker than coal in truth, lifted to a dim grey so they read against space. */
 	const light = oneMinus(planetShadow(RADII.uranus).mul(0.85)).mul(mix(1, sunlight.mul(0.35), realism));
 	material.colorNode = condense(color('#a3a9b2').mul(light), reveal);
 	material.opacityNode = rings.mul(0.85);
@@ -126,14 +126,13 @@ function uranusRingMaterial(reveal: Node<'float'>) {
 
 const saturnRingNormal = () => vec3(SATURN_POLE.x, SATURN_POLE.y, SATURN_POLE.z);
 
-/** Saturn's rings, a soft blur from the start. Their discovery is Huygens resolving them: the reveal sharpens the ringlets and the Cassini Division. */
+/** Saturn's rings start as a soft blur, the reveal is Huygens resolving the ringlets and the Cassini Division. */
 function ringMaterial(reveal: Node<'float'>) {
 	const radius = length(positionLocal.xy).div(RADII.saturn);
 	const shadow = planetShadow(RADII.saturn);
 	const ringlets = mx_noise_float(vec3(radius.mul(70), 0, 0)).mul(0.5).add(0.5);
-	/** Water ice, the dusty C ring darker than the bright B ring. */
 	const ice = mix(color('#a9a59d'), color('#e2dfd8'), mix(0.5, ringlets, reveal)).mul(mix(1, mix(0.7, 1, smoothstep(1.45, 1.6, radius)), reveal));
-	/** Seen from the side away from the Sun, the rings only pass the light filtering through them and turn dark. */
+	/** Seen from the side away from the Sun, the rings only pass filtered light and turn dark. */
 	const normal = saturnRingNormal();
 	const sunSide = step(0, dot(toSun, normal).mul(dot(cameraPosition.sub(positionWorld), normal)));
 	const lit = ice.mul(0.92).mul(oneMinus(shadow.mul(0.85))).mul(mix(1, sunlight.mul(mix(0.25, 1, sunSide)), realism));
@@ -144,7 +143,6 @@ function ringMaterial(reveal: Node<'float'>) {
 	return material;
 }
 
-/** Where the rings shade Saturn: the way to the Sun crosses the ring plane inside the rings. */
 function ringShadow() {
 	const normal = saturnRingNormal();
 	const toCenter = modelPosition.sub(positionWorld);
@@ -156,14 +154,13 @@ function ringShadow() {
 /** Simulation clock for the shaders, the belt's rocks keep pace with the bodies through a warp. */
 export const simClock = uniform(0);
 const BELT_ROCKS = 2400;
-/** Kirkwood gaps as [AU, half width]: Jupiter's pull clears out the orbits that resonate with its own, 3:1, 5:2 and 7:3. */
+/** Kirkwood gaps as [AU, half width], where Jupiter's resonances clear the orbits. */
 const KIRKWOOD_GAPS = [
 	[2.5, 0.035],
 	[2.82, 0.025],
 	[2.95, 0.02],
 ] as const;
 
-/** Rocks on their own Kepler orbits between 2.1 AU and the 2:1 resonance at 3.27 AU. */
 function asteroidBelt(reveal: Node<'float'>) {
 	const orbits = new Float32Array(BELT_ROCKS * 4);
 	for (let i = 0; i < BELT_ROCKS; ) {
@@ -180,16 +177,12 @@ function asteroidBelt(reveal: Node<'float'>) {
 	material.sizeNode = float(2);
 	/** Dots keep their pixel size at any distance and would pile up into a bright band far away, so they dim to half. */
 	const distant = smoothstep(EARTH_ORBIT, EARTH_ORBIT * 6, length(rock.sub(cameraPosition)));
-	/** Single rocks are far too small to see in truth, the realistic lighting keeps them as a faint dust. */
+	/** Single rocks are far too small to see in truth, the realistic lighting keeps a faint dust. */
 	material.colorNode = color('#a4a4a8').mul(mix(0.45, 0.22, distant)).mul(mix(1, 0.5, realism)).mul(darkSky).mul(reveal);
 	material.opacityNode = oneMinus(smoothstep(0.2, 0.5, length(uv().sub(0.5))));
-	const belt = new Sprite(material);
-	belt.count = BELT_ROCKS;
-	belt.frustumCulled = false;
-	return belt;
+	return instancedSprite(material, BELT_ROCKS);
 }
 
-/** Potato-shaped rock: a sphere stretched to its three axes and dented by low waves. */
 function lumpyGeometry(radius: number, [x, y, z]: RockShape['axes'], seed: number) {
 	const geometry = new SphereGeometry(radius, 48, 32);
 	const position = geometry.getAttribute('position');
@@ -203,13 +196,13 @@ function lumpyGeometry(radius: number, [x, y, z]: RockShape['axes'], seed: numbe
 	return geometry;
 }
 
-/** Tail length in scene units at its fullest, about 0.1 AU like Halley's in 1986. */
+/** At its fullest, about 0.1 AU like Halley's in 1986. */
 const TAIL_LENGTH = 30;
 
-/** Unit tail profile, a paraboloid with its apex on the nucleus, points crowding near the head where the curve bends most. */
+/** Unit paraboloid, points crowding near the head where the curve bends most. */
 const TAIL_PROFILE = Array.from({ length: 24 }, (_, i) => new Vector2(0.1 * (i / 23), (i / 23) ** 2));
 
-/** A comet's tail, blown straight away from the Sun: a paraboloid fading along its length and toward its edges, around a coma. */
+/** A comet's tail, blown straight away from the Sun. */
 class CometTail extends Group {
 	readonly #away = new Vector3();
 	readonly #coma: Sprite;
@@ -226,10 +219,7 @@ class CometTail extends Group {
 		this.add(this.#plume, this.#coma);
 	}
 
-	/**
-	 * Turns away from the Sun and grows as the nucleus at `position` nears it, its ice only boils off within a few AU. Real comets have no
-	 * tail past Jupiter, the cartoon lighting keeps a short one so a far comet still reads as one. `unturn` undoes the parent's rotation.
-	 */
+	/** Grows as the nucleus at `position` nears the Sun. Real comets have no tail past Jupiter, the cartoon lighting keeps a short one so a far comet reads. */
 	update(position: Vector3, unturn: Quaternion) {
 		const activity = Math.min(1, (3 * EARTH_ORBIT) ** 2 / position.lengthSq());
 		const length = TAIL_LENGTH * MathUtils.lerp(Math.max(activity, 0.3), activity, realism.value);
@@ -241,14 +231,13 @@ class CometTail extends Group {
 }
 
 export interface BodyLook extends Orbit {
-	/** `albedo` is the baked texture or the live `surface`, `radius` the look's own. */
 	build: (reveal: Node<'float'>, albedo: Node<'vec3'>, radius: number) => Mesh;
 	comet?: boolean;
 	/** Drawn instead of the orbit line once discovered, centered on the parent. */
 	orbit?: (reveal: Node<'float'>) => Object3D;
 	/** The pole the body spins counterclockwise around, also its moons' orbit plane. Venus', Uranus' and Pluto's point below their orbits. */
 	pole?: Vector3;
-	/** Frames the discovery close-up and the pointer picking, the outer edge for the rings. */
+	/** Frames the close-up and the picking, the outer edge for rings. */
 	radius: number;
 	/** Drawn as soon as that body is in the sky, before its own discovery: Saturn never shows up without its rings. */
 	shownWith?: string;
@@ -259,7 +248,6 @@ export interface BodyLook extends Orbit {
 }
 
 export interface GlobeOptions extends Finish {
-	/** Fast spinning giants bulge at the equator. */
 	flattening?: number;
 	/** A thin haze `thickness` radii above the surface, drawn in high quality only. */
 	haze?: readonly [tint: string, thickness: number, strength: number];
@@ -294,7 +282,6 @@ const ON_PARENT = { distance: 0, period: 1, phase: 0 } as const;
 
 /** Scene side of `#data/cosmos.js`. Moon distances are compressed except Mars' moons, the Galilean moons keep their 1:2:4 resonance. */
 export const BODY_LOOKS: Record<string, BodyLook> = {
-	/** The signal and the close-up are Astraea, found in 1845, its belt fills the gap around it. */
 	asteroid_belt: {
 		...solarOrbit(2.577, 4.137, 0.1876, [181.62, 5.36, 141.447, 140.823]),
 		build: rock(ROCK_SHAPES.asteroid_belt),
@@ -325,7 +312,6 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 		build: rock(ROCK_SHAPES.deimos, shadowOf('mars')),
 		distance: RADII.mars * 6.92,
 		inclination: MathUtils.degToRad(1.79),
-		/** 1.23 Mars days, slower than the planet turns, unlike Phobos. */
 		period: 51,
 		phase: 3,
 		radius: 0.04 * 1.17,
@@ -339,7 +325,7 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 		spin: EARTH_DAY * 1.08,
 		surface: () => rockySurface('#ecebe8', '#d2cec8', 3, 29),
 	},
-	/** A 34 km long peanut, drawn about as large as Phobos. */
+	/** Drawn about as large as Phobos. */
 	eros: {
 		...solarOrbit(1.458244, 1.761, 0.22288, [181.469, 10.829, 304.268, 123.186]),
 		build: rock(ROCK_SHAPES.eros),
@@ -366,7 +352,6 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 		spin: 'locked',
 		surface: () => rockySurface('#9c8f80', '#6b6157', 5, 37),
 	},
-	/** The nucleus, 15 km long and darker than coal, on a backward orbit tilted 162°. */
 	halley: {
 		...solarOrbit(17.929, 75.915, 0.96794, [237.231, 162.191, 59.099, 171.34]),
 		build: rock(ROCK_SHAPES.halley),
@@ -386,7 +371,6 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 	},
 	jupiter: {
 		...solarOrbit(5.203, 11.862, 0.0484, [34.396, 1.304, 100.474, 14.728]),
-		/** The moons' shadows cross its clouds as black dots. */
 		build: globe({ ...GASEOUS, flattening: 0.0649, rim: ['#f3e6d0', '#3e2a52', 0.25], segments: 96, shade: shadowOf('io', 'europa', 'ganymede', 'callisto') }),
 		pole: ecliptic(247.82, 87.78),
 		radius: RADII.jupiter,
@@ -395,14 +379,12 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 	},
 	mars: {
 		...solarOrbit(1.524, 1.881, 0.0934, [355.447, 1.85, 49.56, 336.056]),
-		/** Dust hangs high in its thin air, a faint salmon haze on the lit limb. */
 		build: globe({ haze: ['#f0a983', 0.03, 0.35], rim: ['#ffc2a1', '#3e2a52', 0.5], segments: 96 }),
 		pole: ecliptic(352.91, 63.28),
 		radius: RADII.mars,
 		spin: EARTH_DAY * 1.026,
 		surface: marsSurface,
 	},
-	/** Spins three times for every two orbits, the reason one of its solar days lasts two of its years. */
 	mercury: {
 		...solarOrbit(0.387, 0.2408, 0.2056, [252.251, 7.005, 48.331, 77.456]),
 		build: globe(),
@@ -410,12 +392,10 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 		spin: (EARTH_YEAR * 0.2408 * 2) / 3,
 		surface: () => rockySurface('#a39a90', '#7b736b', 7, 13),
 	},
-	/** Starts where it really is, so it shows tonight's phase. Its orbit is tilted 5°, so eclipses only happen in the two eclipse seasons of the year. */
+	/** Starts where it really is, so it shows tonight's phase. */
 	moon: {
 		build: globe({
-			/** Earthshine: sunlight the Earth reflects onto the night side. */
 			glow: color('#8c96a6').mul(saturate(dot(normalWorld, centerOf('earth').sub(positionWorld).normalize()))).mul(0.08),
-			/** In the Earth's shadow it turns copper: the only light left is sunlight bent and reddened through the Earth's atmosphere. */
 			shade: mix(color('#b4532e').mul(0.45), vec3(1), eclipse(['earth'])),
 		}),
 		days: 27.3217,
@@ -438,7 +418,7 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 		spin: EARTH_DAY * 0.671,
 		surface: neptuneSurface,
 	},
-	/** Its real distance, at 2.76 Mars radii, and its real pace against the planet's day: it laps Mars three times a day. */
+	/** Its real distance and pace: it laps Mars three times a day. */
 	phobos: {
 		build: rock(ROCK_SHAPES.phobos, shadowOf('mars')),
 		distance: RADII.mars * 2.76,
@@ -450,7 +430,6 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 		spin: 'locked',
 		surface: phobosSurface,
 	},
-	/** Its stretched orbit dips inside Neptune's, the 3:2 resonance of their years keeps them from ever meeting. */
 	pluto: {
 		...solarOrbit(39.48, 247.9, 0.2488, [238.929, 17.14, 110.304, 224.069]),
 		build: globe({ rim: ['#ffe9d2', '#3e2a52', 0.3] }),
@@ -487,7 +466,6 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 		surface: () => rockySurface('#b8613f', '#8c4530', 4, 23),
 	},
 	titan: {
-		/** Its upper haze scatters blue light, a pale blue glow spills past the orange disc. */
 		build: globe({ haze: ['#9fc0ff', 0.05, 0.75], rim: ['#a9c8ff', '#2c3f7a', 0.45], shade: shadowOf('saturn') }),
 		distance: RADII.saturn * 4.5,
 		eccentricity: 0.0288,
@@ -497,7 +475,6 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 		spin: 'locked',
 		surface: () => bandedSurface(['#e0a64a', '#c27f2e', '#ebbd6a'], 3, 0.2),
 	},
-	/** The only large moon on a backward orbit, tilted 157° to Neptune's equator. */
 	triton: {
 		build: globe({ shade: shadowOf('neptune') }),
 		distance: RADII.neptune * 4,
@@ -508,7 +485,6 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 		spin: 'locked',
 		surface: tritonSurface,
 	},
-	/** Rolls on its side: its 98° tilt points one pole at the Sun for decades at a time. */
 	uranus: {
 		...solarOrbit(19.19, 84.01, 0.0473, [313.238, 0.773, 74.017, 170.954]),
 		build: globe({ flattening: 0.0229, limb: 0.25, rim: BANDED_RIM('#d6f6f8'), segments: 80 }),
@@ -517,7 +493,6 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 		spin: EARTH_DAY * 0.718,
 		surface: () => bandedSurface(['#a8e2e8', '#8ccfd8', '#c4eef1'], 2, 0.08),
 	},
-	/** In the planet's equator like Saturn's, so they stand on edge along with it. */
 	uranus_rings: {
 		...ON_PARENT,
 		build: (reveal, _, radius) => {
@@ -529,10 +504,8 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 		radius: RADII.uranus * 2.03,
 		spin: 0,
 	},
-	/** Turns backward so slowly that one of its days outlasts its year. */
 	venus: {
 		...solarOrbit(0.723, 0.6152, 0.0068, [181.979, 3.395, 76.68, 131.602]),
-		/** Its sulfuric acid clouds sit under a thick haze that glows pale yellow past the limb. */
 		build: globe({ ...GASEOUS, haze: ['#fff0c8', 0.04, 0.6], rim: BANDED_RIM('#f7ecc8'), segments: 80 }),
 		pole: ecliptic(210.19, -88.76),
 		radius: RADII.venus,
@@ -541,10 +514,7 @@ export const BODY_LOOKS: Record<string, BodyLook> = {
 	},
 };
 
-/**
- * Model-view matrices multiplied on the CPU in double precision, past Saturn only: in float32, 10 000 units from the Sun cancel down to a
- * thousandth and Pluto shook. On every object it costs 0.1 ms of GPU a frame.
- */
+/** Double precision model-view matrices, past Saturn only: in float32 Pluto shook, and on every object it costs 0.1 ms of GPU a frame. */
 const PRECISE = context({ modelViewMatrix: highpModelViewMatrix });
 const PRECISE_BEYOND = EARTH_ORBIT * 12;
 
@@ -555,7 +525,7 @@ export type BodyObject = Pick<CosmosObject, 'color' | 'id' | 'orbits'>;
 
 /** One discoverable object: hidden until discovered, then grown out of the signal's flash. */
 export class Body<T extends BodyObject = CosmosObject> {
-	/** `sun`, `earth` or the id of the body it orbits. */
+	/** `sun`, `earth` or the id of the parent body. */
 	readonly around: string;
 	readonly flash = glowSprite('#8ff5ff', 3, 2.5);
 	readonly group = new Group();
@@ -565,14 +535,13 @@ export class Body<T extends BodyObject = CosmosObject> {
 	/** Seconds since the discovery started, -1 when not condensing. */
 	revealTime = -1;
 	#discovering = false;
-	/** Rotation from the orbit's reference plane, the ecliptic or the parent's equator, to the scene. */
+	/** From the orbit's reference plane (the ecliptic or the parent's equator) to the scene. */
 	readonly #frame = new Quaternion();
 	#grows = false;
 	readonly #local = new Vector3();
 	readonly #start: number;
 	readonly #tail: CometTail | null;
 	readonly #toParent = new Vector3();
-	/** Inverse of the group's rotation, to read the way to the parent in a locked moon's own axes. */
 	readonly #unturn: Quaternion;
 
 	constructor(
@@ -589,7 +558,6 @@ export class Body<T extends BodyObject = CosmosObject> {
 		this.mesh = look.build(this.reveal, albedo, look.radius);
 		if (parent?.pole) this.#frame.setFromUnitVectors(UP, parent.pole);
 		this.#start = startLongitude(look, sinceJ2000);
-		/** A locked moon spins around its orbit's axis, anything else around its pole. */
 		if (look.spin === 'locked') this.group.quaternion.setFromUnitVectors(UP, orbitNormal(look)).premultiply(this.#frame);
 		else if (look.pole) this.group.quaternion.setFromUnitVectors(UP, look.pole);
 		this.#unturn = this.group.quaternion.clone().invert();
@@ -610,10 +578,9 @@ export class Body<T extends BodyObject = CosmosObject> {
 				});
 	}
 
-	/** Orbits run counterclockwise seen from the north, like the real Solar System. */
 	place(parent: Vector3, time: number) {
 		const { look } = this;
-		orbitPoint(look, trueAnomaly(look, this.#start + (time / look.period) * TURN), this.#local);
+		this.#orbitPoint(time, this.#local);
 		this.group.position.copy(this.#local).applyQuaternion(this.#frame).add(parent);
 		if (look.spin === 'locked') {
 			/** Turns the local +x axis, where the maps put longitude 0, toward the parent. */
@@ -627,15 +594,12 @@ export class Body<T extends BodyObject = CosmosObject> {
 		centerOf(this.object.id).value.copy(this.group.visible ? this.group.position : NOWHERE);
 	}
 
-	/** Where `place` puts the body at `time` when what it orbits is at `parent`, without moving it. */
+	/** Where `place` would put the body at `time`, without moving it. */
 	positionAt(parent: Vector3, time: number, out: Vector3) {
-		const { look } = this;
-		return orbitPoint(look, trueAnomaly(look, this.#start + (time / look.period) * TURN), out)
-			.applyQuaternion(this.#frame)
-			.add(parent);
+		return this.#orbitPoint(time, out).applyQuaternion(this.#frame).add(parent);
 	}
 
-	/** Shows what was discovered of the orbit, its line only with `lines` on: the asteroid belt stays, it is made of the bodies themselves. */
+	/** The asteroid belt stays with `lines` off: it is made of the bodies themselves. */
 	showOrbit(lines: boolean) {
 		if (this.orbit) this.orbit.visible = this.discovered && (lines || !(this.orbit instanceof OrbitLine));
 	}
@@ -649,7 +613,6 @@ export class Body<T extends BodyObject = CosmosObject> {
 		this.revealTime = 0;
 	}
 
-	/** Grows with an overshoot while the flash fades, then cools from the signal's cyan to its own colors. */
 	updateReveal(dt: number) {
 		this.revealTime += dt;
 		const t = this.revealTime;
@@ -659,5 +622,10 @@ export class Body<T extends BodyObject = CosmosObject> {
 			this.flash.scale.setScalar(this.look.radius * 9 * Math.max(0, 1 - t / 1.2));
 		}
 		if (t > 2.2) this.revealTime = -1;
+	}
+
+	#orbitPoint(time: number, out: Vector3) {
+		const { look } = this;
+		return orbitPoint(look, trueAnomaly(look, this.#start + (time / look.period) * TURN), out);
 	}
 }

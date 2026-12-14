@@ -15,7 +15,7 @@ interface SolarSystemOptions {
 	camera: PerspectiveCamera;
 	discovered: readonly string[];
 	maps: ReadonlyMap<string, Texture>;
-	/** The deep-sky objects of the sky, which sit in the same discovery list as the bodies. */
+	/** Deep-sky objects, in the same discovery list as the bodies. */
 	nebulae: ReadonlyMap<string, Nebula>;
 	scene: Scene;
 	sinceJ2000: number;
@@ -26,7 +26,7 @@ export function toward(target: Body | { readonly direction: Vector3 }, from: Vec
 	return target instanceof Body ? out.copy(target.group.position).sub(from).normalize() : out.copy(target.direction);
 }
 
-/** The Sun, the Earth and every body of the discovery list around them, placed on the sky clock, with the picking and the views that need them. */
+/** The Sun, the Earth and every body of the discovery list, placed on the sky clock, with picking and views. */
 export class SolarSystem {
 	readonly bodies = new Map<string, Body>();
 	readonly earth: Earth;
@@ -35,9 +35,8 @@ export class SolarSystem {
 
 	readonly #camera: PerspectiveCamera;
 	readonly #nebulae: ReadonlyMap<string, Nebula>;
-	/** Screen projection of the object `objectAt` and `onScreen` are testing. */
 	readonly #projected = new Vector3();
-	/** Scratch of `viewpoint`, whose result only lives until the flight has read it. */
+	/** Scratch of `viewpoint`, valid until the flight has read it. */
 	readonly #sunward = new Vector3();
 	readonly #view = new Vector3();
 
@@ -61,12 +60,11 @@ export class SolarSystem {
 		this.markers = new PlanetMarkers([...this.bodies.values()].filter(body => body.around === 'sun' && body.orbit instanceof OrbitLine));
 	}
 
-	/** The bodies a discovery grows in alongside the object, which stay undiscovered. */
 	companionsOf(id: string) {
 		return [...this.bodies.values()].filter(other => other.look.shownWith === id && !other.group.visible);
 	}
 
-	/** Visible object under the pointer, the smallest one wins where they overlap so a planet stays clickable over its rings. */
+	/** The smallest wins where objects overlap, so a planet stays clickable over its rings. */
 	objectAt(rect: Rect, clientX: number, clientY: number): string | null {
 		let best: { id: string; size: number } | null = null;
 		for (const id of this.pickable()) {
@@ -76,7 +74,6 @@ export class SolarSystem {
 		return best?.id ?? null;
 	}
 
-	/** The pickable objects inside the view, with their canvas position. */
 	onScreen(width: number, height: number): { id: string; x: number; y: number }[] {
 		return this.pickable().flatMap(id => {
 			const point = screenPoint(this.positionOf(id)!, this.#camera, width, height, this.#projected);
@@ -98,7 +95,6 @@ export class SolarSystem {
 		return ['sun', 'earth', ...targets.filter(target => target.discovered && target.revealTime < 0).map(target => target.object.id)];
 	}
 
-	/** Places the Earth and every body at the sky clock `simTime`, which also drives the shaders' `simClock`. */
 	place(simTime: number) {
 		this.earth.place(simTime);
 		for (const body of this.bodies.values()) {
@@ -123,7 +119,6 @@ export class SolarSystem {
 		return (this.bodies.get(id)?.look ?? this.#nebulae.get(id))?.radius ?? EARTH_RADIUS;
 	}
 
-	/** The farthest the discovered bodies reach from the Sun. */
 	reach() {
 		return Math.max(
 			EARTH_ORBIT,
@@ -131,7 +126,7 @@ export class SolarSystem {
 		);
 	}
 
-	/** Shows every hidden body, orbit line and the Earth's beacon, and returns what hides them again. */
+	/** Returns what hides again what it shows. */
 	showHidden() {
 		const hidden = [...this.bodies.values()].filter(body => !body.group.visible);
 		const orbits = [...this.bodies.values()].flatMap(body => (body.orbit && !body.orbit.visible ? [body.orbit] : []));
@@ -151,7 +146,6 @@ export class SolarSystem {
 		for (const body of this.bodies.values()) body.showOrbit(lines);
 	}
 
-	/** What `stageAll` changes, as a function that puts it all back. */
 	snapshot() {
 		const bodies = [...this.bodies.values()].map(body => ({ body, orbit: body.orbit?.visible ?? false, reveal: body.reveal.value, scale: body.mesh.scale.x, visible: body.group.visible }));
 		const nebulae = [...this.#nebulae.values()].map(nebula => [nebula, nebula.reveal.value] as const);
@@ -166,7 +160,6 @@ export class SolarSystem {
 		};
 	}
 
-	/** Every body of the sky drawn, undiscovered ones included. */
 	stageAll() {
 		for (const body of this.bodies.values()) {
 			body.group.visible = true;
@@ -177,7 +170,7 @@ export class SolarSystem {
 		for (const nebula of this.#nebulae.values()) nebula.reveal.value = 1;
 	}
 
-	/** Lit-side close-up, the Earth keeps its home view and the Sun is framed from the Earth's side. */
+	/** Lit-side close-up. The Earth keeps its home view, the Sun is framed from the Earth's side. */
 	viewpoint(id: string) {
 		if (id === 'earth') return this.overviewPosition();
 		const position = this.positionOf(id)!;

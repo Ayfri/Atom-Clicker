@@ -2,22 +2,17 @@ import { MathUtils, type PerspectiveCamera, Quaternion, Vector3 } from 'three/we
 
 const easeInOut = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
-/**
- * A flight that starts and ends within `within` of `around` turns around it: a straight line between two sides of a globe cuts through it.
- * Both offsets are then taken from `around`, so a warp that moves it carries the camera along.
- */
+/** A flight that starts and ends within `within` of `around` turns around it (a straight line between two sides of a globe cuts through), relative to it so a warp carries the camera along. */
 export interface FlightPivot {
 	around: Vector3;
 	within: number;
 }
 
-/** The camera's flight between two views. The targets are read every frame, the bodies keep orbiting during the flight. */
+/** The targets are read every frame, since the bodies keep orbiting during the flight. */
 export class CameraFlight {
-	/** Scratch of a flight around a pivot. */
 	readonly #arc = { from: new Vector3(), look: new Vector3(), step: new Quaternion(), toward: new Vector3(), turn: new Quaternion() };
 	readonly #fromLook = new Vector3();
 	readonly #fromPosition = new Vector3();
-	/** Point the camera aims at, `step` only. */
 	readonly #look = new Vector3();
 
 	#active = false;
@@ -56,17 +51,14 @@ export class CameraFlight {
 		}
 	}
 
-	/**
-	 * Runs `onEnd` once the last `step` is done. A separate call so the caller applies what depends on the final progress (the sky-clock warp)
-	 * before `onEnd`, which may start a new flight or warp.
-	 */
+	/** Separate from `step` so the caller applies the final progress (the sky-clock warp) before `onEnd`, which may start a new flight. */
 	finish() {
 		if (!this.#ended) return;
 		this.#ended = false;
 		this.#onEnd();
 	}
 
-	/** Moves the camera along the flight and returns its eased progress, from 0 to 1. The last step turns `active` off and arms `finish`. */
+	/** Returns the eased progress. The last step turns `active` off and arms `finish`. */
 	step(dt: number, camera: PerspectiveCamera) {
 		this.#elapsed += dt;
 		const t = easeInOut(Math.min(1, this.#elapsed / this.#duration));

@@ -40,51 +40,36 @@ const FOV_RANGE = [12, 55] as const;
 const GAZE_FOV_RANGE = [2, 55] as const;
 const ORBIT_FADE = 0.2;
 const CLICKABLE = new Set(CLICKABLE_OBJECTS.map(object => object.id));
-/**
- * A flight that starts and ends within this distance of the Earth turns around it: a straight line between two sides of the globe (the ship's
- * view and an eyepiece facing a star behind the Earth) cuts through it. It covers the home view, 16 away.
- */
+/** A flight that starts and ends this close to the Earth (the home view is 16 away) turns around it: a straight line between two sides of the globe cuts through it. */
 const EARTH_NEIGHBOURHOOD = 24;
 
-/**
- * The sky of the Cosmos realm around the Earth: an observation mode where the player keeps a signal inside the telescope reticle,
- * then the discovered object condenses out of it and stays in the system.
- * @example const scene = await CosmosScene.create(canvas, { discovered: ['moon'], hud: { arrow, progress }, onDiscover });
- */
+/** The Cosmos sky around the Earth: the player keeps a signal inside the reticle and the discovered object condenses out of it. */
 export class CosmosScene {
-	/** The signal is in the reticle but needs a narrower field of view to resolve. */
+	/** The signal is in the reticle but needs a narrower view to resolve. */
 	faint = $state(false);
 	focused = $state('earth');
-	/** A guest star is flaring in the sky. */
 	guestStar = $state(false);
 	hovered = $state<string | null>(null);
-	/** The pointer is over the ship, which `onShip` answers to. */
 	shipHovered = $state(false);
 	mode = $state<CosmosMode>('intro');
 	orbits = $state(true);
 	quality = $state<CosmosQuality>('high');
 	realistic = $state(false);
 	revealed = $state<string | null>(null);
-	/** Object whose info panel is open, the view clears it to close the panel. */
+	/** Object whose info panel is open. */
 	selected = $state<string | null>(null);
 
-	/** The name of the chart star under the pointer or a tapped finger, which `Cosmos.svelte` reads. */
 	readonly charts: ChartLabels;
-	/** The renderer, camera and loop, which `Cosmos.svelte` and the dev tools read the backend and the FPS from. */
 	readonly stage: SceneStage;
 
 	readonly #callbacks: Pick<CosmosOptions, 'onChart' | 'onClick' | 'onDiscover' | 'onGuestStar' | 'onShip' | 'onZoomOut'>;
 	readonly #canvas: HTMLCanvasElement;
-	/** The starship parked by the Earth, `#shipView` below is the camera's side of it. */
 	readonly #dock: ShipDock;
 	readonly #flare = new GuestStarFlare();
 	readonly #flight = new CameraFlight();
-	/** The camera at the eyepiece, on a nebula or on a measured star: it stands beside the Earth and turns on the spot. */
 	readonly #look = new LookAround(55);
-	/** The baked surface maps, whose followed body `#sharpen` swaps for its sharp map. */
 	readonly #maps = new SharpMaps();
 	readonly #meter: GlareMeter;
-	/** The hunt for an undiscovered object, and the discovered one condensing after it. */
 	readonly #observation: Observation;
 	/** What `#observerPosition` returns, so a caller uses it before asking again. */
 	readonly #observer = new Vector3();
@@ -98,17 +83,12 @@ export class CosmosScene {
 	/** The benchmark or a freeze owns the loop, a tab coming back to the foreground must not restart it. */
 	#held = false;
 	#paused = false;
-	/** A dev viewer draws over the scene: apart from `#paused`, which the Cosmos view owns and resets on its own. */
+	/** A dev viewer draws over the scene, apart from `#paused` which the Cosmos view owns. */
 	#covered = false;
-	/** Where a pointer went down outside observation, a release close to it is a click. */
 	#press: { x: number; y: number } | null = null;
-	/** The farthest the orbit controls zoom out, which the ship view narrows to its framing. */
 	#reach = 0;
 	#realismGoal = 0;
-	/**
-	 * The camera follows the ship instead of `focused`, which then stays `earth`: the ship is no sky object, so no panel, label or
-	 * look-up by id ever sees it. Every other focus, and `observe`, ends it.
-	 */
+	/** The camera follows the ship while `focused` stays `earth`: the ship is no sky object, so no panel, label or id look-up sees it. */
 	#shipView = $state(false);
 	#simTime = 0;
 	#tuning: CosmosTuning = { ...DEFAULT_TUNING, pixelRatio: Math.min(devicePixelRatio, DEFAULT_TUNING.pixelRatio) };
@@ -183,10 +163,7 @@ export class CosmosScene {
 		if (quality) this.setQuality(quality);
 	}
 
-	/**
-	 * Startup phases land in the performance timeline as `cosmos:*` measures, the startup benchmark reads them. A build that throws frees
-	 * what it holds before rethrowing, so a retry starts from nothing.
-	 */
+	/** Startup phases land in the performance timeline as `cosmos:*` measures. A build that throws frees what it holds, so a retry starts clean. */
 	static async create(canvas: HTMLCanvasElement, options: CosmosOptions) {
 		const start = performance.now();
 		const renderer = createRenderer(canvas, { trackTimestamp: options.timestamps });
@@ -208,10 +185,7 @@ export class CosmosScene {
 				wheel: built.#onWheel,
 			});
 			const constructed = performance.now();
-			/**
-			 * The build and the first render are two tasks with a frame in between: in one task they blocked 1.3 s at 4x CPU throttle. The 1 ms
-			 * delay queues the render behind the timers that came due during the build, a zero delay runs before them.
-			 */
+			/** Build and first render are two tasks (one task blocked 1.3 s at 4x throttle), the 1 ms delay queues the render behind the due timers, 0 runs before them. */
 			await new Promise<void>(resolve => setTimeout(resolve, 1));
 			const compiling = performance.now();
 			built.#compileHidden();
@@ -228,12 +202,11 @@ export class CosmosScene {
 		}
 	}
 
-	/** Dev only: renders every surface map for `static/cosmos/`. */
 	bakeSurfaces() {
 		return bakeSurfaces(this.stage.renderer);
 	}
 
-	/** Dev only: times every tuning variant on fixed views with the GPU's timestamps, see `CosmosBench.ts`. Needs `timestamps`. */
+	/** Dev only, needs `timestamps`. @see CosmosBench.ts */
 	async bench(options?: Partial<BenchOptions>) {
 		if (this.mode !== 'overview') throw new Error('The benchmark starts from the overview.');
 		const { runBench } = await import('./CosmosBench.js');
@@ -261,7 +234,7 @@ export class CosmosScene {
 		}
 	}
 
-	/** Catches the guest star the way a tap on it does, reporting its screen position (the view's center while it is behind the camera). False when none is up. */
+	/** Catches the guest star like a tap on it, reporting its screen position (the view's center while behind the camera). False when none is up. */
 	catchGuestStar(): boolean {
 		if (!this.#flare.visible || this.mode !== 'overview') return false;
 		const { height, left, top, width } = this.#canvas.getBoundingClientRect();
@@ -271,13 +244,13 @@ export class CosmosScene {
 		return true;
 	}
 
-	/** Closes the discovery card, the camera keeps orbiting the new object and its info panel opens. A measured star has no panel, the view goes home. */
+	/** Closes the discovery card and opens the object's panel. A measured star has no panel, the view goes home. */
 	continue() {
 		if (this.mode !== 'discovery') return;
 		this.mode = 'overview';
 		if (this.#gaze instanceof ChartStar) {
 			this.#gaze = null;
-			this.#flyTo(() => this.#solar.overviewPosition(), () => this.#solar.earth.position, 50, 2.4, () => this.#enterOverview());
+			this.#flyHome();
 		} else this.selected = this.revealed;
 	}
 
@@ -287,7 +260,7 @@ export class CosmosScene {
 		this.stage.dispose();
 	}
 
-	/** Flies to an object and orbits it from then on, or looks at a nebula from beside the Earth, `earth` goes back to the home view. */
+	/** A nebula is looked at from beside the Earth, `earth` goes to the home view. */
 	focus(id: string) {
 		if (this.mode !== 'overview') return;
 		const nebula = this.#sky.nebulae.get(id);
@@ -305,10 +278,6 @@ export class CosmosScene {
 		this.#flyTo(() => this.#solar.viewpoint(id), () => this.#solar.positionOf(id)!, 50, 2.2, () => this.#orbit(id));
 	}
 
-	/**
-	 * Flies to the starship parked by the Earth and follows it from there. Works from the overview whatever the camera is doing (orbiting an
-	 * object, mid-flight, gazing at a nebula), and only while the ship is shown. Does nothing when the camera is already on the ship or on its way.
-	 */
 	focusShip() {
 		if (this.mode !== 'overview' || this.#shipView || !this.#dock.visible) return;
 		perfTracker.action('cosmos:ship');
@@ -321,7 +290,7 @@ export class CosmosScene {
 		this.#flyTo(() => dock.viewpoint(), () => dock.centre, 50, 2.2, () => dock.hold(this.#rig, this.stage.camera));
 	}
 
-	/** Dev only: stops on a benchmark view, so screenshots of two variants show the exact same frame. A reload resumes. */
+	/** Dev only: stops on a benchmark view so screenshots show the exact same frame, a reload resumes. */
 	freeze(scenario: BenchScenario) {
 		this.#held = true;
 		this.#stage(scenario);
@@ -330,17 +299,13 @@ export class CosmosScene {
 		this.stage.run(false);
 	}
 
-	/** Flies the ship view back to the Earth-centred home view without opening the Earth's panel. */
 	leaveShip() {
 		if (!this.#shipView) return;
 		this.focus('earth');
 		this.selected = null;
 	}
 
-	/**
-	 * Flies next to the Earth and hands the view to the player, `pay` runs once accepted and can still refuse.
-	 * Runs in intro mode so the overview HUD can't redirect it.
-	 */
+	/** Flies next to the Earth and hands the view to the player, `pay` runs once accepted and can still refuse. Intro mode keeps the overview HUD out. */
 	observe(id: string, pay: () => boolean): boolean {
 		const target = this.#solar.bodies.get(id) ?? this.#sky.nebulae.get(id) ?? this.charts.stars.find(({ star }) => star.id === id);
 		if (!target || target.discovered || this.mode !== 'overview' || !pay()) return false;
@@ -361,18 +326,15 @@ export class CosmosScene {
 		this.#solar.earth.beacon.visible = building;
 	}
 
-	/** Eases the sky toward a limiting magnitude, the bright field and Milky Way first, then deep-sky objects and faint stars. */
 	setLimit(limit: number) {
 		this.#sky.limit = limit;
 	}
 
-	/** Fades the orbit lines in or out over `ORBIT_FADE`, the asteroid belt and the planet dots stay. */
 	setOrbits(orbits: boolean) {
 		this.orbits = orbits;
 		if (orbits) this.#solar.showOrbits(true);
 	}
 
-	/** Stops the render loop while something covers the view, like a modal. */
 	setPaused(paused: boolean) {
 		if (paused === this.#paused) return;
 		this.#paused = paused;
@@ -382,16 +344,12 @@ export class CosmosScene {
 		this.#onVisibility();
 	}
 
-	/** Stops the render loop while a dev viewer covers the scene, independent of `setPaused`. */
 	hold(on: boolean) {
 		this.#covered = on;
 		this.#onVisibility();
 	}
 
-	/**
-	 * Low drops bloom, the Milky Way dome, clouds, atmosphere, hazes, corona, limb darkening, earthshine and sharp maps, and keeps 1/4 of the stars.
-	 * Any set quality ends the slow-start probe, so it never overrides the player's pick.
-	 */
+	/** Low drops bloom, the Milky Way dome, clouds, atmosphere, hazes, corona, limb darkening, earthshine and sharp maps, and keeps 1/4 of the stars. */
 	setQuality(quality: CosmosQuality) {
 		const high = quality === 'high';
 		this.stage.endProbe();
@@ -406,46 +364,36 @@ export class CosmosScene {
 		this.tune({ pixelRatio: high ? Math.min(devicePixelRatio, DEFAULT_TUNING.pixelRatio) : 1 });
 	}
 
-	/**
-	 * Cross-fades to real sunlight: inverse-square falloff under an exposure that adapts to the viewed body, black night sides, no drawn
-	 * limbs, no corona outside an eclipse, steady stars. The clock slows to `REALISTIC_PACE`.
-	 */
+	/** Cross-fades to real sunlight, the clock slows to `REALISTIC_PACE`. */
 	setRealistic(realistic: boolean) {
 		this.realistic = realistic;
 		this.#realismGoal = realistic ? 1 : 0;
 	}
 
-	/** Shows the starship with the progress of each part, or hides it with `null`: a ship view on it goes back to the Earth. */
+	/** `null` hides the ship, a ship view then goes back to the Earth. */
 	setShip(parts: ShipParts | null) {
 		this.#dock.set(parts);
 		if (parts) this.#dock.place(this.#solar.earth.position);
 		else this.leaveShip();
 	}
 
-	/** Shows only the first `share` of the ship's parts in build order, `setShip` shows them all again. */
 	revealShip(share: number) {
 		this.#dock.reveal(share);
 	}
 
-	/** Rings the deep-sky objects of the given sources, the ones whose forges are running. */
 	setSiteRings(sites: readonly string[]) {
 		this.#sky.rings.set(sites);
 	}
 
-	/** Tells the scene whether the shipyard sheet is open: on a wide screen the ship then moves to the free side of the screen. */
 	setShipSheet(open: boolean) {
 		this.#dock.sheet = open;
 	}
 
-	/** Whether the camera is on the ship, from the start of its flight until another focus ends it. */
 	get shipView() {
 		return this.#shipView;
 	}
 
-	/**
-	 * Flares a guest star where the canvas is what the browser finds, since the Sky list, the object panel and the phone sheets cover
-	 * different parts of it per screen. False while one is up, the view isn't a settled overview or no free point turned up (next try a second later).
-	 */
+	/** Flares a guest star on a canvas point the browser reports uncovered (panels differ per screen). False while one is up, mid-flight or when no point is free. */
 	spawnGuestStar(): boolean {
 		if (this.mode !== 'overview' || this.#flight.active || this.#flare.visible) return false;
 		const { height, left, top, width } = this.#canvas.getBoundingClientRect();
@@ -457,13 +405,12 @@ export class CosmosScene {
 		return true;
 	}
 
-	/** Gives up on the signal and flies back to the home view, the progress is lost. */
 	stopObserving() {
 		if (this.mode !== 'observe') return;
 		this.#hideSignal();
 		this.mode = 'intro';
 		this.#applyGlare();
-		this.#flyTo(() => this.#solar.overviewPosition(), () => this.#solar.earth.position, 50, 2.4, () => this.#enterOverview());
+		this.#flyHome();
 	}
 
 	tune(tuning: Partial<CosmosTuning>) {
@@ -474,7 +421,6 @@ export class CosmosScene {
 		this.#fit();
 	}
 
-	/** The exposure follows the followed body's distance from the Sun (the camera's outside the overview), the glare the body and the Sun. */
 	#adapt(ease: number) {
 		const { camera } = this.stage;
 		const viewed = this.#flight.active || this.#gaze || this.mode === 'intro' || this.mode === 'observe' ? camera.position : this.#rig.controls.target;
@@ -482,7 +428,6 @@ export class CosmosScene {
 		this.#meter.adapt(viewed, ease, followed ? this.#solar.positionOf(this.focused)! : null, followed ? this.#solar.radiusOf(this.focused) : 0);
 	}
 
-	/** Bloom and the corona, off in low quality, the eyepiece drops the corona and dims the bloom. */
 	#applyGlare() {
 		const high = this.quality === 'high';
 		const observing = this.mode === 'observe';
@@ -490,10 +435,7 @@ export class CosmosScene {
 		this.stage.setBloom(high && this.#tuning.bloom > 0, observing ? OBSERVE_BLOOM_STRENGTH : BLOOM_STRENGTH);
 	}
 
-	/**
-	 * Renders one frame with every hidden body drawn at a near-zero scale, plus the sky depth the limit doesn't reach yet, so a
-	 * discovery or a wider aperture never stalls on compiling a shader.
-	 */
+	/** One frame with every hidden body (near-zero scale) and the sky depth drawn, so a discovery never stalls on a shader compile. */
 	#compileHidden() {
 		const flare = this.#flare.visible;
 		const restoreShip = this.#dock.compileAll();
@@ -518,12 +460,15 @@ export class CosmosScene {
 		if (this.stage.resize(clientWidth, clientHeight)) this.#dock.fit(this.stage.camera, clientWidth, clientHeight);
 	}
 
-	/** The farther the discoveries reach from the Sun, the farther the view pulls back. */
 	#fitZoomRange() {
 		const reach = this.#solar.reach();
 		this.#rig.controls.maxDistance = this.#reach = reach * 1.8;
 		this.stage.camera.far = reach * 3.6 + SKY_DISTANCE;
 		this.stage.camera.updateProjectionMatrix();
+	}
+
+	#flyHome() {
+		this.#flyTo(() => this.#solar.overviewPosition(), () => this.#solar.earth.position, 50, 2.4, () => this.#enterOverview());
 	}
 
 	#flyTo(to: () => Vector3, look: () => Vector3, fov: number, duration: number, onEnd = () => {}) {
@@ -568,7 +513,6 @@ export class CosmosScene {
 		perfTracker.track('canvas:cosmos', start);
 	};
 
-	/** Flies to the view of a nebula from beside the Earth, see `#lookAt`. */
 	#gazeAt(nebula: Nebula) {
 		/** Set before the flight, so `#observerPosition` already stands on the side of the Earth facing it. */
 		this.#gaze = nebula;
@@ -586,7 +530,6 @@ export class CosmosScene {
 		this.faint = false;
 	}
 
-	/** Holds the camera beside the Earth on a nebula, dragging looks around and zooming narrows the field like at the eyepiece. */
 	#lookAt(nebula: Nebula) {
 		this.#gaze = nebula;
 		this.focused = nebula.object.id;
@@ -596,11 +539,7 @@ export class CosmosScene {
 		this.#sharpen();
 	}
 
-	/**
-	 * Just above the side of the Earth facing the target (the day side for Mercury and Venus), so the Earth never hides it while searching.
-	 * It never stands under the Earth: for a target of the southern sky it stays over the equator and looks down, the globe is behind it
-	 * either way, and the flight there never dives under the planet.
-	 */
+	/** Just above the Earth's side facing the target, so the globe never hides it. Never under the Earth: a southern target is seen from the equator, looking down. */
 	#observerPosition() {
 		const earth = this.#solar.earth.position;
 		const aimed = this.#observation.target ?? this.#gaze;
@@ -650,10 +589,7 @@ export class CosmosScene {
 		} else if (this.#dock.at(this.stage.camera, rect, event.clientX, event.clientY)) this.#callbacks.onShip();
 		else {
 			const id = this.#solar.objectAt(rect, event.clientX, event.clientY);
-			/**
-			 * The first tap flies to an object and opens its panel, taps on it once landed count as clicks instead of restarting the flight.
-			 * In the ship view `focused` stays the Earth, so a tap on the Earth still flies back to it.
-			 */
+			/** The first tap flies to an object and opens its panel, later taps are clicks. In the ship view `focused` is the Earth, so tapping it flies back. */
 			if (id) {
 				if (id !== this.focused || this.#shipView) this.focus(id);
 				else if (this.selected !== id) this.selected = id;
@@ -678,13 +614,11 @@ export class CosmosScene {
 		this.#pullOut(this.#rig.wheel(factor), event.timeStamp);
 	};
 
-	/** Adds a zoom out past the widest view to the pull toward `onZoomOut`, anything else (a zoom in, a zoom within range) starts it over. */
 	#pullOut(amount: number, time: number) {
 		if (this.#paused || this.mode !== 'overview' || this.#gaze || this.#shipView || this.#flight.active) return;
 		if (this.#rig.pull.add(amount, time)) this.#callbacks.onZoomOut();
 	}
 
-	/** Hands the camera to the orbit controls around an object, which then follow it along its orbit. */
 	#orbit(id: string) {
 		const position = this.#solar.positionOf(id)!;
 		this.focused = id;
@@ -704,7 +638,6 @@ export class CosmosScene {
 		this.#flyTo(() => this.#solar.overviewPosition(), () => earth.position, 50, 4.5, () => this.#enterOverview());
 	}
 
-	/** The bodies and the ship at the sky clock. */
 	#place() {
 		this.#solar.place(this.#simTime);
 		if (this.#dock.visible) this.#dock.place(this.#solar.earth.position);
@@ -719,12 +652,10 @@ export class CosmosScene {
 		this.stage.render(this.#solar.sun, this.#canvas.clientHeight, this.#tuning.bloomEvery);
 	}
 
-	/** In high quality the followed body gets its sharp map, the one followed before goes back to its base map. */
 	#sharpen() {
 		this.#maps.show(this.quality === 'high' && BODY_LOOKS[this.focused]?.surface ? this.focused : null);
 	}
 
-	/** Puts back everything `#stage` and the benchmark's tuning change. */
 	#snapshot() {
 		const restoreSolar = this.#solar.snapshot();
 		const restoreCamera = saveCamera(this.stage.camera);
@@ -739,7 +670,6 @@ export class CosmosScene {
 		};
 	}
 
-	/** Every body in the sky, the clock frozen and the camera on a fixed view, so each variant renders the exact same frame. */
 	#stage(scenario: BenchScenario) {
 		this.#solar.stageAll();
 		this.#simTime = BENCH_TIME;
@@ -760,20 +690,13 @@ export class CosmosScene {
 		}
 		const { id } = target.object;
 		this.#observation.condense(target);
-		if (target instanceof Nebula) {
-			this.revealed = id;
-			this.mode = 'discovery';
-			this.#applyGlare();
-			this.#callbacks.onDiscover(id);
-			this.#gazeAt(target);
-			return;
-		}
-		this.#fitZoomRange();
+		if (!(target instanceof Nebula)) this.#fitZoomRange();
 		this.revealed = id;
 		this.mode = 'discovery';
 		this.#applyGlare();
 		this.#callbacks.onDiscover(id);
-		this.#flyTo(() => this.#solar.viewpoint(id), () => target.group.position, 50, 3.2, () => this.#orbit(id));
+		if (target instanceof Nebula) this.#gazeAt(target);
+		else this.#flyTo(() => this.#solar.viewpoint(id), () => target.group.position, 50, 3.2, () => this.#orbit(id));
 	}
 
 	#updateObserve(dt: number) {

@@ -18,10 +18,10 @@ import { BODY_LOOKS } from './bodies.js';
 import { DEEP_SKY } from './nebulae.js';
 import { cloudCover, earthSurface, milkyWay, sunMasks } from './surfaces.js';
 
-/** Suffix of a body's double width map, loaded in high quality for the followed body only: every body at that size would take ~200 MB of GPU memory. */
+/** Suffix of a body's double width map, loaded for the followed body only: every body at that size would take ~200 MB of GPU memory. */
 export const SHARP = '_hd';
 
-/** Every baked surface with its texture size, the height half the width unless set. Discoverable deep-sky objects are baked sharper, players zoom in on them. */
+/** Texture size of every baked surface, the height half the width unless set. Discoverable deep-sky objects are baked sharper, players zoom in on them. */
 const BAKED_SURFACES: Record<string, { height?: number; lossless?: boolean; node: () => Node<'vec3'>; width: number }> = {
 	clouds: { node: () => vec3(cloudCover()), width: 2048 },
 	earth: { node: () => earthSurface().day, width: 2048 },
@@ -47,7 +47,6 @@ const BAKED_SURFACES: Record<string, { height?: number; lossless?: boolean; node
 	),
 };
 
-/** Masks and covers stored as raw data, the color maps are sRGB. */
 const RAW_SURFACES = new Set(['clouds', 'earth_masks', 'sun']);
 
 /** A baked map is a single texture read, its live shader stacks dozens of noise octaves that take seconds to compile. */
@@ -61,7 +60,7 @@ export async function loadSurface(id: string) {
 	return map;
 }
 
-/** Loads every baked surface except those in `live`, drawn from their shaders like any whose file is missing (a body added since the last bake). */
+/** Surfaces in `live` and those whose file is missing (added since the last bake) draw from their shaders. */
 export async function loadSurfaces(live: readonly string[]) {
 	const entries = await Promise.all(
 		Object.keys(BAKED_SURFACES)
@@ -73,10 +72,7 @@ export async function loadSurfaces(live: readonly string[]) {
 
 const encodeSrgb = (linear: Node<'vec3'>) => mix(linear.mul(12.92), pow(linear, vec3(1 / 2.4)).mul(1.055).sub(0.055), step(0.0031308, linear));
 
-/**
- * Renders every surface into its equirectangular map as WebP files for `static/cosmos/`: each sphere vertex moves to where its UV points
- * in the map, so fragments evaluate the surface at that spot.
- */
+/** Each sphere vertex moves to where its UV points in the map, so fragments evaluate the surface at that spot. */
 export async function bakeSurfaces(renderer: WebGPURenderer) {
 	const camera = new PerspectiveCamera();
 	const sphereGeometry = new SphereGeometry(1, 512, 256);

@@ -21,7 +21,7 @@ interface StageInput {
 	wheel: (event: WheelEvent) => void;
 }
 
-/** Not initialized yet: the caller awaits `renderer.init()` before building a `SceneStage` on it. */
+/** Not initialized: the caller awaits `renderer.init()` before building a `SceneStage` on it. */
 export function createRenderer(canvas: HTMLCanvasElement, { forceWebGL, trackTimestamp }: { forceWebGL?: boolean; trackTimestamp?: boolean }) {
 	/** Reversed float depth keeps its precision out to ~50 000 units (Pluto's orbit), the default one flickered the Sun's glow sprites through its disc. */
 	const renderer = new WebGPURenderer({ antialias: true, canvas, forceWebGL, reversedDepthBuffer: true, trackTimestamp });
@@ -33,10 +33,7 @@ export function createRenderer(canvas: HTMLCanvasElement, { forceWebGL, trackTim
 	return renderer;
 }
 
-/**
- * What the two scenes of the Cosmos share around their content: the camera, the scene graph, the render pipeline with its bloom, the
- * animation loop with its idle cap, the FPS readout and the slow-start quality probe, and the listeners on the canvas.
- */
+/** What the Cosmos scene and the star systems share: camera, render pipeline with bloom, loop with its idle cap, FPS readout, quality probe and canvas listeners. */
 export class SceneStage {
 	readonly backend: string;
 	readonly bloom: ReturnType<typeof bloom>;
@@ -55,7 +52,7 @@ export class SceneStage {
 	#fpsFrames = 0;
 	#fpsTime = 0;
 	#frame: ((now: number) => void) | null = null;
-	/** The last tick came with a settled view and no recent input, the frames it lets through are not a measure of the device. */
+	/** Idle frames are not a measure of the device. */
 	#idle = false;
 	#lastInput = 0;
 	#lastRender = 0;
@@ -75,10 +72,6 @@ export class SceneStage {
 		this.#resize = new ResizeObserver(onResize);
 	}
 
-	get bloomOn() {
-		return this.#pipeline.outputNode === this.#withBloom;
-	}
-
 	dispose() {
 		stopLoop(this.renderer);
 		this.#resize.disconnect();
@@ -92,7 +85,6 @@ export class SceneStage {
 		this.renderer.dispose();
 	}
 
-	/** Renders the pipeline as it stands, with nothing placed first. */
 	draw() {
 		this.#pipeline.render();
 	}
@@ -120,10 +112,8 @@ export class SceneStage {
 	}
 
 	/**
-	 * Counts a rendered frame for the FPS readout, and returns true once if the first seconds after the intro ran slow, where the scene drops
-	 * to low quality. Idle frames (capped at 30 Hz on purpose) never feed the probe. It reads the frame interval, not the CPU time of a frame:
-	 * WebGPU queues the GPU work without waiting for it, so a GPU-bound phone would look fast. An iPhone in Low Power Mode (30 Hz rAF)
-	 * drops to low too, which suits it. `probing` is false while the intro plays.
+	 * Counts a frame for the FPS readout and returns true once if the first seconds after the intro ran slow (the scene then drops to low).
+	 * It reads the frame interval, not CPU time: WebGPU queues work without waiting, so a GPU-bound phone would look fast. Idle frames never feed it.
 	 */
 	measure(dt: number, probing: boolean) {
 		this.#fpsFrames++;
@@ -143,9 +133,9 @@ export class SceneStage {
 		return slow;
 	}
 
-	/** Places the Sun's glow, then draws: the bloom is redrawn every `every` frames, or at once when the Sun's glow was resized. */
+	/** The bloom is redrawn every `every` frames, or at once when the Sun's glow was resized. */
 	render(sun: Sun, height: number, every: number) {
-		const resized = sun.fit(this.camera, height, this.bloomOn);
+		const resized = sun.fit(this.camera, height, this.#pipeline.outputNode === this.#withBloom);
 		this.bloom.updateBeforeType = ++this.#renders % every && !resized ? NodeUpdateType.NONE : NodeUpdateType.FRAME;
 		this.#pipeline.render();
 	}
@@ -158,7 +148,7 @@ export class SceneStage {
 		return true;
 	}
 
-	/** Starts the loop on the `frame` of `listen` with its clock over, or stops it: while nothing is seen, no frame is requested at all. */
+	/** Stopped, no frame is requested at all. */
 	run(on: boolean) {
 		if (!on) return stopLoop(this.renderer);
 		this.#lastTime = 0;
@@ -175,16 +165,10 @@ export class SceneStage {
 		this.#renders = -1;
 	}
 
-	/**
-	 * Seconds since the last frame (at most 0.1) for a frame that goes ahead, null for one skipped. `settled` is a view that only waits for
-	 * input: it renders at 30 Hz once the damping of the last input has died down.
-	 */
+	/** Seconds since the last frame (at most 0.1), null for a skipped one. A `settled` view renders at 30 Hz once the input damping has died down. */
 	tick(now: number, settled: boolean) {
 		this.#idle = settled && now - this.#lastInput > INPUT_SETTLE;
-		/**
-		 * Skipped before any scene work, and `#lastTime` stays put so the next frame's dt covers the skipped time. A few ms of slack so a
-		 * 60 Hz display renders every other frame instead of drifting between one and two.
-		 */
+		/** `#lastTime` stays put so the next dt covers the skipped time. A few ms of slack keep a 60 Hz display on every other frame. */
 		if (this.#idle && now - this.#lastRender < IDLE_FRAME - 4) return null;
 		const dt = this.#lastTime ? Math.min((now - this.#lastTime) / 1000, 0.1) : 0;
 		this.#lastTime = now;
