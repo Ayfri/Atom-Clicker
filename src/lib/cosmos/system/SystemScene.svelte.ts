@@ -184,7 +184,7 @@ export class SystemScene {
 		this.#bakes = new BakeQueue(renderer, system.bodies);
 		const { radius, tint } = starLook(nearby);
 		this.#system = new SystemBodies(this.stage.scene, system, this.#bakes, radius, scan.located, surveyed);
-		this.#scanner = new Scanner(system, this.#system, scan, this.#ship.radius);
+		this.#scanner = new Scanner(system, this.#system, scan, this.#ship.radius, this.#clock);
 		this.#emitter = new ScanEmitter(this.#ship.group, this.#ship.radius);
 		this.stage.camera.far = this.#system.far;
 

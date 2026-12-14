@@ -12,13 +12,12 @@ import {
 	Vector3,
 } from 'three/webgpu';
 import { beamAngle, firstCrossing, nextCrossing } from '#data/starship.js';
-import { bearingAt } from '#data/systemLayout.js';
 import { type GeneratedSystem, passOf } from '#data/systems.js';
 import { TURN, wrap } from '#helpers/kepler.js';
 import type { GalaxyScan } from '#lib/types/game.js';
 import { fresnel } from '../shading.js';
 import { type BeamStart, scanBeam } from './scanBeam.js';
-import { type Extent, extentAt, NEAREST, ScanTracks } from './scanTracks.js';
+import { type Extent, extentAt, ScanTracks } from './scanTracks.js';
 import { parkingSpot, type RouteClock } from './shipRoute.js';
 import type { SystemBodies } from './systemBodies.js';
 
@@ -59,7 +58,7 @@ interface Ping {
  */
 export class Scanner {
 	readonly group = new Group();
-	/** Where the label of a detected body hangs, on its bearing: its place stays unknown until it is located. */
+	/** Where the label of a detected body hangs: the place the body will be at when it is located. */
 	readonly spots: Vector3[];
 
 	detected: readonly number[] = [];
@@ -69,7 +68,7 @@ export class Scanner {
 
 	#active = false;
 	readonly #alpha: number[];
-	readonly #bearings: number[];
+	readonly #clock: RouteClock;
 	readonly #beams: Beam[];
 	readonly #bodies: SystemBodies;
 	readonly #direction = new Vector3();
@@ -79,7 +78,6 @@ export class Scanner {
 	readonly #extent: Extent = { from: 0, to: 0 };
 	readonly #fades: Float[];
 	readonly #glows: Float[];
-	readonly #home = new Vector3();
 	#nextPing = 0;
 	readonly #origins = [new Vector3(), new Vector3()];
 	readonly #passes: number[];
@@ -91,16 +89,16 @@ export class Scanner {
 	/** Reduced motion: a thin marker moved once per game tick, no pings. */
 	readonly #still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 	readonly #system: GeneratedSystem;
-	readonly #there = new Vector3();
 	readonly #tracks: ScanTracks;
 
-	constructor(system: GeneratedSystem, bodies: SystemBodies, scan: GalaxyScan, shipRadius: number) {
+	/** The scene's clock, which it rewrites every frame: `set` reads it to hang the labels of new detections. */
+	constructor(system: GeneratedSystem, bodies: SystemBodies, scan: GalaxyScan, shipRadius: number, clock: RouteClock) {
+		this.#clock = clock;
 		this.#system = system;
 		this.#bodies = bodies;
 		const count = system.bodies.length;
 		this.spots = system.bodies.map(() => new Vector3());
 		this.#alpha = system.bodies.map(() => 0);
-		this.#bearings = system.bodies.map(() => 0);
 		this.#since = system.bodies.map(() => 0);
 		this.#due = system.bodies.map(() => 0);
 		this.#passes = system.bodies.map(body => passOf(body) - 1);
@@ -155,15 +153,14 @@ export class Scanner {
 		});
 		for (const index of detected) {
 			const start = starts[this.#passes[index]]!;
-			this.#bearings[index] = bearingAt(this.#system, index, start);
 			this.#since[index] = firstCrossing(this.#system, index, start);
 			this.#due[index] = nextCrossing(this.#system, index, start);
+			this.#locate(index, this.#clock);
 		}
 		const [wasDetected, wasLocated] = [this.detected, this.located];
 		this.detected = detected;
 		this.located = located;
 		this.#aim();
-		for (const index of detected) this.#hang(index, ((1 + NEAREST) / 2) * this.#radii[this.#passes[index]]);
 		if (!quiet && !this.#still) {
 			for (const index of detected) {
 				if (wasDetected.includes(index)) continue;
@@ -258,12 +255,9 @@ export class Scanner {
 	}
 
 	/** Hangs the label of a detected body on its bearing, `distance` from the scan origin. */
-	#hang(index: number, distance: number) {
-		const bearing = this.#bearings[index];
-		this.spots[index]
-			.set(Math.cos(bearing), 0, -Math.sin(bearing))
-			.multiplyScalar(distance)
-			.add(this.#origins[this.#passes[index]]);
+	/** Where a detected body will be when it is located: a fixed point while the scene clock keeps its pace. */
+	#locate(index: number, { now, rate, scene }: RouteClock) {
+		return this.#bodies.positionAt(index, scene + ((this.#due[index] - now) / 1000) * rate, this.spots[index]);
 	}
 
 	#ping(at: Vector3) {
@@ -273,17 +267,16 @@ export class Scanner {
 		ping.sprite.visible = true;
 	}
 
-	/** Draws a detected body's bearing, which keeps its direction while its ends close in on where the body will be when it is located. */
-	#track(index: number, { now, rate, scene }: RouteClock) {
+	/**
+	 * Draws a detected body's line toward where it will be when it is located, its ends closing in on that spot. The label hangs on the spot
+	 * from the detection, so it never slides along the line or jumps when the body is found.
+	 */
+	#track(index: number, clock: RouteClock) {
 		const pass = this.#passes[index];
-		const [elapsed, left] = [now - this.#since[index], this.#due[index] - now];
-		const at = scene + (left / 1000) * rate;
-		const [home, there] = [this.#bodies.positionAt(this.#bodies.colony, at, this.#home), this.#bodies.positionAt(index, at, this.#there)];
-		const radius = this.#radii[pass];
-		const target = MathUtils.clamp(Math.hypot(there.x - home.x, there.z - home.z), NEAREST * radius, radius);
-		const extent = extentAt(this.#extent, elapsed / (elapsed + left), radius, target);
-		this.#direction.set(Math.cos(this.#bearings[index]), 0, -Math.sin(this.#bearings[index]));
-		this.#tracks.add(this.#origins[pass], this.#direction, extent);
-		this.#hang(index, (extent.from + extent.to) / 2);
+		const origin = this.#origins[pass];
+		const [elapsed, left] = [clock.now - this.#since[index], this.#due[index] - clock.now];
+		const aim = this.#direction.copy(this.#locate(index, clock)).sub(origin);
+		const extent = extentAt(this.#extent, elapsed / (elapsed + left), this.#radii[pass], aim.length());
+		this.#tracks.add(origin, aim.normalize(), extent);
 	}
 }

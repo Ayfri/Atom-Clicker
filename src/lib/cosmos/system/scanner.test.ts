@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { type Mesh, PerspectiveCamera, Scene, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { STARS_BY_ID } from '#data/stars.js';
-import { firstCrossing } from '#data/starship.js';
-import { bearingAt } from '#data/systemLayout.js';
+import { firstCrossing, nextCrossing } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
 import { sceneTime } from '#helpers/kepler.js';
 import type { GalaxyScan } from '#lib/types/game.js';
@@ -24,7 +23,7 @@ const built = (scan: Partial<GalaxyScan> = {}) => {
 	const bodies = new SystemBodies(new Scene(), system, new BakeQueue(renderer, system.bodies), 5, [], []);
 	bodies.place(0);
 	const found: GalaxyScan = { beams: [], detected: [], located: [], starts: [START, null], ...scan };
-	return { bodies, scanner: new Scanner(system, bodies, found, 0.5) };
+	return { bodies, scanner: new Scanner(system, bodies, found, 0.5, at(START)) };
 };
 
 /** The scanner's meshes in `group` order: a beam per pass, the tracks, a silhouette per body, then the pings. */
@@ -74,33 +73,40 @@ describe('Scanner', () => {
 		expect(beams[0].position.distanceTo(dish)).toBeLessThan(1e-9);
 	});
 
-	test('a detected body gets a horizontal track from its pass origin along its bearing and no silhouette, a located one a silhouette on its place', () => {
+	test('a detected body gets a track from its pass origin toward where it will be located and no silhouette, a located one a silhouette on its place', () => {
 		const [detected, located] = planets;
 		const { bodies, scanner } = built({ detected: [detected], located: [located] });
 		scanner.update(at(firstCrossing(system, detected, START)), camera, 600, false, null);
-		const { silhouettes, tracks } = parts(scanner);
+		const { beams, silhouettes, tracks } = parts(scanner);
 		expect(tracks.geometry.drawRange.count).toBe(6);
 		const ends = tracks.geometry.getAttribute('position');
 		const middle = (a: number, b: number) => new Vector3(ends.getX(a) + ends.getX(b), ends.getY(a) + ends.getY(b), ends.getZ(a) + ends.getZ(b)).multiplyScalar(0.5);
-		const along = middle(2, 3).sub(middle(0, 1));
-		const bearing = bearingAt(system, detected, START);
-		expect(Math.atan2(-along.z, along.x)).toBeCloseTo(bearing > Math.PI ? bearing - 2 * Math.PI : bearing, 6);
-		expect(along.y).toBeCloseTo(0, 6);
+		const along = middle(2, 3).sub(middle(0, 1)).normalize();
+		const toSpot = scanner.anchorOf(detected).clone().sub(beams[0].position).normalize();
+		expect(along.distanceTo(toSpot)).toBeLessThan(1e-6);
 		expect(silhouettes[detected].visible).toBe(false);
 		expect(silhouettes[located].visible).toBe(true);
 		expect(silhouettes[located].position.distanceTo(bodies.positionOf(located))).toBeLessThan(1e-9);
 	});
 
-	test('a located body is labelled on its place and a detected one on its bearing, before any frame ran', () => {
+	test('a located body is labelled on its place and a detected one on where it will be located, before any frame ran', () => {
 		const [detected, located] = planets;
 		const { bodies, scanner } = built({ detected: [detected], located: [located] });
 		expect(bodies.positionOf(located).length()).toBeGreaterThan(0);
 		expect(scanner.anchorOf(located)).toBe(bodies.positionOf(located));
-		const along = scanner.anchorOf(detected).clone().sub(parts(scanner).beams[0].position);
-		const bearing = bearingAt(system, detected, START);
-		expect(along.y).toBeCloseTo(0, 9);
-		expect(along.length()).toBeGreaterThan(0);
-		expect(Math.hypot(along.x / along.length() - Math.cos(bearing), along.z / along.length() + Math.sin(bearing))).toBeLessThan(1e-9);
+		const due = at(nextCrossing(system, detected, START));
+		expect(scanner.anchorOf(detected).distanceTo(bodies.positionAt(detected, due.scene, new Vector3()))).toBeLessThan(1e-6);
+	});
+
+	test('a detected label stays on the spot its body is located at, from detection to location', () => {
+		const [detected] = planets;
+		const { bodies, scanner } = built({ detected: [detected] });
+		const due = nextCrossing(system, detected, START);
+		const spot = bodies.positionAt(detected, at(due).scene, new Vector3());
+		for (const now of [firstCrossing(system, detected, START), due - 1]) {
+			scanner.update(at(now), camera, 600, false, null);
+			expect(scanner.anchorOf(detected).distanceTo(spot)).toBeLessThan(1e-6);
+		}
 	});
 
 	test('a silhouette fades out once its body is surveyed, then hides', () => {

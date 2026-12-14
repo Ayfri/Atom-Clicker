@@ -17,7 +17,7 @@ const PIXELS = 2.4;
 const STRENGTH = 0.22;
 const SOFTNESS = 0.35;
 /** Where a bearing starts at the beginning of a turn, in shares of the beam's radius: the whole range a body can be at. */
-export const NEAREST = 0.12;
+const NEAREST = 0.12;
 const CORNERS = [
 	[0, 0],
 	[0, 1],
