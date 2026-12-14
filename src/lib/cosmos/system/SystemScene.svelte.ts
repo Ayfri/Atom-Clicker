@@ -207,6 +207,7 @@ export class SystemScene {
 		this.#rig = new OrbitRig(this.stage.camera, canvas);
 
 		this.orbits = orbits;
+		this.#route.dashed = orbits;
 		orbitFade.value = orbits ? 1 : 0;
 		this.#system.place(this.#simTime);
 		this.#placeShip();
@@ -366,6 +367,7 @@ export class SystemScene {
 
 	setOrbits(orbits: boolean) {
 		this.orbits = orbits;
+		this.#route.dashed = orbits;
 		if (orbits && !this.#looking) this.#system.showOrbitLines(true);
 	}
 
@@ -406,7 +408,7 @@ export class SystemScene {
 		this.#placeShip();
 		if (!this.#shipView) return;
 		this.#bakes.settle(this.#shipSharp);
-		this.focused = body;
+		this.focused = this.#shipFocus;
 		this.#rig.controls.maxDistance = this.#shipWidest();
 	}
 
@@ -647,7 +649,7 @@ export class SystemScene {
 		const { group, radius } = this.#ship;
 		this.#shipView = true;
 		this.#bakes.settle(this.#shipSharp);
-		this.focused = this.#shipBody;
+		this.focused = this.#shipFocus;
 		this.#rig.hold(group.position, radius * SHIP_CLOSEST, this.#shipWidest());
 	}
 
@@ -670,8 +672,13 @@ export class SystemScene {
 		return this.#sharp(this.#trip ? null : this.#shipBody);
 	}
 
+	/** A ship on a trip is around no body: the view follows the ship alone, wide enough for the whole system wherever it flies. */
+	get #shipFocus() {
+		return this.#trip ? null : this.#shipBody;
+	}
+
 	#shipWidest() {
-		return this.#system.widest(this.#shipBody);
+		return this.#trip ? 2 * this.#system.widest(null) : this.#system.widest(this.#shipBody);
 	}
 
 	#playIntro(shipFocus: boolean) {

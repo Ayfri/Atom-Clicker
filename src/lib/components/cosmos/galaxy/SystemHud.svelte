@@ -58,7 +58,8 @@
 	const here = $derived(galaxyManager.body);
 	const from = $derived(here ?? system.colony);
 	const selected = $derived(scene.selected === null ? undefined : system.bodies[scene.selected]);
-	const labelled = $derived([...scan.detected, ...scan.located].filter(index => index !== here).sort((a, b) => a - b));
+	/** On a trip the ship is at no body, so the one it left keeps its label. */
+	const labelled = $derived([...scan.detected, ...scan.located].filter(index => trip !== null || index !== here).sort((a, b) => a - b));
 
 	let holding = $state(false);
 	let holdTimer: ReturnType<typeof setTimeout> | undefined;

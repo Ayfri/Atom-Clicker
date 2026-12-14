@@ -43,6 +43,8 @@ export function parkingSpot(position: Vector3, radius: number, out: Vector3) {
  * destination where its parking spot will be at arrival, the bodies keep orbiting meanwhile. Around a planet the arc rides with it.
  */
 export class ShipRoute {
+	/** Follows the Orbits view setting: the dashed route is an orbit-like guide. */
+	dashed = true;
 	readonly line: Line<BufferGeometry, LineDashedNodeMaterial>;
 	readonly preview = previewSprite(WORKSHOP);
 
@@ -102,7 +104,8 @@ export class ShipRoute {
 			parkingSpot(world.positionOf(shipBody), world.looks[shipBody].radius, position);
 			nose.crossVectors(UP, position).normalize();
 		}
-		this.line.visible = this.preview.visible = trip !== null;
+		this.preview.visible = trip !== null;
+		this.line.visible = trip !== null && this.dashed;
 		back.crossVectors(nose, UP).normalize();
 		target.setFromRotationMatrix(basis.makeBasis(nose, up.crossVectors(back, nose), back));
 		if (this.#placed) this.#turn(quaternion, target, clock.dt);
