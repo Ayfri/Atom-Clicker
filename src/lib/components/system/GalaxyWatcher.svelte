@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ELEMENTS } from '#data/elements.js';
 	import { STARS_BY_ID } from '#data/stars.js';
-	import { DRIVE, PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIPYARD_ELEMENTS } from '#data/starship.js';
+	import { PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIPYARD_ELEMENTS } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
@@ -72,13 +72,13 @@
 		const colonized = untrack(() => galaxyManager.colonies.some(colony => colony.star === landed.star));
 		toastStore.info(
 			landed.star === 'sol' ?
-				{ action: () => visit('ship'), actionLabel: 'Open the shipyard', icon: Rocket, message: 'The ship is parked by the Earth again.', title: `${DRIVE.name} is back home` }
+				{ action: () => visit('ship'), actionLabel: 'Open the shipyard', icon: Rocket, message: 'The ship is parked by the Earth again.', title: `${galaxyManager.drive.name} is back home` }
 			:	{
 					action: () => visit(null),
 					actionLabel: 'Explore the system',
 					icon: Rocket,
 					message: `The ship is in orbit of ${name}.${colonized ? '' : ' Found a colony to explore its worlds.'}`,
-					title: `${DRIVE.name} reached ${name}`,
+					title: `${galaxyManager.drive.name} reached ${name}`,
 				},
 		);
 	});

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { STARS_BY_ID, starDistance } from '#data/stars.js';
-	import { DRIVE, flightLeft, flightProgress } from '#data/starship.js';
+	import { flightLeft, flightProgress } from '#data/starship.js';
+	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import type { GalaxyFlight } from '#lib/types/game.js';
 	import { formatDuration } from '#lib/utils.js';
 
@@ -19,7 +20,7 @@
 </script>
 
 <article class="rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
-	<h2 class="text-xs font-semibold text-cosmos-workshop">{DRIVE.name} · in flight</h2>
+	<h2 class="text-xs font-semibold text-cosmos-workshop">{galaxyManager.drive.name} · in flight</h2>
 	<p class="mt-0.5 text-xl font-bold">{STARS_BY_ID[flight.from].name} → {STARS_BY_ID[flight.to].name}</p>
 
 	<div class="mt-2 flex items-baseline justify-between gap-3">

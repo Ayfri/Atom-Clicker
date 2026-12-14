@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { type NearbyStar, STAR_KINDS, starColor, starDistance } from '#data/stars.js';
-	import { DRIVE, flightLeft, flightProgress, SUPPORTED_BY_HULL } from '#data/starship.js';
+	import { flightLeft, flightProgress, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { formatDuration } from '#lib/utils.js';
@@ -34,7 +34,7 @@
 				aria-hidden="true"
 				size={11}
 			/>
-			{DRIVE.name} on the way, {formatDuration(flightLeft(flight, gameManager.tickTime))} left
+			{galaxyManager.drive.name} on the way, {formatDuration(flightLeft(flight, gameManager.tickTime))} left
 		</span>
 		<span class="h-0.5 overflow-hidden rounded-full bg-white/10">
 			<span

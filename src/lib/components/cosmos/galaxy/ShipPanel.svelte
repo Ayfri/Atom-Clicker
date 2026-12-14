@@ -6,7 +6,6 @@
 		CHARTS_NAME,
 		CHARTS_NEEDED,
 		CHARTS_PART,
-		DRIVE,
 		flightLabel,
 		flightLeft,
 		flightProgress,
@@ -23,6 +22,7 @@
 	import { clamp } from '#helpers/math.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
+	import DriveList from '#components/cosmos/galaxy/DriveList.svelte';
 	import ShieldList from '#components/cosmos/galaxy/ShieldList.svelte';
 	import { Antenna, Atom, BatteryCharging, BedDouble, Check, Clock, Cpu, Crosshair, Disc, Flame, Hammer, HeartPulse, Lock, Map as MapIcon, Network, Radiation, Shield, ShieldHalf, Telescope, Thermometer, X, Zap } from '@lucide/svelte';
 	import { onMount } from 'svelte';
@@ -114,7 +114,7 @@
 				const status =
 					state === 'locked' ? `needs the ${PAID_PARTS[CHARTS_PART].name}`
 					: abroad ? 'Measured from the Solar System'
-					: `${galaxyManager.charts.length} / ${CHARTS_NEEDED} nearby stars measured`;
+					: `${galaxyManager.shipCharts} / ${CHARTS_NEEDED} nearby stars measured`;
 				return { elements: [], fraction, have: '', id, missing: [], name: CHARTS_NAME, short: false, state, status };
 			}
 			const { elements, name, price } = PAID_PARTS[id];
@@ -289,8 +289,8 @@
 <article class="flex min-h-0 flex-col gap-2 overflow-hidden rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
 	<header class="flex shrink-0 items-start gap-2">
 		<div class="min-w-0 flex-1">
-			<h2 class="text-xl font-bold">{DRIVE.name}</h2>
-			<p class="text-xs text-white/50">{DRIVE.title} · reach {DRIVE.reach} ly</p>
+			<h2 class="text-xl font-bold">{galaxyManager.drive.name}</h2>
+			<p class="text-xs text-white/50">{galaxyManager.drive.title} · reach {galaxyManager.drive.reach} ly</p>
 		</div>
 		<button
 			class="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-white/50 transition-colors hover:bg-white/10 hover:text-white"
@@ -321,6 +321,7 @@
 		class="custom-scrollbar relative flex min-h-0 flex-col gap-1 overflow-x-hidden overflow-y-auto overscroll-contain pr-1"
 	>
 		{#if galaxyManager.shipReady}
+			<DriveList />
 			<ShieldList />
 		{/if}
 		{#each lines as line (line.id)}
@@ -447,7 +448,7 @@
 			<p class="text-xs text-white/70">Click or hold a part to build it</p>
 		{/if}
 		{#if !galaxyManager.shipReady}
-			<p class="text-xs text-white/50">First flight: {flightLabel(galaxyManager.flightTimeFrom('sol', 'tau_ceti'))}, up to {DRIVE.reach} light-years</p>
+			<p class="text-xs text-white/50">First flight: {flightLabel(galaxyManager.flightTimeFrom('sol', 'tau_ceti'))}, up to {galaxyManager.drive.reach} light-years</p>
 		{:else if flight}
 			<p class="text-xs text-cosmos-workshop">In flight to {STARS_BY_ID[flight.to].name}, {formatDuration(flightLeft(flight, now))} left</p>
 			<span

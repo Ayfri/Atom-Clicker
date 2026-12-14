@@ -56,6 +56,7 @@ export const statsConfig = {
 			body: null,
 			charts: [],
 			colonies: [],
+			drives: [],
 			flight: null,
 			introSeen: false,
 			location: 'sol',

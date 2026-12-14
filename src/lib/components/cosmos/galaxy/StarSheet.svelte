@@ -1,21 +1,22 @@
 <script lang="ts" module>
 	import { starDistance, STARS_BY_ID } from '#data/stars.js';
-	import { DRIVE, SHIELDS, SUPPORTED_BY_HULL } from '#data/starship.js';
+	import { SHIELDS, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 
 	/** What keeps the ship from this star, empty when it can go. The reach is measured from the ship's star, a home is always in reach. */
 	export function blocker(starId: string): string {
-		const { homes, location } = galaxyManager;
+		const { drive, homes, location } = galaxyManager;
 		const { kind } = STARS_BY_ID[starId];
 		if (starId === location) return 'The ship is here.';
+		if (starId !== 'sol' && !galaxyManager.charts.includes(starId)) return 'Measure it from an observatory to plot a course: its distance is still a guess.';
 		if (!galaxyManager.supportedKinds.includes(kind)) {
 			const shield = Object.values(SHIELDS).find(entry => entry.kind === kind);
 			return shield ? `Needs the ${shield.name}.` : 'Too harsh for this hull.';
 		}
 		const away = starDistance(location, starId);
-		if (!homes.includes(starId) && away > DRIVE.reach) {
-			const far = `${away.toFixed(1)} ly from ${STARS_BY_ID[location].name}, the drive reaches ${DRIVE.reach} ly.`;
-			const home = homes.find(id => starDistance(id, starId) <= DRIVE.reach);
+		if (!homes.includes(starId) && away > drive.reach) {
+			const far = `${away.toFixed(1)} ly from ${STARS_BY_ID[location].name}, the drive reaches ${drive.reach} ly.`;
+			const home = homes.find(id => starDistance(id, starId) <= drive.reach);
 			return home ? `${far} Go home first, ${STARS_BY_ID[home].name} is in reach.` : far;
 		}
 		return galaxyManager.shipReady ? '' : "The ship isn't finished.";
@@ -23,10 +24,13 @@
 </script>
 
 <script lang="ts">
+	import { CurrenciesTypes } from '#data/currencies.js';
 	import { STAR_KINDS } from '#data/stars.js';
 	import { COLONY_PIECES, flightLabel } from '#data/starship.js';
+	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
+	import { formatNumber } from '#lib/utils.js';
 	import { X } from '@lucide/svelte';
 
 	interface Props {
@@ -61,7 +65,19 @@
 			<h2 class="text-xl font-bold">{star.name}</h2>
 			<p class="text-xs text-white/50">{subline}</p>
 		</div>
-		{#if galaxyManager.canLaunch(starId)}
+		{#if galaxyManager.measurable(starId)}
+			{@const price = galaxyManager.chartPrice(starId)}
+			<button
+				class="-mt-1.5 flex min-h-11 flex-col items-center justify-center rounded-lg bg-cosmos-reticle px-4 leading-tight font-semibold text-cosmos-sky transition-colors hover:bg-cosmos-reticle/80 disabled:cursor-not-allowed disabled:opacity-40"
+				data-hint="map-measure"
+				disabled={currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) < price}
+				onclick={() => galaxyManager.measure(starId)}
+				type="button"
+			>
+				Measure
+				<span class="text-[10px] font-medium">{formatNumber(price)} Starlight</span>
+			</button>
+		{:else if galaxyManager.canLaunch(starId)}
 			<button
 				class="-mt-1.5 min-h-11 rounded-lg bg-cosmos-reticle px-4 font-semibold text-cosmos-sky transition-colors hover:bg-cosmos-reticle/80"
 				data-hint="map-launch"
@@ -92,7 +108,7 @@
 		</div>
 		<div>
 			<dt class="text-[11px] uppercase text-white/50">Drive</dt>
-			<dd class="font-mono text-sm">{DRIVE.name}</dd>
+			<dd class="font-mono text-sm">{galaxyManager.drive.name}</dd>
 		</div>
 		<div>
 			<dt class="text-[11px] uppercase text-white/50">Radiation</dt>

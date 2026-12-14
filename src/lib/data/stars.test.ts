@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three/webgpu';
 import { COSMOS_OBJECTS_BY_ID } from '#data/cosmos.js';
 import { apparentMagnitude, directionFrom, equatorial, NEARBY_STARS, SOL, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
-import { CHARTS_NEEDED, DRIVE, STAR_CHART_TARGETS } from '#data/starship.js';
+import { CHARTS_NEEDED, DRIVES, STAR_CHART_TARGETS } from '#data/starship.js';
 import { EARTH_POLE, GALAXY_CORE, GALAXY_NORMAL } from '#lib/cosmos/space.js';
 
 const direction = (ra: number, dec: number) => new Vector3(...equatorial(ra, dec));
@@ -77,7 +77,7 @@ describe('NEARBY_STARS', () => {
 	});
 
 	test('within the Orion reach only two Sun-like stars and one active star lie around the Sun', () => {
-		const inReach = NEARBY_STARS.filter(star => star !== SOL && starDistance('sol', star.id) <= DRIVE.reach);
+		const inReach = NEARBY_STARS.filter(star => star !== SOL && starDistance('sol', star.id) <= DRIVES.orion.reach);
 		expect(inReach.filter(star => star.kind === 'sunlike').map(star => star.id)).toEqual(['epsilon_indi', 'tau_ceti']);
 		expect(inReach.filter(star => star.kind === 'active').map(star => star.id)).toEqual(['epsilon_eridani']);
 	});

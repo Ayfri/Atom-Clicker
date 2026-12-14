@@ -2,7 +2,7 @@ import { CurrenciesTypes } from '#data/currencies.js';
 import { zs } from '#data/elements.js';
 import { NEARBY_STARS, starDistance, type StarKind, STARS_BY_ID } from '#data/stars.js';
 import { bearingAt, rangeAt } from '#data/systemLayout.js';
-import { type GeneratedSystem, passOf } from '#data/systems.js';
+import { type GeneratedSystem, generateSystem, passOf } from '#data/systems.js';
 import { TURN, wrap } from '#helpers/kepler.js';
 import type { GalaxyColony, GalaxyColonyPiece, GalaxyFlight, Price } from '#lib/types/game.js';
 
@@ -69,9 +69,11 @@ export const SHIELD_HOLD_MS = 60_000;
 /** The stars are measured through it, so the charts wait for this part. */
 export const CHARTS_PART = 'telescope' satisfies PaidPartId;
 
-interface Drive {
+export interface Drive {
 	msPerLy: number;
 	name: string;
+	/** Colonists paid once in the shipyard, null for the drive the ship is built with. */
+	price: number | null;
 	/** Farthest star, in light-years from the one the ship is parked at, it can head for. */
 	reach: number;
 	title: string;
@@ -81,27 +83,55 @@ export const FIRST_FLIGHT_MS = 6 * 3_600_000;
 /** A jump back to a home system takes this long whatever the distance, the route is already known. */
 export const HOP_MS = 45_000;
 
-/** The leaderboard audit reads these: once released the reach never goes down and a flight time never goes up. `msPerLy` makes Tau Ceti exactly `FIRST_FLIGHT_MS` before any speed-up. */
-const DRIVES = {
-	orion: { msPerLy: FIRST_FLIGHT_MS / STARS_BY_ID.tau_ceti.distance, name: 'Orion', reach: 12, title: 'Nuclear pulse drive' },
-} as const satisfies Record<string, Drive>;
-export const DRIVE = DRIVES.orion;
-
-/** `factor` is the speed-up upgrades' share of the base time, a hop home is never sped up. */
-export const flightMs = (from: string, to: string, homes: readonly string[], factor = 1) =>
-	homes.includes(to) ? HOP_MS : Math.round(DRIVE.msPerLy * starDistance(from, to) * factor);
+const ORION_MS_PER_LY = FIRST_FLIGHT_MS / STARS_BY_ID.tau_ceti.distance;
 
 /**
- * The charted stars of a supported kind linked to Sol by a chain of such stars, each hop within `DRIVE.reach`, in catalogue order. A save
- * can't replay where the ship has been, so a colony or a parked location is valid inside this set: the reach never goes down, or the set
- * shrinks and refuses honest saves.
+ * In the order they are bought, the best one owned flies the ship. The leaderboard audit reads these: once released a reach never goes
+ * down, a flight time never goes up and a price never goes up. `msPerLy` makes Tau Ceti exactly `FIRST_FLIGHT_MS` with Orion before any
+ * speed-up. Daedalus burns helium 3, so it waits for a gas giant surveyed (`hasGasGiant`).
  */
-export const frontier = (charts: readonly string[], kinds: readonly StarKind[]): string[] => {
-	const open = NEARBY_STARS.filter(star => star.id !== 'sol' && charts.includes(star.id) && kinds.includes(star.kind));
-	const linked = ['sol'];
-	for (const from of linked) for (const { id } of open) if (!linked.includes(id) && starDistance(from, id) <= DRIVE.reach) linked.push(id);
-	return open.map(({ id }) => id).filter(id => linked.includes(id));
+export const DRIVES = {
+	orion: { msPerLy: ORION_MS_PER_LY, name: 'Orion', price: null, reach: 12, title: 'Nuclear pulse drive' },
+	daedalus: { msPerLy: ORION_MS_PER_LY / 10, name: 'Daedalus', price: 600, reach: 25, title: 'Helium 3 fusion drive' },
+} as const satisfies Record<string, Drive>;
+export type DriveId = keyof typeof DRIVES;
+export const DRIVE_IDS = Object.keys(DRIVES) as DriveId[];
+export const isDriveId = (id: unknown): id is DriveId => (DRIVE_IDS as readonly unknown[]).includes(id);
+/** The last drive of `DRIVE_IDS` owned, Orion when none was bought. */
+export const bestDrive = (owned: readonly DriveId[]): Drive => DRIVES[DRIVE_IDS.findLast(id => owned.includes(id)) ?? 'orion'];
+
+/** Whether a surveyed body of these colonies is a gas giant, the fuel of Daedalus. */
+export const hasGasGiant = (surveyed: Readonly<Record<string, readonly number[]>>) =>
+	Object.entries(surveyed).some(([star, list]) => Object.hasOwn(STARS_BY_ID, star) && list.some(index => generateSystem(STARS_BY_ID[star]).bodies[index]?.archetype === 'gas'));
+
+/** `factor` is the speed-up upgrades' share of the base time, a hop home is never sped up. */
+export const flightMs = (from: string, to: string, homes: readonly string[], factor = 1, drive: Drive = DRIVES.orion) =>
+	homes.includes(to) ? HOP_MS : Math.round(drive.msPerLy * starDistance(from, to) * factor);
+
+/**
+ * The charted stars of a supported kind linked to Sol by a chain of such stars, each hop within `reach`, in catalogue order. A save can't
+ * replay where the ship has been, so a colony or a parked location is valid inside this set: the reach never goes down, or the set shrinks
+ * and refuses honest saves.
+ */
+export const frontier = (charts: readonly string[], kinds: readonly StarKind[], reach: number = DRIVES.orion.reach): string[] => {
+	const charted = new Set(charts);
+	const open = NEARBY_STARS.filter(star => star.id !== 'sol' && charted.has(star.id) && kinds.includes(star.kind));
+	const linked = new Set(['sol']);
+	for (const from of linked) for (const { id } of open) if (!linked.has(id) && starDistance(from, id) <= reach) linked.add(id);
+	return open.flatMap(({ id }) => (linked.has(id) ? [id] : []));
 };
+
+/** Farthest, in light-years, a star can be from Sol or a settled colony to be measured from there once the ship's own charts are done. */
+export const CHART_RANGE = 25;
+/** Starlight per square light-year from the nearest home: a parallax error grows as the square of the distance. Never goes up once released, the audit prices charts with it. */
+const CHART_PRICE = 1e13;
+
+/** Measured from the map: any star of the catalogue but Sol and the ship's own targets, within `CHART_RANGE` of a home. */
+export const measurableFrom = (starId: string, homes: readonly string[]) =>
+	starId !== 'sol' && !STAR_CHART_TARGETS.includes(starId) && homes.some(home => starDistance(home, starId) <= CHART_RANGE);
+
+/** In Starlight, from the nearest of `homes`. */
+export const chartPrice = (starId: string, homes: readonly string[]) => CHART_PRICE * Math.min(...homes.map(home => starDistance(home, starId))) ** 2;
 
 export const COLONY_COLONISTS = 100;
 /**

@@ -36,7 +36,7 @@ import { SAVE_VERSION, validateAndRepairGameState } from '#helpers/save/saves.js
 import { statsConfig } from '#helpers/stats.js';
 import { levelFromTotalXP } from '#helpers/xp.js';
 import { GENERATOR_COST_MULTIPLIER, MAX_BOOST_POINTS } from '#lib/constants.js';
-import { type AuditedGalaxy, galaxyIssues, galaxySpending, MIN_NEW_FLIGHT_MS, readGalaxy } from '#lib/server/audit/galaxyAudit.server.js';
+import { type AuditedGalaxy, galaxyIssues, galaxySpending, minNewFlightMs, readGalaxy } from '#lib/server/audit/galaxyAudit.server.js';
 import { CLOCK_TOLERANCE_MS, DATE_TOLERANCE_MS, isAmount, isCount, isObject, isUnique, priced } from '#lib/server/audit/guards.server.js';
 import type { AuditCheck } from '#lib/types/audit.js';
 import type { EffectSource, GameState } from '#lib/types/game.js';
@@ -71,7 +71,7 @@ const STRUCTURE_LABELS: Record<string, string> = {
 	bodies: 'Surveyed worlds or body studies out of order, past the time since the station was ready, a far body surveyed before the Comms mast, or studies on worlds the ship never surveyed',
 	boosts: 'Currency boosts out of range',
 	chromaticUpgrades: 'Chromatic upgrade levels out of range',
-	colonists: 'Colonists earned or held vs the worlds surveyed, the colonies settled and the shields bought',
+	colonists: 'Colonists earned or held vs the worlds surveyed, the colonies settled and the shields and drives bought',
 	cosmos: 'Cosmos discoveries, instruments, Aperture, study levels, clicks or guest stars duplicated or out of range',
 	counters: 'Counters not whole numbers',
 	dates: 'Dates in the future',
@@ -89,7 +89,7 @@ const STRUCTURE_LABELS: Record<string, string> = {
 	rods: 'Control rods fitted past the last tier or without Lead and the absorbers of their tiers identified',
 	runStart: 'Run start date out of range',
 	shields: 'Shields bought without their reactor test, tested without their element identified or with rods whose maxed ceiling is under its CPM',
-	ship: 'Ship parts or star charts paid without the elements or the telescope, or past their price',
+	ship: 'Ship parts or star charts paid without the elements or the telescope, or past their price, stars measured out of range, or a drive without its fuel',
 	skills: 'Duplicate skills',
 	skyClicks: 'Cosmos clicks vs time since the save start',
 	starlight: 'Starlight the studies, instruments, Aperture levels, ship parts, colony pieces and body studies cost vs Starlight earned',
@@ -515,11 +515,12 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 	}
 	/**
 	 * Colonies are never lost, so the founding count only grows, and each founding is a flight to a new star, never faster than
-	 * `MIN_NEW_FLIGHT_MS`, the shortest flight with every speed-up owned. Server time bounds it, so the client clock margins of the shipyard rules don't help a forger here.
+	 * `minNewFlightMs`, the shortest flight between the save's own colonies with its best drive and every speed-up. Server time bounds it, so
+	 * the client clock margins of the shipyard rules don't help a forger here. The structure checks passed, so the shipyard reads.
 	 */
 	if (sameLineage && typeof previousSnapshot.colonies === 'number') {
 		const growth = colonies - previousSnapshot.colonies;
-		const growthLimit = Math.floor((sinceLast * 1000 + CLOCK_TOLERANCE_MS) / MIN_NEW_FLIGHT_MS) + 1;
+		const growthLimit = Math.floor((sinceLast * 1000 + CLOCK_TOLERANCE_MS) / minNewFlightMs(readGalaxy(state.galaxy)!)) + 1;
 		if (growth > growthLimit) fail('coloniesGrowth', growth, growthLimit, 'Colonies founded since the previous submission vs the flights that fit the time between');
 	}
 	if (sameLineage && sinceLast >= MIN_RATE_WINDOW_SECONDS) {

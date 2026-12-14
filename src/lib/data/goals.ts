@@ -22,7 +22,7 @@ import {
 import { familyProgress } from '#data/hints.js';
 import { RealmTypes } from '#data/realms.js';
 import { TOP_RODS } from '#data/rods.js';
-import { CHARTS_NEEDED, SHIPYARD_ELEMENTS } from '#data/starship.js';
+import { CHARTS_NEEDED, SHIPYARD_ELEMENTS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -63,7 +63,9 @@ const electronizeStep = (): GoalStep => {
 };
 
 const hasStudy = () => Object.keys(cosmosManager.studies).length > 0 || cosmosManager.studying !== null;
-const allSettled = () => galaxyManager.charts.length === CHARTS_NEEDED && galaxyManager.frontier.every(star => galaxyManager.colonies.some(colony => colony.star === star && colony.settled));
+/** Over the ship's own chart targets only: a star measured from the map later must not undo a goal already passed. */
+const allSettled = () =>
+	galaxyManager.shipCharts === CHARTS_NEEDED && galaxyManager.frontier.filter(star => STAR_CHART_TARGETS.includes(star)).every(star => galaxyManager.colonies.some(colony => colony.star === star && colony.settled));
 
 /**
  * In the order a player meets them, from the first click to the end of the current content. A done main goal passes every goal before it, so a main goal

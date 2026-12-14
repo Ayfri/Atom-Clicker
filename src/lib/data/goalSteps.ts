@@ -201,7 +201,7 @@ export function partStep(): GoalStep {
 			return {
 				label: `Measure ${STARS_BY_ID[galaxyManager.nextChart!].name} (${tag})`,
 				place: 'ship',
-				progress: { current: galaxyManager.charts.length, target: CHARTS_NEEDED, unit: 'stars' },
+				progress: { current: galaxyManager.shipCharts, target: CHARTS_NEEDED, unit: 'stars' },
 			};
 		}
 		const part = PAID_PARTS[id];

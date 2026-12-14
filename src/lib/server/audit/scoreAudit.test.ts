@@ -17,6 +17,7 @@ import {
 	COLONY_PIECE_MS,
 	COLONY_PIECES,
 	deepScanReadyAt,
+	DRIVES,
 	FIRST_FLIGHT_MS,
 	flightMs,
 	HOP_MS,
@@ -40,7 +41,7 @@ import { IONIZE_CPM, IONIZE_CPM_STEP, IONIZE_HOLD_SECONDS, radiationManager } fr
 import { measureRunBounds } from '#helpers/audit/runBounds.js';
 import { statsConfig } from '#helpers/stats.js';
 import { GENERATOR_COST_MULTIPLIER, PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
-import { MIN_FLIGHT_FACTOR, MIN_NEW_FLIGHT_MS, PIECE_MS_FLOOR } from '#lib/server/audit/galaxyAudit.server.js';
+import { MIN_FLIGHT_FACTOR, minNewFlightMs, PIECE_MS_FLOOR, readGalaxy } from '#lib/server/audit/galaxyAudit.server.js';
 import { CLOCK_TOLERANCE_MS, DATE_TOLERANCE_MS } from '#lib/server/audit/guards.server.js';
 import { auditScore, inspectScore, keptSpending, type PreviousScore, runSpending, type ScoreAudit, type ScoreInspection } from '#lib/server/audit/scoreAudit.server.js';
 import type { EffectStat, GalaxyColony, GameState } from '#lib/types/game.js';
@@ -1151,6 +1152,53 @@ describe('galaxy', () => {
 		});
 	});
 
+	describe('drives and measured stars', () => {
+		const colonists = (state: GameState) => state.currencies[CurrenciesTypes.COLONISTS];
+		/** Only the colony worlds surveyed: no gas giant, so no helium 3. */
+		const worldsOnly = (state: GameState) => {
+			state.galaxy.surveyed = Object.fromEntries(Object.keys(state.galaxy.surveyed).map(star => [star, [generateSystem(STARS_BY_ID[star]).colony]]));
+			state.galaxy.studies = {};
+		};
+
+		test('Daedalus counts its price in the Colonists spent, past what the worlds paid', () => {
+			expect(colonists(fixture.state).earnedAllTime - SHIELDS.flare_1.colonists).toBeLessThan(DRIVES.daedalus.price);
+			expect(
+				issuesOf(state => {
+					state.galaxy.drives = ['daedalus'];
+					colonists(state).amount = 0;
+				}),
+			).toContain('colonists');
+		});
+
+		test('Daedalus needs a gas giant surveyed', () => {
+			expect(issuesOf(worldsOnly)).not.toContain('ship');
+			expect(
+				issuesOf(state => {
+					worldsOnly(state);
+					state.galaxy.drives = ['daedalus'];
+				}),
+			).toContain('ship');
+		});
+
+		test('a save from before drives counts none, an unknown or built-in drive is a broken shape', () => {
+			expect(issuesOf(state => delete (state.galaxy as Partial<GameState['galaxy']>).drives)).toEqual([]);
+			expect(issuesOf(state => (state.galaxy.drives = ['orion']))).toContain('galaxy');
+			expect(issuesOf(state => (state.galaxy.drives = ['warp' as 'daedalus']))).toContain('galaxy');
+		});
+
+		test('a star measured from the map waits for the ship charts and is paid in Starlight', () => {
+			const measured = (state: GameState) => state.galaxy.charts.push('wolf_359');
+			expect(inspected(measured).issues).not.toContain('ship');
+			expect(
+				issuesOf(state => {
+					measured(state);
+					state.galaxy.charts = state.galaxy.charts.filter(id => id !== 'alpha_centauri');
+				}),
+			).toContain('ship');
+			expect(issuesOf(state => (state.galaxy.charts = [...state.galaxy.charts, 'sol']))).toContain('galaxy');
+		});
+	});
+
 	describe('colonies since the previous submission', () => {
 		const previous = (colonies: number | undefined, ago: number): PreviousScore => {
 			const snapshot = { ...audit(fixture).snapshot, colonies };
@@ -1168,7 +1216,7 @@ describe('galaxy', () => {
 
 		test('the limit is one founding on top of the flights that fit between the submissions, on server time', () => {
 			/** The clock margin plus this time fits exactly one shortest flight, so the limit is 2 and one millisecond less makes it 1. */
-			const fits = MIN_NEW_FLIGHT_MS - CLOCK_TOLERANCE_MS;
+			const fits = minNewFlightMs(readGalaxy(fixture.state.galaxy)!) - CLOCK_TOLERANCE_MS;
 			expect(audit(fixture, previous(1, fits)).issues).toEqual([]);
 			expect(audit(fixture, previous(0, fits)).issues).toContain('coloniesGrowth');
 			expect(audit(fixture, previous(1, fits - 1)).issues).toContain('coloniesGrowth');

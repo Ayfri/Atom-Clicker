@@ -11,7 +11,7 @@ import {
 	COLONY_COLONISTS,
 	COLONY_PIECE_MS,
 	COLONY_PIECES,
-	DRIVE,
+	DRIVES,
 	FIRST_FLIGHT_MS,
 	HOP_MS,
 	PAID_PART_IDS,
@@ -43,11 +43,13 @@ import { floodReactor, payEveryPart } from '../../../../tests/galaxyFixtures.js'
 import { useMemoryStorage } from '../../../../tests/memoryStorage.js';
 
 const storage = useMemoryStorage();
+const DRIVE = DRIVES.orion;
 
 const EMPTY: GalaxyState = {
 	body: null,
 	charts: [],
 	colonies: [],
+	drives: [],
 	flight: null,
 	introSeen: false,
 	location: 'sol',
@@ -2116,5 +2118,83 @@ describe('speed-ups', () => {
 		expect(hint.done!()).toBe(false);
 		buy('electron_prefab_modules_1');
 		expect(hint.done!()).toBe(true);
+	});
+});
+
+describe('stars measured from the map', () => {
+	/** Within `CHART_RANGE` of Sol and not one of the ship's own targets. */
+	const NEAR = 'wolf_359';
+	const priceFromSol = 1e13 * starDistance('sol', NEAR) ** 2;
+
+	test("wait for the ship's own charts, then cost Starlight by the square of the distance to the nearest observatory", () => {
+		currenciesManager.add(CurrenciesTypes.STARLIGHT, priceFromSol);
+		buildTelescope();
+		expect(galaxyManager.measurable(NEAR)).toBe(false);
+		chartAll();
+		expect(galaxyManager.measurable(NEAR)).toBe(true);
+		expect(galaxyManager.chartPrice(NEAR)).toBeCloseTo(priceFromSol, 0);
+		expect(galaxyManager.measure(NEAR)).toBe(true);
+		expect(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)).toBeCloseTo(0, 0);
+		expect(galaxyManager.charts).toContain(NEAR);
+		expect(galaxyManager.shipCharts).toBe(CHARTS_NEEDED);
+		expect(galaxyManager.progress.charts).toBe(1);
+		expect(galaxyManager.measure(NEAR)).toBe(false);
+	});
+
+	test('never measure Sol, a ship target or a star the Starlight held does not cover', () => {
+		chartAll();
+		expect(galaxyManager.measurable('sol')).toBe(false);
+		expect(galaxyManager.measurable('tau_ceti')).toBe(false);
+		expect(galaxyManager.measure(NEAR)).toBe(false);
+		expect(galaxyManager.charts).not.toContain(NEAR);
+	});
+
+	test('a settled colony is an observatory, which lowers the price of the stars around it', () => {
+		colonizeBoth('tau_ceti', 'epsilon_indi');
+		galaxyManager.tick(T + 3 * DAY);
+		expect(galaxyManager.observatories).toEqual(['sol', 'tau_ceti', 'epsilon_indi']);
+		const nearest = Math.min(...galaxyManager.observatories.map(home => starDistance(home, NEAR)));
+		expect(galaxyManager.chartPrice(NEAR)).toBeCloseTo(1e13 * nearest ** 2, 0);
+	});
+});
+
+describe('drives', () => {
+	const GAS = CETI.bodies.find(({ archetype }) => archetype === 'gas')!.index;
+	const DAEDALUS = DRIVES.daedalus;
+	const fuel = () => {
+		landAndFound('tau_ceti', T);
+		galaxyManager.surveyed = { tau_ceti: [CETI.colony, GAS] };
+	};
+
+	test('Daedalus waits for a gas giant surveyed and its Colonists, then flies ten times faster and twice as far', () => {
+		currenciesManager.add(CurrenciesTypes.COLONISTS, DAEDALUS.price);
+		readyShip();
+		expect(galaxyManager.canBuyDrive('daedalus')).toBe(false);
+		fuel();
+		const held = colonists();
+		expect(galaxyManager.buyDrive('daedalus')).toBe(true);
+		expect(colonists()).toBe(held - DAEDALUS.price);
+		expect(galaxyManager.drive).toBe(DAEDALUS);
+		expect(galaxyManager.flightTime('epsilon_eridani')).toBe(Math.round(DAEDALUS.msPerLy * starDistance('tau_ceti', 'epsilon_eridani')));
+		expect(DAEDALUS.msPerLy * 10).toBeCloseTo(DRIVE.msPerLy, 6);
+		expect(galaxyManager.buyDrive('daedalus')).toBe(false);
+	});
+
+	test('the reach of Daedalus links Epsilon Eridani to Epsilon Indi, past what Orion reaches', () => {
+		expect(starDistance('epsilon_indi', 'epsilon_eridani')).toBeGreaterThan(DRIVE.reach);
+		expect(starDistance('epsilon_indi', 'epsilon_eridani')).toBeLessThanOrEqual(DAEDALUS.reach);
+		galaxyManager.drives = ['daedalus'];
+		galaxyManager.shields = ['flare_1'];
+		chartAll();
+		expect(galaxyManager.reachableFrom('epsilon_indi')).toContain('epsilon_eridani');
+	});
+
+	test('a load keeps the drives bought and measured stars, and drops unknown ids and Orion', () => {
+		fuel();
+		galaxyManager.loadState({ ...galaxyManager.getState(), charts: [...STAR_CHART_TARGETS, 'wolf_359', 'sol', 'nowhere'], drives: ['daedalus', 'orion', 'warp'] as GalaxyState['drives'] });
+		expect(galaxyManager.drives).toEqual(['daedalus']);
+		expect(galaxyManager.charts).toEqual([...STAR_CHART_TARGETS, 'wolf_359']);
+		galaxyManager.loadState({ ...galaxyManager.getState(), drives: undefined as unknown as GalaxyState['drives'] });
+		expect(galaxyManager.drives).toEqual([]);
 	});
 });

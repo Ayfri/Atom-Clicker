@@ -6,7 +6,7 @@ import type { GeneratorType } from '#data/generators.js';
 import type { IconName } from '#data/iconNames.js';
 import type { RealmType } from '#data/realms.js';
 import type { SiteId } from '#data/sites.js';
-import type { PaidPartId, ShieldId } from '#data/starship.js';
+import type { DriveId, PaidPartId, ShieldId } from '#data/starship.js';
 import type { UpgradeCategory } from '#data/upgrades.js';
 import type { GameManager } from '#helpers/managers/GameManager.svelte.js';
 import type { IconStackSpec } from '#helpers/iconStacks.js';
@@ -188,9 +188,11 @@ export interface GalaxyScan {
 export interface GalaxyState {
 	/** Index of the body the ship is at, or left while a trip is under way. Null is the colony world, Sol, or a flight. */
 	body: number | null;
-	/** Ids from `STAR_CHART_TARGETS` measured for the star charts. */
+	/** Star ids measured: the ship's `STAR_CHART_TARGETS` through the reticle, any other from the star map. */
 	charts: string[];
 	colonies: GalaxyColony[];
+	/** Drives bought in the shipyard, Orion comes with the ship. Missing in saves from before drives, which counts as none. */
+	drives: DriveId[];
 	/** The flight under way, null while the ship is parked. */
 	flight: GalaxyFlight | null;
 	/** Whether the shipyard's presentation already played. */

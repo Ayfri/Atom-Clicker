@@ -68,7 +68,7 @@
 			onanimationstart={event => cosmosFx.discovery(event.currentTarget, starColor(chartedStar))}
 		>
 			<div>
-				<p class="text-[10px] font-semibold uppercase tracking-widest text-cosmos-signal">Star measured · {galaxyManager.charts.length} / {CHARTS_NEEDED}</p>
+				<p class="text-[10px] font-semibold uppercase tracking-widest text-cosmos-signal">Star measured · {galaxyManager.shipCharts} / {CHARTS_NEEDED}</p>
 				<h2
 					class="text-2xl font-bold"
 					style:color={starColor(chartedStar)}

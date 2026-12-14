@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { dev } from '$app/env';
 	import { NEARBY_STARS, type NearbyStar, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
-	import { DRIVE } from '#data/starship.js';
 	import { Hyperspace } from '#helpers/canvas/Hyperspace.js';
 	import { type MapStar, StarMap } from '#helpers/canvas/StarMap.js';
 	import { cosmosFx } from '#helpers/cosmosFx.js';
@@ -76,11 +75,13 @@
 		NEARBY_STARS.map((star): MapStar => {
 			const look = lookOf(star);
 			const progress = galaxyManager.systemProgress(star.id);
-			const label = look === 'grey' ? null : progress ? `${star.name} · ${progress.surveyed}/${progress.bodies}` : star.name;
+			const named = look !== 'grey' || galaxyManager.measurable(star.id);
+			const label = !named ? null : progress ? `${star.name} · ${progress.surveyed}/${progress.bodies}` : star.name;
 			return { color: starColor(star), id: star.id, label, look, position: star.position, progress };
 		}),
 	);
-	const pickable = $derived(stars.filter(star => star.look !== 'grey'));
+	/** A star waiting to be measured is picked too, its sheet sells the measure. */
+	const pickable = $derived(stars.filter(star => star.label !== null));
 
 	const mount: Attachment<HTMLCanvasElement> = canvas => {
 		/** Zooming in past the closest view goes back down into the Cosmos. */
@@ -151,7 +152,7 @@
 		exit.onfinish = onClose;
 	}
 
-	$effect(() => map?.setState({ reach: DRIVE.reach, selected, ship: galaxyManager.location, stars }));
+	$effect(() => map?.setState({ reach: galaxyManager.drive.reach, selected, ship: galaxyManager.location, stars }));
 	$effect(() => map?.setInset(wide.current || !selected ? 0 : sheetHeight + 12));
 
 	/** Both run before the DOM updates: a landing clears the flight in the same tick, and the map must not flash between the two screens. */
@@ -232,7 +233,7 @@
 	>
 		<div class="min-w-0 flex-1">
 			<h2 class="text-lg font-bold">Star map</h2>
-			<p class="text-xs text-white/50">{DRIVE.name} · reach {DRIVE.reach} ly</p>
+			<p class="text-xs text-white/50">{galaxyManager.drive.name} · reach {galaxyManager.drive.reach} ly</p>
 			{#if !showFlight}
 				<ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-white/55">
 					<li class="flex items-center gap-1"><span class="text-[#ffe9c4]" aria-hidden="true">✦</span> Safe</li>

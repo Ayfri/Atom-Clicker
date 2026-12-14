@@ -3,7 +3,7 @@ import { NEARBY_STARS, starDistance, STAR_KINDS, type StarKind, STARS_BY_ID } fr
 import {
 	crossingOf,
 	deepScanReadyAt,
-	DRIVE,
+	DRIVES,
 	FIRST_FLIGHT_MS,
 	firstCrossing,
 	flightLabel,
@@ -25,6 +25,8 @@ import {
 } from '#data/starship.js';
 import { rangeAt } from '#data/systemLayout.js';
 import { type GeneratedSystem, generateSystem, passOf } from '#data/systems.js';
+
+const DRIVE = DRIVES.orion;
 
 describe('frontier', () => {
 	const ALL_KINDS = Object.keys(STAR_KINDS) as StarKind[];

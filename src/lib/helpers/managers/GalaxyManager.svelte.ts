@@ -3,6 +3,8 @@ import { CurrenciesTypes } from '#data/currencies.js';
 import type { GeneratorType } from '#data/generators.js';
 import { starDistance, STARS_BY_ID } from '#data/stars.js';
 import {
+	bestDrive,
+	chartPrice,
 	CHARTS_NEEDED,
 	CHARTS_PART,
 	COLONY_COLONISTS,
@@ -10,15 +12,19 @@ import {
 	COLONY_PIECES,
 	crossingOf,
 	deepScanReadyAt,
-	DRIVE,
+	type DriveId,
+	DRIVES,
 	firstCrossing,
 	firstPassSurveyed,
 	flightMs,
 	frontier,
+	hasGasGiant,
 	isBuilt,
+	isDriveId,
 	isPiece,
 	isShieldId,
 	isTime,
+	measurableFrom,
 	nextCrossing,
 	PAID_PART_IDS,
 	PAID_PARTS,
@@ -59,6 +65,7 @@ const restarted = <T extends { arrivesAt: number; departedAt: number }>(leg: T, 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 const knownShields = (ids: unknown): ShieldId[] => [...new Set(list(ids))].filter(isShieldId);
+const knownDrives = (ids: unknown): DriveId[] => [...new Set(list(ids))].filter((id): id is DriveId => isDriveId(id) && DRIVES[id].price !== null);
 
 const hasTimes = (leg: { arrivesAt: number; departedAt: number } | null | undefined): leg is { arrivesAt: number; departedAt: number } =>
 	!!leg && isTime(leg.arrivesAt) && isTime(leg.departedAt) && leg.arrivesAt >= leg.departedAt;
@@ -115,12 +122,15 @@ const loadParts = (parts: GalaxyState['parts'] | undefined) =>
 class GalaxyManager {
 	/** The body the ship is at, or left while a trip is under way. Null is the colony world, Sol, or a flight. */
 	body = $state<number | null>(null);
+	/** The ship's own chart targets, then the stars measured from the map. */
 	charts = $state.raw<string[]>([]);
 	/**
 	 * In founding order, at most one per star. Each piece keeps the duration it was bought with, so a speed change never alters a build under
 	 * way. `settled` flips in the same tick that pays the Colonists, so a save holds both or neither and the payment happens once.
 	 */
 	colonies = $state.raw<GalaxyColony[]>([]);
+	/** Drives bought in the shipyard, Orion comes with the ship. */
+	drives = $state.raw<DriveId[]>([]);
 	flight = $state.raw<GalaxyFlight | null>(null);
 	introSeen = $state(false);
 	/** Never saved: the arrival toast and animation react to it, a load clears it. */
@@ -149,12 +159,20 @@ class GalaxyManager {
 
 	progress = $derived.by(
 		(): Record<PartId, number> =>
-			Object.fromEntries(PART_IDS.map(id => [id, id === 'charts' ? this.charts.length / CHARTS_NEEDED : (this.parts[id] ?? 0) / PAID_PARTS[id].price.amount])) as Record<PartId, number>,
+			Object.fromEntries(PART_IDS.map(id => [id, id === 'charts' ? this.shipCharts / CHARTS_NEEDED : (this.parts[id] ?? 0) / PAID_PARTS[id].price.amount])) as Record<PartId, number>,
 	);
 
 	shipReady = $derived(PART_IDS.every(id => this.progress[id] === 1));
 
+	/** The ship's own chart targets measured, out of `CHARTS_NEEDED`. */
+	shipCharts = $derived(STAR_CHART_TARGETS.filter(id => this.charts.includes(id)).length);
+
 	nextChart = $derived(STAR_CHART_TARGETS.find(id => !this.charts.includes(id)) ?? null);
+
+	drive = $derived(bestDrive(this.drives));
+
+	/** Where stars are measured from: Sol and every settled colony. */
+	observatories = $derived(['sol', ...this.colonies.flatMap(({ settled, star }) => (settled ? [star] : []))]);
 
 	home = $derived(this.flight === null && this.location === 'sol');
 
@@ -163,7 +181,7 @@ class GalaxyManager {
 
 	supportedKinds = $derived(survivableKinds(this.shields));
 
-	frontier = $derived(frontier(this.charts, this.supportedKinds));
+	frontier = $derived(frontier(this.charts, this.supportedKinds, this.drive.reach));
 
 	reachable = $derived(this.reachableFrom(this.location));
 
@@ -206,7 +224,37 @@ class GalaxyManager {
 	}
 
 	reachableFrom(star: string): string[] {
-		return this.frontier.filter(id => this.homes.includes(id) || starDistance(star, id) <= DRIVE.reach);
+		return this.frontier.filter(id => this.homes.includes(id) || starDistance(star, id) <= this.drive.reach);
+	}
+
+	measurable(starId: string): boolean {
+		return this.shipCharts === CHARTS_NEEDED && !this.charts.includes(starId) && measurableFrom(starId, this.observatories);
+	}
+
+	chartPrice(starId: string): number {
+		return chartPrice(starId, this.observatories);
+	}
+
+	/** Measures a star from the nearest observatory, paid in Starlight. */
+	measure(starId: string): boolean {
+		const price = this.chartPrice(starId);
+		if (!this.measurable(starId) || currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) < price) return false;
+		currenciesManager.remove(CurrenciesTypes.STARLIGHT, price);
+		this.charts = [...this.charts, starId];
+		return true;
+	}
+
+	/** Daedalus once a gas giant is surveyed. */
+	canBuyDrive(id: DriveId): boolean {
+		const { price } = DRIVES[id];
+		return price !== null && !this.drives.includes(id) && hasGasGiant(this.surveyed) && currenciesManager.getAmount(CurrenciesTypes.COLONISTS) >= price;
+	}
+
+	buyDrive(id: DriveId): boolean {
+		if (!this.canBuyDrive(id)) return false;
+		currenciesManager.remove(CurrenciesTypes.COLONISTS, DRIVES[id].price!);
+		this.drives = [...this.drives, id];
+		return true;
 	}
 
 	level(bodyId: string): number {
@@ -223,6 +271,7 @@ class GalaxyManager {
 		return true;
 	}
 
+	/** Measures one of the ship's own chart targets, through the reticle. */
 	chart(starId: string): boolean {
 		if (this.progress[CHARTS_PART] < 1 || !STAR_CHART_TARGETS.includes(starId) || this.charts.includes(starId)) return false;
 		this.charts = [...this.charts, starId];
@@ -263,7 +312,7 @@ class GalaxyManager {
 	}
 
 	flightTimeFrom(from: string, to: string): number {
-		return flightMs(from, to, this.homes, this.timeFactor('flight_time'));
+		return flightMs(from, to, this.homes, this.timeFactor('flight_time'), this.drive);
 	}
 
 	/** What a piece bought now takes. */
@@ -458,6 +507,7 @@ class GalaxyManager {
 			body: this.body,
 			charts: this.charts,
 			colonies: this.colonies,
+			drives: this.drives,
 			flight: this.flight,
 			introSeen: this.introSeen,
 			location: this.location,
@@ -471,9 +521,13 @@ class GalaxyManager {
 		};
 	}
 
-	/** Charts and shields load first because the frontier, which bounds colonies, the location and the flight, depends on them. A load never sets `landed` and never pays. */
+	/**
+	 * Charts, shields and drives load first because the frontier, which bounds colonies, the location and the flight, depends on them. A load
+	 * never sets `landed` and never pays. A measured star is kept whatever its distance to the colonies, the audit checks it.
+	 */
 	loadState(state: GalaxyState) {
-		this.charts = [...new Set(list(state.charts).filter((id): id is string => STAR_CHART_TARGETS.includes(id as string)))];
+		this.charts = [...new Set(list(state.charts))].filter((id): id is string => typeof id === 'string' && id !== 'sol' && Object.hasOwn(STARS_BY_ID, id));
+		this.drives = knownDrives(state.drives);
 		this.shields = knownShields(state.shields);
 		this.tested = knownShields([...this.shields, ...list(state.tested)]);
 		this.#heldMs = 0;

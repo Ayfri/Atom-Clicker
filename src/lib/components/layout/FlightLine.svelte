@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { STARS_BY_ID } from '#data/stars.js';
-	import { DRIVE, flightLeft, flightProgress } from '#data/starship.js';
+	import { flightLeft, flightProgress } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
@@ -38,6 +38,6 @@
 				{name} · {left}
 			</button>
 		{/if}
-		<span class="sr-only">{DRIVE.name} in flight to {name}, {left} left</span>
+		<span class="sr-only">{galaxyManager.drive.name} in flight to {name}, {left} left</span>
 	</div>
 {/if}

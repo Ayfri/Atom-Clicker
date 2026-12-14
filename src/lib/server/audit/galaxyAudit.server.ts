@@ -3,19 +3,25 @@ import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { isRodTier, reactorCeiling } from '#data/rods.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import {
+	bestDrive,
+	chartPrice,
 	CHARTS_PART,
 	COLONY_COLONISTS,
 	COLONY_PIECES,
 	crossingOf,
 	deepScanReadyAt,
+	DRIVES,
 	firstPassSurveyed,
 	flightMs,
 	frontier,
+	hasGasGiant,
 	HOP_MS,
 	isBuilt,
+	isDriveId,
 	isPiece,
 	isShieldId,
 	isTime,
+	measurableFrom,
 	MOON_TRIP_MS,
 	nextCrossing,
 	PAID_PARTS,
@@ -30,7 +36,7 @@ import { CLOCK_TOLERANCE_MS, DATE_TOLERANCE_MS, isAmount, isCount, isObject, isU
 import type { GalaxyColony, GalaxyState, GameState } from '#lib/types/game.js';
 
 /** The part of the saved shipyard the audit reads: `body`, `location`, `flight`, `trip` and `introSeen` move no bound. */
-export type AuditedGalaxy = Pick<GalaxyState, 'charts' | 'colonies' | 'parts' | 'shields' | 'studies' | 'surveyed' | 'tested'>;
+export type AuditedGalaxy = Pick<GalaxyState, 'charts' | 'colonies' | 'drives' | 'parts' | 'shields' | 'studies' | 'surveyed' | 'tested'>;
 
 /**
  * Share of the base flight time left by every Pulse Yield and Drive Tuning level together (0.9^5 * 0.85^3 = 0.3626), a literal on purpose.
@@ -63,12 +69,14 @@ const COLONY_PARTS: readonly PaidPartId[] = [
 ];
 const COLONY_CHARTS: readonly string[] = ['alpha_centauri', 'barnards_star', 'sirius', 'epsilon_eridani', 'epsilon_indi', 'tau_ceti'];
 
-const flight = (from: string, to: string) => flightMs(from, to, [], MIN_FLIGHT_FACTOR);
-
-/** Fastest flight that can found a colony from any chart target, with every speed-up. A founding is a flight to a star that was never a home, so it never takes `HOP_MS`. */
-export const MIN_NEW_FLIGHT_MS = Math.min(
-	...STAR_CHART_TARGETS.flatMap(to => ['sol', ...STAR_CHART_TARGETS].filter(from => from !== to).map(from => flight(from, to))),
-);
+/**
+ * Fastest flight that can found one of this save's colonies, with its best drive and every speed-up: each founding flies from Sol or another
+ * of its colonies to a star that was never a home, so it never takes `HOP_MS`. Infinity without a colony.
+ */
+export function minNewFlightMs({ colonies, drives }: AuditedGalaxy) {
+	const stars = colonies.map(({ star }) => star);
+	return Math.min(...stars.flatMap(to => ['sol', ...stars].filter(from => from !== to).map(from => flightMs(from, to, [], MIN_FLIGHT_FACTOR, bestDrive(drives)))));
+}
 
 /** `Object.hasOwn` because `STARS_BY_ID['constructor']` is truthy and `generateSystem` throws on an unknown star. */
 const isColony = (colony: unknown): colony is GalaxyColony =>
@@ -83,14 +91,17 @@ const isColony = (colony: unknown): colony is GalaxyColony =>
 	Object.hasOwn(STARS_BY_ID, colony.star);
 const isShieldList = (ids: unknown) => Array.isArray(ids) && isUnique(ids) && ids.every(isShieldId);
 
-/** The saved shipyard when it has the shape an honest `getState` writes, null otherwise. `sunFound` may be missing (older pages), which counts as none. */
+/** The saved shipyard when it has the shape an honest `getState` writes, null otherwise. `sunFound` and `drives` may be missing (older pages), which counts as none. */
 export function readGalaxy(value: unknown): AuditedGalaxy | null {
 	if (!isObject(value)) return null;
-	const { charts, colonies, parts, studies, sunFound, surveyed } = value;
+	const { charts, colonies, drives = [], parts, studies, sunFound, surveyed } = value;
 	const ok =
 		Array.isArray(charts) &&
 		isUnique(charts) &&
-		charts.every(id => STAR_CHART_TARGETS.includes(id)) &&
+		charts.every(id => id !== 'sol' && Object.hasOwn(STARS_BY_ID, id)) &&
+		Array.isArray(drives) &&
+		isUnique(drives) &&
+		drives.every(id => isDriveId(id) && DRIVES[id].price !== null) &&
 		isObject(parts) &&
 		Object.entries(parts).every(([id, paid]) => Object.hasOwn(PAID_PARTS, id) && isAmount(paid)) &&
 		Array.isArray(colonies) &&
@@ -103,7 +114,7 @@ export function readGalaxy(value: unknown): AuditedGalaxy | null {
 		Object.values(studies).every(level => isCount(level) && level >= 1) &&
 		isShieldList(value.shields) &&
 		isShieldList(value.tested);
-	return ok ? (value as AuditedGalaxy) : null;
+	return ok ? { ...(value as AuditedGalaxy), drives: drives as AuditedGalaxy['drives'] } : null;
 }
 
 /** The generated body behind a study id (`star:index`), only the canonical id counts: `tau_ceti:03` is none. */
@@ -115,11 +126,14 @@ function bodyOf(id: string) {
 }
 
 /** What the shipyard cost per currency at the lowest price the game has charged. A tampered study level stops pricing past `starlightLimit`, so it can't spin the loop. */
-export function galaxySpending({ colonies, parts, studies }: AuditedGalaxy, starlightLimit: number): Partial<Record<CurrencyName, number>> {
+export function galaxySpending({ charts, colonies, parts, studies }: AuditedGalaxy, starlightLimit: number): Partial<Record<CurrencyName, number>> {
 	const spent: Partial<Record<CurrencyName, number>> = {};
 	const add = (currency: CurrencyName, amount: number) => (spent[currency] = (spent[currency] ?? 0) + amount);
 	for (const [id, paid] of Object.entries(parts)) add(PAID_PARTS[id as PaidPartId].price.currency, paid);
 	for (const { pieces } of colonies) for (const { price } of COLONY_PIECES.slice(0, pieces.length)) add(price.currency, price.amount);
+	/** Every colony counts as an observatory, settled or not: the cheapest a measured star could have cost. */
+	const observatories = ['sol', ...colonies.map(({ star }) => star)];
+	for (const id of charts) if (!STAR_CHART_TARGETS.includes(id)) add(CurrenciesTypes.STARLIGHT, chartPrice(id, observatories));
 	for (const [id, level] of Object.entries(studies)) {
 		const body = bodyOf(id);
 		if (body) add(CurrenciesTypes.STARLIGHT, priced(next => bodyStudyCost(body, next), level, starlightLimit - (spent[CurrenciesTypes.STARLIGHT] ?? 0)));
@@ -139,7 +153,9 @@ export function galaxySpending({ colonies, parts, studies }: AuditedGalaxy, star
  */
 export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalaxy | null): string[] {
 	if (galaxy === null) return ['galaxy'];
-	const { charts, colonies, parts, shields, studies, surveyed, tested } = galaxy;
+	const { charts, colonies, drives, parts, shields, studies, surveyed, tested } = galaxy;
+	const drive = bestDrive(drives);
+	const flight = (from: string, to: string) => flightMs(from, to, [], MIN_FLIGHT_FACTOR, drive);
 	const issues: string[] = [];
 	const check = (ok: boolean, issue: string) => {
 		if (!ok && !issues.includes(issue)) issues.push(issue);
@@ -154,8 +170,14 @@ export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalax
 		check(owns(SHIPYARD_ELEMENTS) && owns(part.elements) && paid <= part.price.amount, 'ship');
 	}
 	check(charts.length === 0 || paidInFull(CHARTS_PART), 'ship');
+	/** A star measured from the map waits for the ship's own charts and lies within range of Sol or a colony finished by now. */
+	const observatories = ['sol', ...colonies.flatMap(({ pieces, star }) => (isBuilt(pieces, latest) ? [star] : []))];
+	const measured = charts.filter(id => !STAR_CHART_TARGETS.includes(id));
+	check(measured.length === 0 || (STAR_CHART_TARGETS.every(id => charts.includes(id)) && measured.every(id => measurableFrom(id, observatories))), 'ship');
+	/** Daedalus burns helium 3: a gas giant surveyed. The drive the save owns flies every colony, the bound stays low whenever it was bought. */
+	check(drives.length === 0 || hasGasGiant(surveyed), 'ship');
 
-	const frontierStars = frontier(charts, survivableKinds(shields));
+	const frontierStars = frontier(charts, survivableKinds(shields), drive.reach);
 	check(colonies.length === 0 || (COLONY_PARTS.every(paidInFull) && COLONY_CHARTS.every(id => charts.includes(id))), 'systems');
 	/** Fastest way to the next star: fly out of the previous colony, or hop home first (`HOP_MS`) to Sol or an earlier one. */
 	const gap = (index: number, star: string) =>
@@ -213,7 +235,8 @@ export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalax
 	const amount = colonists?.amount ?? 0;
 	const earnedAllTime = colonists?.earnedAllTime ?? 0;
 	check(earnedAllTime <= exact * (1 + 1e-9) + 1, 'colonists');
-	check(amount + shields.reduce((sum, id) => sum + SHIELDS[id].colonists, 0) <= earnedAllTime * (1 + 1e-9) + 1, 'colonists');
+	const spent = shields.reduce((sum, id) => sum + SHIELDS[id].colonists, 0) + drives.reduce((sum, id) => sum + (DRIVES[id].price ?? 0), 0);
+	check(amount + spent <= earnedAllTime * (1 + 1e-9) + 1, 'colonists');
 
 	/** A rod tier that isn't valid counts as steel here, the 'rods' check names it. */
 	const ceiling = reactorCeiling(isRodTier(state.radiation.rods) ? state.radiation.rods : 0);

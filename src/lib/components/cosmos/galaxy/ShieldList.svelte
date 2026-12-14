@@ -3,7 +3,7 @@
 	import { ELEMENTS, FAMILIES } from '#data/elements.js';
 	import { reactorCeiling, ROD_MATERIALS } from '#data/rods.js';
 	import { STAR_KINDS, type StarKind } from '#data/stars.js';
-	import { DRIVE, SHIELD_HOLD_MS, SHIELD_IDS, SHIELDS, SUPPORTED_BY_HULL } from '#data/starship.js';
+	import { DRIVES, SHIELD_HOLD_MS, SHIELD_IDS, SHIELDS, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -45,7 +45,7 @@
 	{#each SUPPORTED_BY_HULL as id (id)}
 		<div class="flex min-h-11 items-center gap-3 px-3">
 			{@render kind(id)}
-			<span class="shrink-0 text-xs text-white/60">{DRIVE.name} hull</span>
+			<span class="shrink-0 text-xs text-white/60">{DRIVES.orion.name} hull</span>
 			<Check
 				class="shrink-0 text-cosmos-reticle"
 				aria-hidden="true"
