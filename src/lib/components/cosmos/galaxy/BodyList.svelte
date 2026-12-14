@@ -4,14 +4,16 @@
 	import { STARS_BY_ID } from '#data/stars.js';
 	import { flightLabel, tripMs } from '#data/starship.js';
 	import { type BodyKind, generateSystem } from '#data/systems.js';
+	import { WORKSHOP } from '#helpers/cosmosFx.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { type BodyRow, bodyRows, hiddenCount } from '#lib/cosmos/system/bodyRows.js';
 	import { tintOf } from '#lib/cosmos/system/palettes.js';
 	import type { GalaxyScan } from '#lib/types/game.js';
 	import { formatNumber } from '#lib/utils.js';
+	import FillLine from '#components/cosmos/FillLine.svelte';
 	import Currency from '#components/ui/Currency.svelte';
-	import { Ellipsis, Flag, Gem, Globe, Moon, Radar, Sparkle, X } from '@lucide/svelte';
+	import { Ellipsis, Flag, Gem, Globe, Moon, Radar, Rocket, Sparkle, X } from '@lucide/svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
 	import { bodyBoostPercent, bodyStarlightRate } from './bodyStats.js';
@@ -35,7 +37,31 @@
 	const rows = $derived(bodyRows(system, surveyed, found));
 	const hidden = $derived(hiddenCount(system, surveyed, found));
 	const from = $derived(galaxyManager.body ?? system.colony);
+	const trip = $derived(galaxyManager.trip);
+	/** Where the ship is parked, or where it is heading on a trip. */
+	const ship = $derived(trip?.to ?? from);
 </script>
+
+{#snippet shipMark(index: number)}
+	{#if index === ship}
+		{#if trip}
+			<span class="relative h-0.5 w-8 shrink-0 overflow-hidden rounded-full bg-white/15">
+				{#key trip.departedAt}
+					<FillLine
+						color={WORKSHOP}
+						duration={trip.arrivesAt - trip.departedAt}
+						elapsed={Math.max(0, gameManager.tickTime - trip.departedAt)}
+					/>
+				{/key}
+			</span>
+		{/if}
+		<Rocket
+			class="shrink-0 text-cosmos-workshop"
+			aria-label={trip ? 'The ship is heading here' : 'The ship is here'}
+			size={13}
+		/>
+	{/if}
+{/snippet}
 
 {#snippet row({ index, state }: BodyRow)}
 	{const body = $derived(system.bodies[index])}
@@ -53,6 +79,7 @@
 				size={16}
 			/>
 			<span class="min-w-0 flex-1 text-sm font-semibold text-white/45">???</span>
+			{@render shipMark(index)}
 			<span class="shrink-0 text-xs text-white/45 tabular-nums">{state === 'detected' ? 'Locating' : `Signal · ${flightLabel(tripMs(system, from, index))}`}</span>
 		{:else}
 			{const level = $derived(galaxyManager.level(body.id))}
@@ -75,6 +102,7 @@
 							size={13}
 						/>
 					{/if}
+					{@render shipMark(index)}
 					<span class="ml-auto shrink-0 font-mono text-[0.7rem] text-cosmos-starlight/60 tabular-nums">
 						{formatNumber(bodyStarlightRate(body, level))}/s
 					</span>
