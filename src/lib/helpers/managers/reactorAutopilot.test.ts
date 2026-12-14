@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 
 describe('steering', () => {
-	test('fuels the core with the whole Electron count the line needs and holds the output just over it', () => {
+	test('fuels the core with the whole Electron count that puts it 20% over the line and holds the output just over it', () => {
 		const held = 1_000_000;
 		electrons(held);
 		steerReactor(gameManager);
@@ -32,9 +32,17 @@ describe('steering', () => {
 		const line = radiationManager.ionizeCpm;
 		expect(radiationManager.currentCpm).toBeGreaterThanOrEqual(line);
 		expect(radiationManager.currentCpm).toBeLessThanOrEqual(line * 1.03 + 1e-6);
-		/** The 10,300 CPM goal needs 1,030 mass at full rods, 10,300 Electrons at 0.1 mass each. */
-		expect(held - gameManager.electrons).toBeGreaterThanOrEqual(10_300);
-		expect(held - gameManager.electrons).toBeLessThanOrEqual(10_301);
+		/** The 12,000 CPM level needs 1,200 mass at full rods, 12,000 Electrons at 0.1 mass each. */
+		expect(held - gameManager.electrons).toBeGreaterThanOrEqual(12_000);
+		expect(held - gameManager.electrons).toBeLessThanOrEqual(12_001);
+	});
+
+	test('falls back to the smaller count that holds the line when the player cannot pay the full one', () => {
+		electrons(11_000);
+		steerReactor(gameManager);
+		expect(11_000 - gameManager.electrons).toBeGreaterThanOrEqual(10_300);
+		expect(11_000 - gameManager.electrons).toBeLessThanOrEqual(10_301);
+		expect(radiationManager.currentCpm).toBeGreaterThanOrEqual(radiationManager.ionizeCpm);
 	});
 
 	test('lowers the rods instead of adding fuel when the core already holds more than the line needs', () => {
@@ -79,6 +87,20 @@ describe('steering', () => {
 });
 
 describe('the hold', () => {
+	test('refuels in occasional bursts, never on consecutive ticks while the core stays over the line', () => {
+		electrons(1_000_000);
+		const inserts: number[] = [];
+		for (let second = 0; second < 40; second++) {
+			const seq = radiationManager.lastBombard.seq;
+			tick();
+			if (radiationManager.lastBombard.seq !== seq) inserts.push(second);
+			if (second > 0) expect(radiationManager.currentCpm).toBeGreaterThanOrEqual(radiationManager.ionizeCpm);
+		}
+		expect(inserts.length).toBeGreaterThanOrEqual(2);
+		expect(inserts.length).toBeLessThanOrEqual(6);
+		for (let i = 1; i < inserts.length; i++) expect(inserts[i] - inserts[i - 1]).toBeGreaterThan(3);
+	});
+
 	test('keeps the line for the whole minute then stops fuelling, and never Ionizes', () => {
 		electrons(1_000_000);
 		for (let second = 0; second <= IONIZE_HOLD_SECONDS; second++) tick();

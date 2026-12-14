@@ -197,8 +197,8 @@ export const SKILL_UPGRADES: Record<string, SkillUpgrade> = {
 	colonyAutoProtonize: {
 		...systemSkill(1),
 		branch: 'automation',
-		cost: { amount: 1_500_000, currency: CurrenciesTypes.DECAY_EVENTS },
-		description: 'Adds an Auto toggle to Protonize that fires once the gain doubles the last one',
+		cost: { amount: 5_000_000, currency: CurrenciesTypes.DECAY_EVENTS },
+		description: 'Adds an Auto toggle to Protonize that fires once the gain reaches 5x the last one',
 		effects: [],
 		feature: FeatureTypes.AUTO_PROTONIZE,
 		icon: 'proton',
@@ -211,8 +211,8 @@ export const SKILL_UPGRADES: Record<string, SkillUpgrade> = {
 	colonyAutoElectronize: {
 		...systemSkill(2),
 		branch: 'automation',
-		cost: { amount: 3_000_000, currency: CurrenciesTypes.DECAY_EVENTS },
-		description: 'Adds an Auto toggle to Electronize that fires once the gain doubles the last one',
+		cost: { amount: 12_000_000, currency: CurrenciesTypes.DECAY_EVENTS },
+		description: 'Adds an Auto toggle to Electronize that fires once the gain reaches 5x the last one',
 		effects: [],
 		feature: FeatureTypes.AUTO_ELECTRONIZE,
 		icon: 'electron',
@@ -225,7 +225,7 @@ export const SKILL_UPGRADES: Record<string, SkillUpgrade> = {
 	colonyReactorAutopilot: {
 		...systemSkill(3),
 		branch: 'automation',
-		cost: { amount: 5_000_000, currency: CurrenciesTypes.DECAY_EVENTS },
+		cost: { amount: 500_000, currency: CurrenciesTypes.DECAY_EVENTS },
 		description: 'An Autopilot toggle on Ionize keeps the core on the ionization line, or on the shield test line, with the Electrons you hold. It never Ionizes',
 		effects: [],
 		feature: FeatureTypes.REACTOR_AUTOPILOT,

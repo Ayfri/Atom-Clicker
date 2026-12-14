@@ -2,10 +2,10 @@ import { FeatureTypes } from '#data/features.js';
 import type { GameManager } from '#helpers/managers/GameManager.svelte.js';
 
 /** The gain a prestige has to reach, as a multiple of the last one of its kind, far under the 0.5/s `protonise_rate` warning of the audit. */
-export const GAIN_RATIO = 2;
+export const GAIN_RATIO = 5;
 
 /**
- * Fires Protonize and Electronize once the gain doubles the last one, which lives in memory only: null after a load, read from the run on the
+ * Fires Protonize and Electronize once the gain reaches 5x the last one, which lives in memory only: null after a load, read from the run on the
  * next tick so a reload never bursts, 0 after an Ionize.
  * @see reactorAutopilot.ts
  */

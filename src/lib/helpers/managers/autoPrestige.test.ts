@@ -22,30 +22,30 @@ beforeEach(() => {
 });
 
 describe('auto Protonize', () => {
-	test('fires once the gain reaches twice the one the run started from, not before', () => {
+	test('fires once the gain reaches 5x the one the run started from, not before', () => {
 		withProtonGain(10);
 		tick();
-		for (const gain of [15, 19]) {
+		for (const gain of [20, 49]) {
 			withProtonGain(gain);
 			tick();
 		}
 		expect(gameManager.totalProtonisesAllTime).toBe(0);
 
-		withProtonGain(20);
+		withProtonGain(50);
 		tick();
 		expect(gameManager.totalProtonisesAllTime).toBe(1);
-		expect(gameManager.protons).toBe(20);
+		expect(gameManager.protons).toBe(50);
 	});
 
-	test('the next one waits for twice the gain of the last Protonize, a manual one included', () => {
+	test('the next one waits for 5x the gain of the last Protonize, a manual one included', () => {
 		withProtonGain(20);
 		tick();
 		withProtonGain(100);
 		gameManager.protonise();
-		withProtonGain(150);
+		withProtonGain(400);
 		tick();
 		expect(gameManager.totalProtonisesAllTime).toBe(1);
-		withProtonGain(200);
+		withProtonGain(500);
 		tick();
 		expect(gameManager.totalProtonisesAllTime).toBe(2);
 	});
@@ -57,7 +57,7 @@ describe('auto Protonize', () => {
 		gameManager.loadSaveData(gameManager.getCurrentState());
 		tick();
 		expect(gameManager.totalProtonisesAllTime).toBe(0);
-		withProtonGain(60);
+		withProtonGain(150);
 		tick();
 		expect(gameManager.totalProtonisesAllTime).toBe(1);
 	});
@@ -87,31 +87,35 @@ describe('auto Protonize', () => {
 describe('auto Electronize', () => {
 	const withProtons = (protons: number) => hold(CurrenciesTypes.PROTONS, protons);
 
-	test('fires at twice the last Electron gain and then lets the next Protonize fire at any gain', () => {
+	test('fires at 5x the last Electron gain and then lets the next Protonize fire at any gain', () => {
 		withProtons(1e10);
 		withProtonGain(10);
 		tick();
 		expect(gameManager.totalElectronizesAllTime).toBe(0);
 
-		withProtons(1e12);
+		withProtons(1e17);
+		tick();
+		expect(gameManager.totalElectronizesAllTime).toBe(0);
+
+		withProtons(1e18);
 		tick();
 		expect(gameManager.totalElectronizesAllTime).toBe(1);
 		expect(gameManager.totalProtonisesAllTime).toBe(0);
-		expect(gameManager.electrons).toBe(4);
+		expect(gameManager.electrons).toBe(10);
 
 		withProtonGain(3);
 		tick();
 		expect(gameManager.totalProtonisesAllTime).toBe(1);
 	});
 
-	test('does nothing below twice the last gain, with the toggle off or the skill missing', () => {
+	test('does nothing below 5x the last gain, with the toggle off or the skill missing', () => {
 		withProtons(1e10);
 		tick();
-		withProtons(1e11);
+		withProtons(1e17);
 		tick();
 		expect(gameManager.totalElectronizesAllTime).toBe(0);
 
-		withProtons(1e13);
+		withProtons(1e18);
 		gameManager.settings.automation.electronize = false;
 		tick();
 		gameManager.settings.automation.electronize = true;
