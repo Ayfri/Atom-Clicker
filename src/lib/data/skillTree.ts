@@ -3,6 +3,7 @@ import { FeatureTypes } from '#data/features.js';
 import { GENERATORS, GENERATOR_TYPES, type GeneratorType } from '#data/generators.js';
 import { GENERATOR_ICON_NAMES } from '#data/iconNames.js';
 import { add, mul } from '#helpers/effects.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { OVERDRIVE_COST, OVERDRIVE_MULTIPLIER, OVERDRIVE_PERIOD_MS } from '#lib/constants.js';
 import type { SkillBranch, SkillUpgrade } from '#lib/types/game.js';
 
@@ -34,6 +35,9 @@ function brickPos(startX: number, startY: number, i: number) {
 	const column = row % 2 === 0 ? i % 3 : 2 - (i % 3);
 	return gridPos(startX + column * 0.7 + (row % 2) * 0.35, startY + row * 0.75);
 }
+
+/** Prices in Decay events and the Systems each skill needs never go up once released, the leaderboard audit charges them as written. */
+const systemSkill = (systems: number): Pick<SkillUpgrade, 'condition' | 'systems'> => ({ condition: () => galaxyManager.systems >= systems, systems });
 
 /**
  * Every skill unlocks a mechanic, stat boosts live in `UPGRADES` and the photon shops.
@@ -190,6 +194,48 @@ export const SKILL_UPGRADES: Record<string, SkillUpgrade> = {
 		}),
 	),
 
+	colonyAutoProtonize: {
+		...systemSkill(1),
+		branch: 'automation',
+		cost: { amount: 1_500_000, currency: CurrenciesTypes.DECAY_EVENTS },
+		description: 'Adds an Auto toggle to Protonize that fires once the gain doubles the last one',
+		effects: [],
+		feature: FeatureTypes.AUTO_PROTONIZE,
+		icon: 'proton',
+		id: 'colonyAutoProtonize',
+		name: 'Auto Protonize',
+		position: gridPos(0.35, 4.5),
+		requires: ['autoClicker'],
+	},
+
+	colonyAutoElectronize: {
+		...systemSkill(2),
+		branch: 'automation',
+		cost: { amount: 3_000_000, currency: CurrenciesTypes.DECAY_EVENTS },
+		description: 'Adds an Auto toggle to Electronize that fires once the gain doubles the last one',
+		effects: [],
+		feature: FeatureTypes.AUTO_ELECTRONIZE,
+		icon: 'electron',
+		id: 'colonyAutoElectronize',
+		name: 'Auto Electronize',
+		position: gridPos(0.35, 5.35),
+		requires: ['colonyAutoProtonize'],
+	},
+
+	colonyReactorAutopilot: {
+		...systemSkill(3),
+		branch: 'automation',
+		cost: { amount: 5_000_000, currency: CurrenciesTypes.DECAY_EVENTS },
+		description: 'An Autopilot toggle on Ionize keeps the core on the ionization line, or on the shield test line, with the Electrons you hold. It never Ionizes',
+		effects: [],
+		feature: FeatureTypes.REACTOR_AUTOPILOT,
+		icon: 'radiation',
+		id: 'colonyReactorAutopilot',
+		name: 'Reactor Autopilot',
+		position: gridPos(0.35, 6.2),
+		requires: ['colonyAutoElectronize'],
+	},
+
 	offlineProgress: {
 		branch: 'idle',
 		cost: { amount: 2_000_000, currency: CurrenciesTypes.ATOMS },
@@ -307,6 +353,8 @@ export const SKILL_UPGRADES: Record<string, SkillUpgrade> = {
 		requires: ['stableInteraction', 'stableManipulation'],
 	},
 };
+
+export const SYSTEM_SKILLS = Object.values(SKILL_UPGRADES).flatMap(({ id, systems }) => (systems ? [{ id, systems }] : []));
 
 if (import.meta.env.DEV) {
 	const byPosition = Map.groupBy(Object.entries(SKILL_UPGRADES), ([, { position }]) => `${position.x},${position.y}`);

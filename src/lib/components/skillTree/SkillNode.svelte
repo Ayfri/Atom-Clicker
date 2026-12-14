@@ -183,7 +183,9 @@
 				<span class={{ 'text-red-300': !status.affordable }}>
 					<Value currency={skill.cost.currency} currencyClass="h-5 w-5" value={skill.cost.amount} />
 				</span>
-				{#if !status.conditionMet && skill.requirement}
+				{#if !status.conditionMet && skill.systems}
+					<span class="text-xs text-white/50">Needs {skill.systems} settled {skill.systems === 1 ? 'System' : 'Systems'}</span>
+				{:else if !status.conditionMet && skill.requirement}
 					<span class="text-xs text-amber-300">Requires: {skill.requirement}</span>
 				{/if}
 			{/if}

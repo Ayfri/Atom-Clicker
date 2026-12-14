@@ -7,7 +7,7 @@ import { GENERATOR_TYPES, GENERATORS } from '#data/generators.js';
 import { APP_REWARD_QUARKS } from '#data/quarks.js';
 import { RealmTypes, type RealmType } from '#data/realms.js';
 import { MAX_UNREAD } from '#data/sites.js';
-import { SKILL_UPGRADES } from '#data/skillTree.js';
+import { SKILL_UPGRADES, SYSTEM_SKILLS } from '#data/skillTree.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import { CHARTS_PART, COLONY_PIECE_MS, COLONY_PIECES, SHIELDS } from '#data/starship.js';
 import { generateSystem, passOf } from '#data/systems.js';
@@ -53,6 +53,11 @@ export interface Hint {
 /** In-game time before the install hint shows up, an hour in means the player came to stay. */
 const INSTALL_HINT_PLAY_MS = 3_600_000;
 const SKILL_TREE_ROOTS = Object.values(SKILL_UPGRADES).filter(skill => !skill.requires || skill.requires.length === 0);
+const AUTOMATIONS = [
+	[FeatureTypes.AUTO_PROTONIZE, 'protonize'],
+	[FeatureTypes.AUTO_ELECTRONIZE, 'electronize'],
+	[FeatureTypes.REACTOR_AUTOPILOT, 'reactor'],
+] as const;
 const AFFINITY_ELEMENTS = [...new Set(Object.values(GENERATOR_ELEMENTS).flat())];
 const FAMILY_MEMBERS = FAMILY_IDS.map(family => ELEMENTS.filter(element => element.family === family).map(element => element.z));
 
@@ -201,6 +206,26 @@ export const HINTS: Hint[] = [
 		targets: ['[data-hint="generator-elements"]'],
 		text: `Every element you identify boosts the generators made of it, +${ELEMENT_GENERATOR_PERCENT}% each.`,
 		title: 'Element affinities',
+	},
+	{
+		done: () => gameManager.skillUpgrades.includes('colonyAutoProtonize'),
+		id: 'atoms:colony-automation',
+		placement: 'right',
+		realm: RealmTypes.ATOMS,
+		show: () => SYSTEM_SKILLS.some(({ id, systems }) => systems <= galaxyManager.systems && !gameManager.skillUpgrades.includes(id)),
+		targets: ['#nav-skill-tree'],
+		text: 'Your colonies unlock automation in the Skill Tree.',
+		title: 'Colony automation',
+	},
+	{
+		done: () => AUTOMATIONS.some(([, toggle]) => gameManager.settings.automation[toggle]),
+		id: 'atoms:auto-toggle',
+		placement: 'left',
+		realm: RealmTypes.ATOMS,
+		show: () => AUTOMATIONS.some(([feature, toggle]) => gameManager.features[feature] && !gameManager.settings.automation[toggle]),
+		targets: ['[data-hint="auto-toggle"]', '#nav-protonise', '#nav-electronize', '#nav-ionize'],
+		text: 'Turn on the automation you bought.',
+		title: 'Automation',
 	},
 	{
 		action: { label: 'Show me', run: () => ui.openSettings('install') },

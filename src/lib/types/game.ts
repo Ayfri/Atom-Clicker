@@ -155,6 +155,8 @@ export interface GalaxyColonyPiece {
 export interface GalaxyColony {
 	/** Clock time of the founding, the leaderboard audit reads it to space colonies by flight time. */
 	at: number;
+	/** Clock time the player launched the second scanner pass, unset until then. */
+	deepScanAt?: number;
 	/** The pieces paid so far in build order: `pieces.length` is the number of pieces paid. */
 	pieces: GalaxyColonyPiece[];
 	/** Whether the Colonists of the finished colony were paid. */
@@ -391,7 +393,10 @@ export interface Settings {
 	automation: {
 		autoClick: boolean;
 		autoClickPhotons: boolean;
+		electronize: boolean;
 		generators: GeneratorType[];
+		protonize: boolean;
+		reactor: boolean;
 		upgrades: boolean;
 	};
 	display: {
@@ -425,6 +430,8 @@ export interface SkillUpgrade {
 	/** Player-facing text for `condition`, shown on the node while the condition is not met. */
 	requirement?: string;
 	requires?: string[];
+	/** Settled Systems the skill needs, `SYSTEM_SKILLS` lists them for the audit. */
+	systems?: number;
 }
 
 export interface Upgrade {

@@ -15,12 +15,14 @@ import { KEEP_GENERATOR_UPGRADES, UPGRADES } from '#data/upgrades.js';
 import { checkStatePlausibility } from '#helpers/audit/plausibility.js';
 import { BALANCE_VERSION, maxRunAtoms, measureRunBounds, RUN_BOUND_SLACK, runSeconds } from '#helpers/audit/runBounds.js';
 import { EffectTable, mul } from '#helpers/effects.js';
+import { AutoPrestige } from '#helpers/managers/autoPrestige.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+import { steerReactor } from '#helpers/managers/reactorAutopilot.js';
 import { TutorialManager } from '#helpers/managers/TutorialManager.svelte.js';
 import { clamp } from '#helpers/math.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
@@ -78,6 +80,7 @@ export class GameManager {
 	activePowerUps = $state.raw<PowerUp[]>([]);
 	/** Guards dailyStats increments during applyOfflineProgress, which reuses purchaseGenerator/purchaseUpgrade directly. */
 	applyingOfflineProgress = false;
+	autoPrestige = new AutoPrestige();
 	balanceVersion = $state(BALANCE_VERSION);
 	/** Set by RealmManager, which GameManager never imports: a loaded save can lock the Table, so what shows it closes first. */
 	beforeLoad: () => void = () => {};
@@ -591,7 +594,9 @@ export class GameManager {
 		this.totalElectronizesAllTime++;
 		this.totalElectronizesRun++;
 		this.dailyStats.electronizes = (this.dailyStats.electronizes ?? 0) + 1;
-		this.prestige(LAYERS.ELECTRONIZE, { amount: this.electronizeElectronsGain, currency: CurrenciesTypes.ELECTRONS });
+		const gain = this.electronizeElectronsGain;
+		this.prestige(LAYERS.ELECTRONIZE, { amount: gain, currency: CurrenciesTypes.ELECTRONS });
+		this.autoPrestige.electronized(gain);
 		this.save();
 		return true;
 	}
@@ -612,6 +617,7 @@ export class GameManager {
 		currenciesManager.remove(CurrenciesTypes.ELECTRONS, this.electrons);
 		this.totalElectronizesRun = 0;
 		radiationManager.reset();
+		this.autoPrestige.ionized();
 		this.save();
 		return true;
 	}
@@ -839,6 +845,7 @@ export class GameManager {
 		}
 		if (data.lastInteractionTime) this.lastInteractionTime = data.lastInteractionTime;
 		if (this.balanceVersion < BALANCE_VERSION) this.rebaseRun();
+		this.autoPrestige.loaded();
 
 		if (this.activePowerUps.length === 0) return;
 		const now = this.clock();
@@ -879,7 +886,9 @@ export class GameManager {
 		this.totalProtonisesAllTime++;
 		this.totalProtonisesRun++;
 		this.dailyStats.protonises++;
-		this.prestige(LAYERS.PROTONIZER, { amount: this.protoniseProtonsGain, currency: CurrenciesTypes.PROTONS });
+		const gain = this.protoniseProtonsGain;
+		this.prestige(LAYERS.PROTONIZER, { amount: gain, currency: CurrenciesTypes.PROTONS });
+		this.autoPrestige.protonized(gain);
 		currenciesManager.add(CurrenciesTypes.ATOMS, this.effects.value('start_atoms', 0, this));
 		this.save();
 		return true;
@@ -991,6 +1000,7 @@ export class GameManager {
 
 	resetAll() {
 		for (const [key, config] of Object.entries(statsConfig)) this.resetStat(key, config.defaultValue);
+		this.autoPrestige.loaded();
 	}
 
 	resetCurrencyBoosts() {
@@ -1087,6 +1097,7 @@ export class GameManager {
 		if (this.atomsPerSecond > this.highestAPSRun) this.highestAPSRun = this.atomsPerSecond;
 
 		radiationManager.tick(deltaTime);
+		if (this.features[FeatureTypes.REACTOR_AUTOPILOT] && this.settings.automation.reactor) steerReactor(this);
 		const starlight = cosmosManager.tick(deltaTime);
 		if (starlight > 0) this.dailyStats.starlightEarned = (this.dailyStats.starlightEarned ?? 0) + starlight;
 		periodicManager.tick(deltaTime);
@@ -1104,6 +1115,7 @@ export class GameManager {
 
 		this.dropExpiredPowerUps();
 		for (const type of this.overdriveActive) this.renewOverdrive(type, this.tickTime);
+		this.autoPrestige.tick(this);
 	}
 
 	toggleAutoClick() {

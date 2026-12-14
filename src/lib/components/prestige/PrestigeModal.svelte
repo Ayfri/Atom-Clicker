@@ -2,6 +2,7 @@
 	import PrestigeEntry from '#components/prestige/PrestigeEntry.svelte';
 	import PrestigeHoldButton from '#components/prestige/PrestigeHoldButton.svelte';
 	import ResetKeepGrid from '#components/prestige/ResetKeepGrid.svelte';
+	import AutoButton from '#components/ui/AutoButton.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import Modal from '#components/ui/Modal.svelte';
 	import Tooltip from '#components/ui/Tooltip.svelte';
@@ -10,6 +11,7 @@
 	import { RealmTypes } from '#data/realms.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { effectBreakdown } from '#helpers/effects.js';
+	import { GAIN_RATIO } from '#helpers/managers/autoPrestige.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { clamp } from '#helpers/math.js';
@@ -43,6 +45,7 @@
 	let { animation, base, count, currency, formula, gain, layer, next, onClose, onPrestige, perks, required, source, stat, tagline }: Props = $props();
 
 	const title = $derived(animation === 'protonise' ? 'Protonize' : 'Electronize');
+	const auto = $derived(animation === 'protonise' ? ({ feature: FeatureTypes.AUTO_PROTONIZE, key: 'protonize' } as const) : ({ feature: FeatureTypes.AUTO_ELECTRONIZE, key: 'electronize' } as const));
 	const color = $derived(CURRENCIES[currency].color);
 	const shade = (percent: number) => `color-mix(in oklab, ${color} ${percent}%, black)`;
 	const buttonGradient = $derived(`linear-gradient(100deg, ${shade(38)}, ${shade(68)}, ${shade(38)})`);
@@ -276,6 +279,17 @@
 			{keeps}
 			{resets}
 		/>
+
+		{#if gameManager.features[auto.feature]}
+			<div class="flex items-center gap-2 text-xs text-white/50" data-hint="auto-toggle">
+				<AutoButton
+					description="{title} on its own once the gain reaches {GAIN_RATIO}x the last one"
+					onClick={() => (gameManager.settings.automation[auto.key] = !gameManager.settings.automation[auto.key])}
+					toggled={gameManager.settings.automation[auto.key]}
+				/>
+				at {GAIN_RATIO}x the last gain
+			</div>
+		{/if}
 
 		<PrestigeHoldButton
 			disabled={!ready}

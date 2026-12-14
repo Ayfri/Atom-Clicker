@@ -10,6 +10,7 @@ import { QUARK_SHOP } from '#data/quarkShop.js';
 import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 import { reactorCeiling, ROD_MATERIALS, ROD_TIERS, RODS_ELEMENT, rodsSpending, TOP_RODS } from '#data/rods.js';
 import { FORGE_MILESTONES, siteStudyCost } from '#data/sites.js';
+import { SKILL_UPGRADES } from '#data/skillTree.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import {
 	COLONY_COLONISTS,
@@ -1131,6 +1132,38 @@ describe('galaxy', () => {
 
 		test('a previous submission with more colonies is another lineage, so no growth is measured', () => {
 			expect(audit(fixture, previous(5, HOUR)).issues).toEqual([]);
+		});
+	});
+
+	describe('colony skills', () => {
+		const owning = (id: string, decayEarned: number) => (state: GameState) => {
+			state.skillUpgrades = [...state.skillUpgrades, id];
+			currency(state, CurrenciesTypes.DECAY_EVENTS).earnedAllTime += decayEarned;
+		};
+		const price = (id: string) => SKILL_UPGRADES[id].cost.amount;
+
+		test('a skill whose Systems are settled and whose Decay events were earned passes', () => {
+			expect(fixture.state.galaxy.colonies.filter(({ settled }) => settled)).toHaveLength(1);
+			expect(issuesOf(owning('colonyAutoProtonize', price('colonyAutoProtonize')))).toEqual([]);
+		});
+
+		test('Decay events earned short of the price are refused as decay, the Systems are not at fault', () => {
+			const issues = issuesOf(owning('colonyAutoProtonize', price('colonyAutoProtonize') / 2));
+			expect(issues).toContain('decay');
+			expect(issues).not.toContain('systems');
+		});
+
+		test('a skill past the settled Systems is refused as systems even with the Decay events earned', () => {
+			const issues = issuesOf(owning('colonyAutoElectronize', price('colonyAutoElectronize')));
+			expect(issues).toContain('systems');
+			expect(issues).not.toContain('decay');
+		});
+
+		test('a colony list that is not a list counts no Systems', () => {
+			expect(issuesOf(state => {
+				owning('colonyAutoProtonize', price('colonyAutoProtonize'))(state);
+				state.galaxy.colonies = {} as never;
+			})).toContain('systems');
 		});
 	});
 

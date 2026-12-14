@@ -134,7 +134,15 @@ export class SimulationEngine {
 		radiationManager.random = this.random;
 
 		/** An engaged player switches every automation on, each one stays inert until an upgrade grants its effect. */
-		gameManager.settings.automation = { autoClick: true, autoClickPhotons: true, generators: [...GENERATOR_TYPES], upgrades: true };
+		gameManager.settings.automation = {
+			autoClick: true,
+			autoClickPhotons: true,
+			electronize: true,
+			generators: [...GENERATOR_TYPES],
+			protonize: true,
+			reactor: true,
+			upgrades: true,
+		};
 		this.nextPowerUpTime = this.rollPowerUpInterval();
 		this.spikeWindowAps = gameManager.atomsPerSecond;
 
@@ -202,7 +210,17 @@ export class SimulationEngine {
 	}
 
 	private tick(checkAchievements: boolean) {
+		const before = {
+			apsRaw: gameManager.atomsPerSecond / (gameManager.bonusMultiplier || 1),
+			electrons: gameManager.electrons,
+			electronizes: gameManager.totalElectronizesAllTime,
+			protonizes: gameManager.totalProtonisesAllTime,
+			protons: gameManager.protons,
+		};
 		gameManager.tick(this.config.tickRate, true);
+		/** The game's own automation prestiges inside its tick, the bot logs them like its own. */
+		if (gameManager.totalElectronizesAllTime > before.electronizes) this.logAutomatic('electronize', gameManager.electrons - before.electrons, before.apsRaw);
+		else if (gameManager.totalProtonisesAllTime > before.protonizes) this.logAutomatic('protonise', gameManager.protons - before.protons, before.apsRaw);
 		/** Sampled per tick rather than per snapshot, and with the power-up bonus out, so the ratchet is honest. */
 		const rawAps = gameManager.atomsPerSecond / (gameManager.bonusMultiplier || 1);
 		if (rawAps > this.state.peakAtomsPerSecond) this.state.peakAtomsPerSecond = rawAps;
@@ -253,6 +271,12 @@ export class SimulationEngine {
 		const runStart = Math.max(...PRESTIGE_LAYERS.slice(PRESTIGE_LAYERS.indexOf(type)).map(layer => this.lastResetAt[layer]));
 		this.prestiges.push({ gain, rawAps, runMs: now - runStart, skills: gameManager.skillUpgrades.length, timestamp: now, type });
 		this.lastResetAt[type] = now;
+	}
+
+	private logAutomatic(type: 'electronize' | 'protonise', gain: number, rawAps: number) {
+		this.restartPlateaus(type);
+		this.logPrestige(type, gain, rawAps);
+		this.record(type, `+${gain} ${type === 'protonise' ? 'protons' : 'electrons'} (auto)`);
 	}
 
 	private record(type: SimulationActionType, details: string, extra?: Pick<SimulationAction, 'apsDelta' | 'isFirstPurchase'>) {
@@ -321,6 +345,7 @@ export class SimulationEngine {
 		const protonisePlateau = this.plateaued('protonise', protoniseGain);
 		if (
 			canPrestige() &&
+			!gameManager.features[FeatureTypes.AUTO_PROTONIZE] &&
 			prestigeStrategy.autoProtonise &&
 			(protoniseGain >= Math.max(1, this.lastProtoniseGain * prestigeStrategy.protoniseThreshold) ||
 				(protonisePlateau && protoniseGain > Math.max(1, this.lastProtoniseGain))) &&
@@ -338,6 +363,7 @@ export class SimulationEngine {
 		const electronizePlateau = this.plateaued('electronize', electronizeGain);
 		if (
 			canPrestige() &&
+			!gameManager.features[FeatureTypes.AUTO_ELECTRONIZE] &&
 			prestigeStrategy.autoElectronize &&
 			(electronizeGain >= Math.max(1, this.lastElectronizeGain * prestigeStrategy.electronizeThreshold) ||
 				(electronizePlateau && electronizeGain > Math.max(1, this.lastElectronizeGain))) &&
@@ -360,7 +386,7 @@ export class SimulationEngine {
 		 */
 		const line = this.galaxy.reactorTarget();
 		const testing = galaxyManager.testing !== undefined;
-		if (radiationManager.unlocked && (!radiationManager.ionizeReady || testing) && radiationManager.cpmFor(radiationManager.mass, 1) >= line) {
+		if (!gameManager.features[FeatureTypes.REACTOR_AUTOPILOT] && radiationManager.unlocked && (!radiationManager.ionizeReady || testing) && radiationManager.cpmFor(radiationManager.mass, 1) >= line) {
 			radiationManager.setControlRodLevel((line * 1.01) / (radiationManager.mass * 10 * radiationManager.enrichmentBonus));
 		}
 		const starlightBefore = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);

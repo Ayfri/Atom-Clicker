@@ -24,6 +24,7 @@ import { QUARK_SHOP } from '#data/quarkShop.js';
 import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 import { isRodTier, ROD_TIERS, RODS_ELEMENT, rodsSpending } from '#data/rods.js';
 import { FORGE_MILESTONES, SITE_IDS, siteStudyCost } from '#data/sites.js';
+import { SKILL_UPGRADES, SYSTEM_SKILLS } from '#data/skillTree.js';
 import { KEEP_GENERATOR_UPGRADES, UPGRADES } from '#data/upgrades.js';
 import { findImplausible } from '#helpers/audit/plausibility.js';
 import { BALANCE_VERSION, MAX_CLICKS_PER_SECOND, maxRunAtoms, measureRunBounds, RUN_BOUND_SLACK, runSeconds, type RunBounds } from '#helpers/audit/runBounds.js';
@@ -43,7 +44,7 @@ import type { EffectSource, GameState } from '#lib/types/game.js';
 /** Sustained manual clicking past this, on top of the auto-clicker, is a macro. */
 const HUMAN_CLICKS_PER_SECOND = 30;
 const MAX_GENERATORS = 1_000_000;
-/** No skill automates Protonize, one every two seconds for minutes on end is a script. */
+/** Auto Protonize fires at doubled gains, far under this: one every two seconds for minutes on end is a script. */
 const MAX_PROTONISES_PER_SECOND = 0.5;
 /** Rate warnings need a window this long, a burst of clicks between two close submissions means nothing. */
 const MIN_RATE_WINDOW_SECONDS = 300;
@@ -74,7 +75,7 @@ const STRUCTURE_LABELS: Record<string, string> = {
 	cosmos: 'Cosmos discoveries, instruments, Aperture, study levels, clicks or guest stars duplicated or out of range',
 	counters: 'Counters not whole numbers',
 	dates: 'Dates in the future',
-	decay: 'Decay events the identified elements and the ship parts cost vs Decay events earned',
+	decay: 'Decay events the identified elements, the ship parts and the colony skills cost vs Decay events earned',
 	discoveries: "Cosmos objects discovered without an owned instrument of their era or past the Aperture's reach",
 	galaxy: 'Shipyard, colonies, surveys, studies or shields duplicated, unknown or not shaped like a saved shipyard',
 	guestStars: 'Guest stars caught vs time since the save start',
@@ -95,7 +96,7 @@ const STRUCTURE_LABELS: Record<string, string> = {
 	stats: 'Stats negative or not finite',
 	systems:
 		'Colonies founded faster than the ship flies, without the ship, an unmeasured or out-of-reach star or its shield, or after the save clock, ' +
-		'colony pieces out of order or built too fast, and a colony settled before its pieces',
+		'colony pieces out of order or built too fast, a colony settled before its pieces, and a colony skill without the settled Systems it needs',
 	upgrades: 'Duplicate upgrades',
 };
 
@@ -160,7 +161,7 @@ const LIGHTS: Record<LightColor, CurrencyName> = { blue: CurrenciesTypes.BLUE_LI
 /**
  * `measure` loads the Cosmos, Periodic Table and surveyed world boosts into the atoms bound, so what they own must fit what the player
  * earned: Starlight pays studies, source studies, instruments, Aperture levels, colony pieces, body studies and Starlight ship parts,
- * Light and Decay events pay the elements, the other ship parts and the control rod tiers (Light), and `maxStarlightEarned` bounds the
+ * Light and Decay events pay the elements, the other ship parts, the colony skills (Decay) and the control rod tiers (Light), and `maxStarlightEarned` bounds the
  * Starlight. `galaxy` is the shipyard when its shape is sound, null otherwise.
  * Every price is a lower bound of what was spent so an honest state passes: the forge price (it follows Starlight income at purchase) and the
  * instrument being built are left out, and Light uses the cheapest Prism tuning. `since` is the seconds since the save start.
@@ -234,7 +235,11 @@ function discoveryIssues(state: GameState, since: number, galaxy: AuditedGalaxy 
 	);
 
 	const read = identified.flatMap(z => ELEMENTS[z - 1] ?? []);
-	check(read.reduce((sum, element) => sum + decayCost(element), shipyard[CurrenciesTypes.DECAY_EVENTS] ?? 0) <= earned(CurrenciesTypes.DECAY_EVENTS), 'decay');
+	const skills = [...new Set(state.skillUpgrades)].reduce((sum, id) => {
+		const { cost } = SKILL_UPGRADES[id] ?? {};
+		return cost?.currency === CurrenciesTypes.DECAY_EVENTS ? sum + cost.amount : sum;
+	}, shipyard[CurrenciesTypes.DECAY_EVENTS] ?? 0);
+	check(read.reduce((sum, element) => sum + decayCost(element), skills) <= earned(CurrenciesTypes.DECAY_EVENTS), 'decay');
 	const rods = rodsSpending(state.radiation.rods ?? 0);
 	check(
 		(Object.entries(LIGHTS) as [LightColor, CurrencyName][]).every(
@@ -299,6 +304,9 @@ function structureIssues(state: GameState, now: number, saveSeconds: number): st
 	const galaxy = readGalaxy(state.galaxy);
 	issues.push(...discoveryIssues(state, saveSeconds, galaxy));
 	issues.push(...galaxyIssues(state, now, galaxy));
+	/** Read from the raw `galaxy`, a colony is never lost, so a skill owned needs its Systems for good. */
+	const settled = Array.isArray(state.galaxy.colonies) ? state.galaxy.colonies.filter(colony => colony?.settled === true).length : 0;
+	check(SYSTEM_SKILLS.every(({ id, systems }) => settled >= systems || !state.skillUpgrades.includes(id)), 'systems');
 	return issues;
 }
 

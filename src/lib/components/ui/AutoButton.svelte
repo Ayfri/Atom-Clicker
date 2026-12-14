@@ -7,6 +7,7 @@
 		description: string;
 		/** Period of a timed automation in ms: the tooltip shows it with a countdown to `nextFire`, in whole seconds. */
 		interval?: number;
+		label?: string;
 		nextFire?: number | null;
 		onClick: (e: MouseEvent) => void;
 		/** Live line of a continuous automation, shown while it runs. */
@@ -16,7 +17,7 @@
 		tooltipSize?: TooltipSize;
 	}
 
-	let { description, interval = 0, nextFire = null, onClick, status = null, toggled = false, tooltipPosition = 'top', tooltipSize = 'sm' }: Props = $props();
+	let { description, interval = 0, label = 'Auto', nextFire = null, onClick, status = null, toggled = false, tooltipPosition = 'top', tooltipSize = 'sm' }: Props = $props();
 
 	let trigger = $state<HTMLButtonElement>();
 
@@ -57,5 +58,5 @@
 	onmouseenter={showTooltip}
 	onmouseleave={() => tooltipStore.hide()}
 >
-	Auto
+	{label}
 </button>

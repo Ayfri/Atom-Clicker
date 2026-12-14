@@ -2,18 +2,21 @@
 	import { CHROMATIC, CHROMATIC_UPGRADES, ChromaticColors, IONIZE_LIGHT_MILESTONES, ionizeLightMultiplier, ionizeMilestoneBonus } from '#data/chromatic.js';
 	import { IONIZE_STARLIGHT_STEP, ionizeStarlightMultiplier } from '#data/cosmos.js';
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
+	import { FeatureTypes } from '#data/features.js';
 	import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 	import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { IONIZE_CPM_STEP, IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+	import { reactorTarget } from '#helpers/managers/reactorAutopilot.js';
 	import type { PrestigeListItem } from '#lib/types/game.js';
 	import { formatNumber } from '#lib/utils.js';
 	import { prestigeStore } from '#stores/prestige.svelte.js';
 	import IonizeIcon from '#components/icons/Ionize.svelte';
 	import PrestigeHoldButton from '#components/prestige/PrestigeHoldButton.svelte';
 	import ResetKeepGrid from '#components/prestige/ResetKeepGrid.svelte';
+	import AutoButton from '#components/ui/AutoButton.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import Modal from '#components/ui/Modal.svelte';
 	import { Rainbow, Sparkles } from '@lucide/svelte';
@@ -173,6 +176,20 @@
 				{/if}
 			</div>
 		</div>
+
+		{#if gameManager.features[FeatureTypes.REACTOR_AUTOPILOT]}
+			<div class="flex items-center gap-2 text-xs text-white/50" data-hint="auto-toggle">
+				<AutoButton
+					description="Fuels the core with the Electrons you hold and sets the rods to stay on the ionization line, or on the shield test line. It never Ionizes"
+					label="Autopilot"
+					onClick={() => (gameManager.settings.automation.reactor = !gameManager.settings.automation.reactor)}
+					toggled={gameManager.settings.automation.reactor}
+				/>
+				{#if gameManager.settings.automation.reactor}
+					Holding {formatNumber(reactorTarget(), 1)} CPM
+				{/if}
+			</div>
+		{/if}
 
 		<section class="flex flex-col gap-2">
 			<div class="flex items-baseline justify-between gap-2">
