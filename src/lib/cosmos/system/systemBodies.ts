@@ -6,7 +6,7 @@ import { centerOf } from '../shading.js';
 import { ORIGIN, SKY_DISTANCE } from '../space.js';
 import { signalSprite } from '../sprites.js';
 import type { BakeQueue } from './bakeQueue.js';
-import { lookOf } from './looks.js';
+import { extentOf, lookOf } from './looks.js';
 import { tintOf } from './palettes.js';
 
 const MINOR_DOT = 0.6;
@@ -66,11 +66,10 @@ export class SystemBodies {
 		const aphelion = (look: BodyLook) => look.distance * (1 + (look.eccentricity ?? 0));
 		this.reach = Math.max(...this.planets.map(({ look }) => aphelion(look))) * 1.8;
 		/**
-		 * The farthest orbit point, comets and the outer belt included. The camera gets at most `2 × extent + reach` from the star (zoomed out
-		 * on a body at the edge, see `widest`), so the far plane clears the other side of every orbit from there.
+		 * The camera gets at most `2 × extent + reach` from the star (zoomed out on a body at the edge, see `widest`), so the far plane clears
+		 * the other side of every orbit from there, and a binary's companion up to `extent + reach` out.
 		 */
-		const extent = Math.max(...system.bodies.map(body => aphelion(this.looks[body.index]) + (body.parent === null ? 0 : aphelion(this.looks[body.parent]))));
-		this.far = 3 * extent + 2 * this.reach + SKY_DISTANCE;
+		this.far = 3 * extentOf(system) + 2 * this.reach + SKY_DISTANCE;
 		this.signalSprites = system.bodies.map(() => signalSprite());
 	}
 

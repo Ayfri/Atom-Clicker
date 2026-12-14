@@ -1,23 +1,34 @@
 import { vec3 } from 'three/tsl';
 import { Color, MathUtils, Vector3 } from 'three/webgpu';
-import type { NearbyStar } from '#data/stars.js';
-import { orbitOf, poleOf, sceneRadius } from '#data/systemLayout.js';
+import { orbitOf, poleOf, sceneRadius, STAR_CLEARANCE } from '#data/systemLayout.js';
 import type { GeneratedBody, GeneratedSystem, WorldArchetype } from '#data/systems.js';
 import { type BodyLook, globe, type GlobeOptions } from '../bodies.js';
 import { eclipse } from '../shading.js';
-import { EARTH_DAY, SUN_RADIUS } from '../space.js';
+import { EARTH_DAY, EARTH_RADIUS, SUN_RADIUS } from '../space.js';
 import { type Palette, worldParams } from './palettes.js';
 
 const MOON_SEGMENTS = 48;
 
+/**
+ * Hand-picked blackbody colors from 3000 to 10000 K with the Sun forced white. The stops past them scale the nearest one by the ratio of two
+ * Planck spectra seen through the CIE 1931 observer (Wyman et al. 2013 fit) in linear sRGB, so the coolest red dwarfs, the hot stars and the
+ * white dwarfs carry on the same curve.
+ */
 const STAR_TINTS = [
+	[2700, '#ffa65b'],
 	[3000, '#ffb070'],
 	[4000, '#ffd0a0'],
 	[5000, '#ffe8d0'],
 	[5772, '#ffffff'],
 	[7000, '#e6ecff'],
 	[10000, '#c8d6ff'],
+	[12000, '#bccdff'],
+	[15000, '#b1c6ff'],
+	[20000, '#a7bfff'],
+	[25000, '#a2bbff'],
 ] as const;
+/** A white dwarf or a neutron star is drawn at least the size of the scene's Earth, about a white dwarf's real size, so it stays a visible disc. */
+const LEAST_STAR_RADIUS = EARTH_RADIUS;
 
 export function finishOf(archetype: WorldArchetype, [, , third]: Palette): GlobeOptions {
 	switch (archetype) {
@@ -63,11 +74,32 @@ export function lookOf(body: GeneratedBody, system: GeneratedSystem): BodyLook {
 	};
 }
 
-/** Radius and color of a star's disc in the Sun's scale. A missing temperature (only EZ Aquarii) takes the coolest tint. */
-export function starLook({ radius, temperature = 0 }: NearbyStar) {
+/** Color of a star at `temperature` kelvins, clamped to the table. A missing temperature (only EZ Aquarii) takes the coolest tint. */
+export function starTint(temperature = 0) {
 	const kelvins = MathUtils.clamp(temperature, STAR_TINTS[0][0], STAR_TINTS.at(-1)![0]);
 	const upper = Math.max(1, STAR_TINTS.findIndex(([at]) => at >= kelvins));
 	const [[lowKelvins, lowTint], [highKelvins, highTint]] = [STAR_TINTS[upper - 1], STAR_TINTS[upper]];
-	const mixed = new Color(lowTint).lerp(new Color(highTint), (kelvins - lowKelvins) / (highKelvins - lowKelvins));
-	return { radius: SUN_RADIUS * radius, tint: `#${mixed.getHexString()}` };
+	return `#${new Color(lowTint).lerp(new Color(highTint), (kelvins - lowKelvins) / (highKelvins - lowKelvins)).getHexString()}`;
+}
+
+/** Scene distance from the star to the nearest (`side` -1) or farthest (1) point a body's center comes to: a moon swings by its orbit around its planet. */
+function swingOf(system: GeneratedSystem, body: GeneratedBody, side: -1 | 1): number {
+	const { distance, eccentricity = 0 } = orbitOf(system, body);
+	return body.parent === null ? distance * (1 + side * eccentricity) : swingOf(system, system.bodies[body.parent], side) + side * distance;
+}
+
+/** How near the star any body comes, its own radius off. */
+export const clearanceOf = (system: GeneratedSystem) => Math.min(...system.bodies.map(body => swingOf(system, body, -1) - sceneRadius(body)));
+
+/** The farthest point of any orbit from the star, comets and the outer belt included. */
+export const extentOf = (system: GeneratedSystem) => Math.max(...system.bodies.map(body => swingOf(system, body, 1)));
+
+/**
+ * Radius and color of a star's disc in the Sun's scale. `layoutOf` already pushes every orbit `STAR_CLEARANCE` true radii out, so a giant
+ * keeps its true radius: its whole system scales with it, and from the overview it spans 2 to 5°, like a red dwarf. The bound only holds a
+ * tiny star raised to `LEAST_STAR_RADIUS` that same clearance inside its nearest body (a cool white dwarf's innermost planet sits 1.3 units out).
+ */
+export function starLook(system: GeneratedSystem) {
+	const { radius, temperature } = system.star;
+	return { radius: Math.min(Math.max(SUN_RADIUS * radius, LEAST_STAR_RADIUS), clearanceOf(system) / STAR_CLEARANCE), tint: starTint(temperature) };
 }

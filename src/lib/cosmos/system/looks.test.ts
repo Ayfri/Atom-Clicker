@@ -1,17 +1,18 @@
 import { describe, expect, test } from 'bun:test';
-import { MathUtils } from 'three/webgpu';
-import { NEARBY_STARS, SOL, STARS_BY_ID } from '#data/stars.js';
+import { Color, MathUtils } from 'three/webgpu';
+import { NEARBY_STARS, type NearbyStar, SOL, type StarKind, STARS_BY_ID } from '#data/stars.js';
 import { STAR_CHART_TARGETS } from '#data/starship.js';
-import { sceneDistanceOf } from '#data/systemLayout.js';
+import { sceneDistanceOf, STAR_CLEARANCE } from '#data/systemLayout.js';
 import { generateSystem, INCLINATION_DEGREES } from '#data/systems.js';
-import { lookOf, occludersOf, starLook } from './looks.js';
+import { EARTH_RADIUS, SUN_RADIUS } from '../space.js';
+import { clearanceOf, lookOf, occludersOf, starLook, starTint } from './looks.js';
 
 describe.each(STAR_CHART_TARGETS)('%s', starId => {
 	const system = generateSystem(STARS_BY_ID[starId]);
 	const { bodies } = system;
 	const looks = bodies.map(body => lookOf(body, system));
 	const planets = bodies.filter(body => body.kind === 'planet');
-	const starRadius = starLook(system.star).radius;
+	const starRadius = starLook(system).radius;
 	const moonsOf = (planet: number) => bodies.filter(body => body.parent === planet);
 
 	test('planets keep their order and stay clear of the star, even at their closest point', () => {
@@ -124,9 +125,68 @@ test('no look of any catalogue body has a NaN or an infinite number', () => {
 	}
 });
 
-test('a star turns from orange to blue with its temperature and keeps the Sun white', () => {
-	const star = (temperature?: number) => ({ ...STARS_BY_ID.sol, temperature });
-	expect(starLook(star(5772)).tint).toBe('#ffffff');
-	expect(starLook(star(2000)).tint).toBe(starLook(star()).tint);
-	expect(starLook(star(30000)).tint).toBe('#c8d6ff');
+test('a star turns from red-orange to blue-white with its temperature and keeps the Sun white', () => {
+	expect(starTint(5772)).toBe('#ffffff');
+	expect(starTint(2000)).toBe(starTint());
+	expect(starTint(30000)).toBe(starTint(25000));
+	const channels = (kelvins: number) => new Color(starTint(kelvins)).toArray().map(channel => Math.round(255 * channel));
+	let previous = -Infinity;
+	for (let kelvins = 2700; kelvins <= 25000; kelvins += 50) {
+		const [red, , blue] = channels(kelvins);
+		expect(blue - red, `${kelvins} K`).toBeGreaterThanOrEqual(previous);
+		previous = blue - red;
+	}
+	const [[coolRed, , coolBlue], [hotRed, , hotBlue]] = [channels(2700), channels(25000)];
+	expect(coolRed - coolBlue).toBeGreaterThan(150);
+	expect(hotBlue - hotRed).toBeGreaterThan(80);
+	expect(starTint(25000)).not.toBe(starTint(10000));
+});
+
+/** A star of the expected ranges of the newer kinds, on its own id since `generateSystem` caches by id. */
+const synthetic = (id: string, kind: StarKind, radius: number, mass: number, temperature?: number): NearbyStar => ({ ...STARS_BY_ID.tau_ceti, id, kind, mass, planets: [], radius, temperature });
+const SYNTHETIC = [
+	synthetic('test_aldebaran', 'giant', 45, 1.16, 3900),
+	synthetic('test_arcturus', 'giant', 25, 1.08, 4290),
+	synthetic('test_pollux', 'giant', 9, 1.9, 4586),
+	synthetic('test_small_giant', 'giant', 2.5, 1.5, 5000),
+	synthetic('test_huge_giant', 'giant', 50, 1.2, 3500),
+	synthetic('test_hot_white_dwarf', 'whitedwarf', 0.008, 0.6, 25000),
+	synthetic('test_cool_white_dwarf', 'whitedwarf', 0.015, 0.6, 6000),
+	synthetic('test_vega', 'hot', 2.5, 2.1, 9600),
+	synthetic('test_b_star', 'hot', 3, 3, 12000),
+	synthetic('test_red_dwarf', 'reddwarf', 0.1, 0.09, 2700),
+	synthetic('test_neutron', 'neutron', 1.4e-5, 1.4, 600000),
+	synthetic('test_bare_neutron', 'neutron', 1.4e-5, 1.4),
+];
+const ALL_STARS = [...NEARBY_STARS.filter(star => star !== SOL), ...SYNTHETIC];
+
+describe.each(ALL_STARS.map(star => [star.id, star] as const))('star look of %s', (_, star) => {
+	const system = generateSystem(star);
+	const { radius, tint } = starLook(system);
+	const planets = system.bodies.filter(body => body.kind === 'planet').map(body => lookOf(body, system));
+
+	test('is finite, positive and tinted', () => {
+		expect(Number.isFinite(radius)).toBe(true);
+		expect(radius).toBeGreaterThan(0);
+		expect(tint).toMatch(/^#[0-9a-f]{6}$/);
+	});
+
+	test('stays inside every orbit with the clearance the layout keeps, even at its innermost planet', () => {
+		expect(clearanceOf(system)).toBeGreaterThanOrEqual(STAR_CLEARANCE * radius * (1 - 1e-9));
+		const { distance, eccentricity = 0, radius: planetRadius } = planets[0];
+		expect(distance * (1 - eccentricity) - planetRadius).toBeGreaterThan(radius);
+	});
+
+	test('keeps its true radius from the Earth size up, and never draws a tiny star smaller than its true size', () => {
+		const truth = SUN_RADIUS * star.radius;
+		if (truth >= EARTH_RADIUS) expect(radius).toBe(truth);
+		else expect(radius).toBeGreaterThan(truth);
+	});
+
+	test('never fills the overview nor the colony sky', () => {
+		const reach = 1.8 * Math.max(...planets.map(({ distance, eccentricity = 0 }) => distance * (1 + eccentricity)));
+		expect(radius / reach).toBeLessThan(0.04);
+		const colony = system.bodies[system.colony];
+		expect(lookOf(system.bodies[colony.parent ?? colony.index], system).distance / radius).toBeGreaterThan(4);
+	});
 });

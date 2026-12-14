@@ -7,7 +7,7 @@ import type { CosmosScene } from '../CosmosScene.svelte.js';
 import { loadSurface } from '../maps.js';
 import type { CosmosQuality } from '../sceneStage.svelte.js';
 import { Sun } from '../sun.js';
-import { finishOf, starLook } from './looks.js';
+import { finishOf, starTint } from './looks.js';
 import { PALETTES, type WorldParams, worldParams } from './palettes.js';
 import { WORLD_WIDTH, WorldBaker } from './worlds.js';
 
@@ -174,7 +174,7 @@ export async function showWorlds(scene: CosmosScene, { palette = 0, quality = 'h
 		if (masks) maps.push(masks);
 		if (closed()) return { close, report };
 		/** Only a swatch of the star's color: its corona and glow would wash the row out. The light comes from the origin. */
-		light = new Sun(masks, { radius: BODY_RADIUS, tint: system ? starLook(system.star).tint : 0xffffff });
+		light = new Sun(masks, { radius: BODY_RADIUS, tint: system ? starTint(system.star.temperature) : 0xffffff });
 		light.corona = false;
 		place(light.group);
 		for (const { archetype, id, params } of worlds) {

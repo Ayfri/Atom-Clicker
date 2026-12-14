@@ -24,6 +24,7 @@ import { PlanetMarkers, signalSprite } from '../sprites.js';
 import { Starship } from '../starship.js';
 import { Sun } from '../sun.js';
 import { BakeQueue } from './bakeQueue.js';
+import { Companion } from './companion.js';
 import { starLook } from './looks.js';
 import { Outposts } from './outposts.js';
 import { PulseDrive } from './pulseDrive.js';
@@ -115,6 +116,7 @@ export class SystemScene {
 	readonly #bakes: BakeQueue;
 	readonly #canvas: HTMLCanvasElement;
 	readonly #clock: RouteClock = { dt: 0, now: 0, rate: 1, scene: 0 };
+	readonly #companion: Companion | null;
 	readonly #drive: PulseDrive;
 	readonly #emitter: ScanEmitter;
 	readonly #eyepiece: Eyepiece;
@@ -182,7 +184,8 @@ export class SystemScene {
 		this.#habitable = Math.sqrt(luminosityOf(nearby)) * EARTH_ORBIT;
 		const system = generateSystem(nearby);
 		this.#bakes = new BakeQueue(renderer, system.bodies);
-		const { radius, tint } = starLook(nearby);
+		const { radius, tint } = starLook(system);
+		this.#companion = nearby.kind === 'binary' ? new Companion(system) : null;
 		this.#system = new SystemBodies(this.stage.scene, system, this.#bakes, radius, scan.located, surveyed);
 		this.#scanner = new Scanner(system, this.#system, scan, this.#ship.radius, this.#clock);
 		this.#emitter = new ScanEmitter(this.#ship.group, this.#ship.radius);
@@ -203,6 +206,7 @@ export class SystemScene {
 		this.#outposts = new Outposts(this.#system.world, this.#system.looks[system.colony], system.bodies[system.colony].seed);
 		this.stage.scene.add(this.#sun.group, this.#sky.group, this.#markers.sprite, this.#ship.group, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#scanner.group, this.#signal, ...this.#system.signalSprites);
 		this.#outposts.set(pieces);
+		if (this.#companion) this.stage.scene.add(this.#companion.sprite);
 
 		this.#rig = new OrbitRig(this.stage.camera, canvas);
 
@@ -529,6 +533,7 @@ export class SystemScene {
 		this.#bakeNext();
 
 		this.#outposts.place(this.#simTime, this.stage.camera, this.#size.height);
+		this.#companion?.place(this.#simTime, this.stage.camera, this.#size.height);
 		this.#system.placeSignals(this.stage.camera, this.#size.height, this.#looking);
 		const parked = this.#trip === null && this.#shipBody === this.#system.colony;
 		/** The emitter goes first so the beam leaves its dish this frame, its turn reads the beam's angle of the frame before. */
@@ -545,7 +550,7 @@ export class SystemScene {
 
 	/** Renders one frame with every hidden body, orbit line, signal and the trip line drawn and never culled, so a survey or a trip never stalls on a shader compile. */
 	#compileHidden() {
-		const hidden: Object3D[] = [...this.#system.bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#system.signalSprites, this.#signal, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#drive.group, this.#emitter.group, this.#scanner.group];
+		const hidden: Object3D[] = [...this.#system.bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#system.signalSprites, this.#signal, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#drive.group, this.#emitter.group, this.#scanner.group, ...(this.#companion ? [this.#companion.sprite] : [])];
 		const states: [Object3D, boolean, boolean][] = [];
 		/** The ship is fully built, so its wireframe stays out: it would compile a shader that is never drawn. */
 		for (const root of [...hidden, this.#ship.group])

@@ -6,7 +6,7 @@ import { createRandom } from '#helpers/random.js';
 const MOON_SECONDS_PER_DAY = 24 / 1.769;
 const SOLAR_DAYS_PER_YEAR = 365.25;
 /** Planets keep this many star radii (plus their own) clear of the star, moons this many planet radii clear of theirs. */
-const STAR_CLEARANCE = 1.5;
+export const STAR_CLEARANCE = 1.5;
 const MOON_CLEARANCE = 1.2;
 /** Every fit leaves this much room, so the strict clearances never sit on a boundary. */
 const MARGIN = 1.05;
