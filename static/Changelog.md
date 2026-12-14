@@ -1,6 +1,6 @@
 # Unreleased
 
-- **Interstellar**: Build a starship, fly to the nearby stars and found colonies, scan their worlds, belts and comets, then survey them for Colonists, Starlight and a boost to your smallest generators.
+- **Interstellar**: Build a starship, found colonies among the nearby stars and survey their worlds for Colonists, Starlight and a boost to your smallest generators, then measure farther stars from your colonies and fit a faster drive and new shields to reach them.
 - **Automation**: Settled star systems unlock auto-Protonize, auto-Electronize and a reactor autopilot, and Proton and Electron upgrades shorten flights and colony builds.
 - **Guidance**: A line now always names your next goal and how close you are, tap it to jump there.
 - **Reactor**: Fit new control rods once Lead is identified, each material pushing the reactor past its old ceiling and changing how the rods look.
