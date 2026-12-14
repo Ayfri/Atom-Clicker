@@ -32,7 +32,7 @@
 	const LEADER = 'invisible stroke-cosmos-reticle/45';
 	const CLUSTER =
 		'pointer-events-none invisible absolute top-0 left-0 flex min-h-8 min-w-8 items-center justify-center rounded-lg bg-cosmos-hud/80 px-2 text-[11px] font-semibold whitespace-nowrap text-cosmos-reticle tabular-nums ring-1 ring-cosmos-reticle/40 will-change-transform';
-	const ROW ='relative flex h-14 w-full max-w-sm shrink-0 items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 px-4 ring-1 ring-cosmos-workshop/40';
+	const ROW = 'relative flex h-14 w-full max-w-sm shrink-0 items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 px-4 ring-1 ring-cosmos-workshop/40';
 
 	const star = $derived(STARS_BY_ID[scene.star]);
 	const system = $derived(generateSystem(star));
@@ -40,13 +40,11 @@
 	const entry = $derived(galaxyManager.colonies.find(({ star: id }) => id === scene.star));
 	const colony = $derived(entry !== undefined);
 	const surveyed = $derived(galaxyManager.surveyed[scene.star] ?? []);
-	/** The clock the game reads once a second: a countdown or a build share never moves faster than the game updates it. */
 	const now = $derived(gameManager.tickTime);
-	/** A string so the once-a-second clock only reruns the effect when the scanner finds something. */
+	/** Strings (here and for the pieces) so the once-a-second clock only reruns the effects when the scanner finds something or a piece builds. */
 	const scanKey = $derived(JSON.stringify(galaxyManager.scan(now)));
 	const scan = $derived<GalaxyScan>(JSON.parse(scanKey));
 	const paid = $derived(entry?.pieces.length ?? 0);
-	/** A string like `signalKey`: the clock only reruns the effect while a piece builds, a standing colony keeps the same value. */
 	const pieceKey = $derived(colony ? galaxyManager.pieceFractions(scene.star, now).join(' ') : '');
 	const pieces = $derived(colony ? pieceKey.split(' ').map(Number) : null);
 	const last = $derived(entry?.pieces.at(-1));
@@ -55,17 +53,12 @@
 	const stationReady = $derived(galaxyManager.colonyBuilt(scene.star, now) > 0);
 	const trip = $derived(galaxyManager.trip);
 	const here = $derived(galaxyManager.body);
-	/** The body the ship is at, the colony world while it waits there. */
 	const from = $derived(here ?? system.colony);
 	const selected = $derived(scene.selected === null ? undefined : system.bodies[scene.selected]);
-	/** The ship is already at the body of `here`: its survey row stands in for the signal, there is nowhere to send the ship. */
 	const labelled = $derived([...scan.detected, ...scan.located].filter(index => index !== here).sort((a, b) => a - b));
-	/** The camera flies to the colony world's sky or stands in it: the bottom stack and the signal labels give way to the reticle and the Sun's card. */
-	const looking = $derived(scene.observing);
 
 	let holding = $state(false);
 	let holdTimer: ReturnType<typeof setTimeout> | undefined;
-	/** The survey button's tile, where the burst of a finished survey starts. */
 	let tile = $state<HTMLElement>();
 
 	$effect(() => scene.setBodies(scan, surveyed));
@@ -79,7 +72,6 @@
 	});
 	$effect(() => scene.setPieces(pieces));
 	$effect(() => scene.setShip(from, trip));
-	/** A survey held while the ship leaves, or the body is surveyed some other way, ends with the button. */
 	$effect(() => {
 		if (here === null || trip !== null || surveyed.includes(here)) holdEnd();
 	});
@@ -89,7 +81,7 @@
 		if (galaxyManager.foundColony(gameManager.clock())) scene.focusShip();
 	}
 
-	/** Pays the next piece and flies to what it builds: the colony world for the station, the base for the others. */
+	/** Flies to what the piece builds: the colony world for the station, the base for the others. */
 	function build() {
 		const index = paid;
 		if (galaxyManager.buildPiece(now)) scene.focusColony(index > 0);
@@ -102,7 +94,6 @@
 			holding = false;
 			if (!galaxyManager.survey(index)) return;
 			scene.selected = index;
-			/** The button leaves with the next render, the tile is still in the page here. */
 			cosmosFx.survey(tile!);
 		}, SURVEY_HOLD_MS);
 	}
@@ -118,7 +109,6 @@
 		if (!event.repeat) holdStart(index);
 	}
 
-	/** A label's own place is written by the scene after each render, the button only registers itself. */
 	function label(node: HTMLElement, index: number) {
 		scene.signalLabels.labels.set(index, node);
 		return () => {
@@ -196,7 +186,6 @@
 				/>
 				Ship
 			</button>
-			<!-- The Sun is a discovery made once per colony star, the button leaves once it is found. -->
 			{#if colony && !galaxyManager.sunFound.includes(scene.star)}
 				<button
 					class={VIEW_BUTTON}
@@ -217,7 +206,7 @@
 </div>
 
 <!-- Signal labels sit on this layer only through the transform the scene writes, so they never cause a layout. -->
-<div class={['pointer-events-none absolute inset-0 z-5 overflow-hidden', looking && 'hidden']}>
+<div class={['pointer-events-none absolute inset-0 z-5 overflow-hidden', scene.observing && 'hidden']}>
 	<svg class="pointer-events-none absolute inset-0 size-full overflow-visible">
 		{#each labelled as index (index)}
 			<line
@@ -241,7 +230,7 @@
 	{#each labelled as index, position (index)}
 		{#if scan.located.includes(index)}
 			<button
-				class="pointer-events-none invisible absolute top-0 left-0 flex min-h-8 min-w-8 items-center justify-center rounded-lg bg-cosmos-hud/80 px-2 text-[11px] font-semibold whitespace-nowrap text-cosmos-reticle tabular-nums ring-1 ring-cosmos-reticle/40 will-change-transform"
+				class={CLUSTER}
 				{@attach node => label(node, index)}
 				data-hint={position === 0 ? 'system-signal' : undefined}
 				onclick={() => pick(index)}
@@ -318,7 +307,7 @@
 	class={[
 		'pointer-events-none absolute inset-x-3 bottom-(--cosmos-dock-height) z-10 flex max-h-[45%] min-h-0 flex-col items-center gap-2 pt-6 pb-3 *:pointer-events-auto md:inset-x-6 lg:pb-6',
 		(realmManager.cosmosPanel === 'ship' || listOpen) && 'max-md:invisible',
-		looking && 'invisible',
+		scene.observing && 'invisible',
 	]}
 >
 	{#if !colony}

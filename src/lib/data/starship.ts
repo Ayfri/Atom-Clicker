@@ -1,11 +1,11 @@
 import { CurrenciesTypes } from '#data/currencies.js';
 import { zs } from '#data/elements.js';
 import { NEARBY_STARS, starDistance, type StarKind, STARS_BY_ID } from '#data/stars.js';
-import { bearingAt, type GeneratedSystem } from '#data/systems.js';
+import { bearingAt, type GeneratedSystem, passOf } from '#data/systems.js';
 import { TURN, wrap } from '#helpers/kepler.js';
-import type { GalaxyFlight, Price } from '#lib/types/game.js';
+import type { GalaxyColonyPiece, GalaxyFlight, Price } from '#lib/types/game.js';
 
-/** In build order: the shipyard lists the parts and the 3D ship grows in this order, which follows the order their elements get identified. */
+/** In build order, which follows the order their elements get identified: the shipyard lists the parts and the 3D ship grows in it. */
 export const PART_IDS = [
 	'truss',
 	'life',
@@ -30,7 +30,7 @@ export type PartId = (typeof PART_IDS)[number];
 /** The star charts are measured stars, not a payment. */
 export type PaidPartId = Exclude<PartId, 'charts'>;
 
-export interface PaidPart {
+interface PaidPart {
 	/** Atomic numbers that must be identified in the Periodic Table before the part takes any payment. */
 	elements: readonly number[];
 	name: string;
@@ -41,45 +41,37 @@ export const CHARTS_NAME = 'Star charts';
 /** Ids from `stars.ts`, nearest first: the nearest stars all turn out too harsh, which is why the first flight goes 12 light-years out. */
 export const STAR_CHART_TARGETS: readonly string[] = ['alpha_centauri', 'barnards_star', 'sirius', 'epsilon_eridani', 'epsilon_indi', 'tau_ceti'];
 export const CHARTS_NEEDED = STAR_CHART_TARGETS.length;
-/** Kinds of star the Orion hull survives without a shield. */
 export const SUPPORTED_BY_HULL: readonly StarKind[] = ['sunlike'];
 
 interface Shield {
-	/** Colonists paid to fit the shield once its reactor test passed. */
 	colonists: number;
-	/** Reactor output, in CPM, the core must hold for `SHIELD_HOLD_MS` in a row to pass the test. */
 	cpm: number;
-	/** Atomic number that must be identified before the test counts and the shield is bought. */
 	element: number;
-	/** The kind of star the shield lets the hull survive. */
 	kind: StarKind;
 	name: string;
 }
 
 /**
- * The CPM must be held `SHIELD_HOLD_MS` in a row, because a peak can be touched for a second by pushing the control rods, which proves
- * nothing. Holding it is a gesture the player knows from Ionize only until the reactor settles above the line on its own: a late reactor
- * then passes the test in the background, which is accepted. 300,000 CPM is 2.4 times the 126,000 CPM wall of a core with steel rods
- * (20 Coolant Pumps levels, 10 Fusion Ignition levels and 50 Blue Coolant levels), and the ceiling of the control rod tiers
- * (`reactorCeiling`) is 252,000 CPM with Hafnium and 315,000 CPM with Europium oxide: only a fully upgraded core with the last rods
- * passes, at about 95% of its cap. A balanced run measured over 30 days fits the last rods at 377 h, holds its next Ionize until the core
- * is built for the test (20 Coolant Pumps levels, 9 Fusion Ignition levels and 50 Blue Coolant levels) and passes it at 388 h. It buys
- * the shield at 481 h, when the surveys of the second colony have paid the Colonists.
+ * The CPM must be held `SHIELD_HOLD_MS` in a row, since a peak can be touched for a second by pushing the control rods. 300,000 CPM is 2.4
+ * times the 126,000 CPM wall of a core with steel rods, and the `reactorCeiling` of the rod tiers is 252,000 with Hafnium and 315,000 with
+ * Europium oxide: only a fully upgraded core with the last rods passes, at about 95% of its cap.
  */
 export const SHIELDS = {
 	flare_1: { colonists: 450, cpm: 300_000, element: zs('Pb')[0], kind: 'active', name: 'Flare shield I' },
 } as const satisfies Record<string, Shield>;
 export type ShieldId = keyof typeof SHIELDS;
 export const SHIELD_IDS = Object.keys(SHIELDS) as ShieldId[];
+export const isShieldId = (id: unknown): id is ShieldId => (SHIELD_IDS as readonly unknown[]).includes(id);
+/** Kinds of star the ship survives: the hull's own and those of the shields bought. */
+export const survivableKinds = (shields: readonly ShieldId[]): StarKind[] => [...SUPPORTED_BY_HULL, ...shields.map(id => SHIELDS[id].kind)];
 export const SHIELD_HOLD_MS = 60_000;
 /** The stars are measured through it, so the charts wait for this part. */
 export const CHARTS_PART = 'telescope' satisfies PaidPartId;
 
 interface Drive {
-	/** Flight time per light-year, in milliseconds. */
 	msPerLy: number;
 	name: string;
-	/** Farthest distance from the star the ship is parked at of a star it can head for, in light-years. */
+	/** Farthest star, in light-years from the one the ship is parked at, it can head for. */
 	reach: number;
 	title: string;
 }
@@ -88,22 +80,18 @@ export const FIRST_FLIGHT_MS = 6 * 3_600_000;
 /** A jump back to a home system takes this long whatever the distance, the route is already known. */
 export const HOP_MS = 45_000;
 
-/**
- * The leaderboard audit reads these values: once released the reach never goes down and a flight time never goes up without that audit
- * keeping the old value. `msPerLy` is scaled on Tau Ceti so the 6 hours of the first flight are exact.
- */
+/** The leaderboard audit reads these: once released the reach never goes down and a flight time never goes up. `msPerLy` makes Tau Ceti exactly `FIRST_FLIGHT_MS`. */
 const DRIVES = {
 	orion: { msPerLy: FIRST_FLIGHT_MS / STARS_BY_ID.tau_ceti.distance, name: 'Orion', reach: 12, title: 'Nuclear pulse drive' },
 } as const satisfies Record<string, Drive>;
 export const DRIVE = DRIVES.orion;
 
-/** `homes` are the systems the ship already knows the way to. */
 export const flightMs = (from: string, to: string, homes: readonly string[]) => (homes.includes(to) ? HOP_MS : Math.round(DRIVE.msPerLy * starDistance(from, to)));
 
 /**
  * The charted stars of a supported kind linked to Sol by a chain of such stars, each hop within `DRIVE.reach`, in catalogue order. A save
- * can't replay where the ship has been, so a colony or a parked location is valid when it lies inside this set. The reach never goes down,
- * or the set shrinks and refuses honest saves.
+ * can't replay where the ship has been, so a colony or a parked location is valid inside this set: the reach never goes down, or the set
+ * shrinks and refuses honest saves.
  */
 export const frontier = (charts: readonly string[], kinds: readonly StarKind[]): string[] => {
 	const open = NEARBY_STARS.filter(star => star.id !== 'sol' && charts.includes(star.id) && kinds.includes(star.kind));
@@ -112,15 +100,11 @@ export const frontier = (charts: readonly string[], kinds: readonly StarKind[]):
 	return open.map(({ id }) => id).filter(id => linked.includes(id));
 };
 
-/** Colonists paid once when the last piece of a colony is ready. */
 export const COLONY_COLONISTS = 100;
 /**
- * The pieces of a colony in build order, each paid in Starlight once the one before is ready. The signals of the system open with the station.
- * A save stores the paid pieces by position, so the list never reorders, and a new piece needs a migration of `settled`: without it
- * settled colonies reopen and pay their Colonists again.
- * The four prices total 2.5e16 Starlight, the same for every colony. A balanced run measured over 30 days builds one in 22 to 38 hours, so
- * the three colonies a ship reaches are founded at 434 h, 477 h and 511 h and all done at 534 h, and the next one is a choice of where the
- * Starlight goes.
+ * The pieces of a colony in build order, each paid in Starlight once the one before is ready, the same for every colony. A save stores the
+ * paid pieces by position, so the list never reorders, and a new piece needs a migration of `settled`: without it settled colonies reopen
+ * and pay their Colonists again.
  */
 export const COLONY_PIECES = [
 	{ id: 'station', name: 'Orbital station', price: { amount: 2.5e15, currency: CurrenciesTypes.STARLIGHT } },
@@ -128,23 +112,34 @@ export const COLONY_PIECES = [
 	{ id: 'habitat', name: 'Habitat dome', price: { amount: 7.5e15, currency: CurrenciesTypes.STARLIGHT } },
 	{ id: 'mast', name: 'Comms mast', price: { amount: 1e16, currency: CurrenciesTypes.STARLIGHT } },
 ] as const satisfies readonly { id: string; name: string; price: Price }[];
+export const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+export const isPiece = (piece: { at?: unknown; ms?: unknown } | null | undefined): piece is GalaxyColonyPiece =>
+	!!piece && isTime(piece.at) && isTime(piece.ms) && piece.ms > 0;
+
+/** Ready time of the station (pass 1) or the Comms mast (pass 2) among the pieces paid, null while unpaid. */
+export const passStart = (pieces: readonly GalaxyColonyPiece[], pass: 1 | 2) => {
+	const piece = pieces[pass === 1 ? 0 : COLONY_PIECES.length - 1];
+	return piece === undefined ? null : piece.at + piece.ms;
+};
+
+/** Whether every piece is paid and ready at clock time `now`. */
+export const isBuilt = (pieces: readonly GalaxyColonyPiece[], now: number) =>
+	pieces.length === COLONY_PIECES.length && pieces.every(({ at, ms }) => at + ms <= now);
+
 /** The audit keeps its own floor for a piece time (`PIECE_MS_FLOOR`), so a change here doesn't move what it accepts. */
 export const COLONY_PIECE_MS = 5 * 60_000;
-/**
- * The shortest trip. The leaderboard audit reads the live value to bound how fast a system is surveyed, so it never goes up: a higher
- * value refuses saves surveyed at the old speed.
- */
+/** The shortest trip. The audit reads the live value to bound how fast a system is surveyed, so it never goes up. */
 export const MOON_TRIP_MS = 60_000;
 export const TRIP_MAX_MS = 15 * 60_000;
-/** How long the press that surveys a body is held. It only paces the gesture: the audit bounds surveys by the trips. */
+/** Only paces the gesture: the audit bounds surveys by the trips. */
 export const SURVEY_HOLD_MS = 3_000;
 const TRIP_BASE_MS = 2 * 60_000;
 const TRIP_MS_PER_AU = 60_000;
 
 /**
- * Bodies of one planet and its moons (or sibling moons) share a group and trip in `MOON_TRIP_MS`. Every other body is a group of its own at
- * its AU, a belt, an asteroid or a comet (at its semi-major axis) included, since they orbit the star. Other trips grow with the radial gap
- * between the two groups' orbits, never with `phase`, so a trip doesn't depend on the clock and `MOON_TRIP_MS` is its minimum.
+ * Bodies of one planet and its moons (or sibling moons) share a group and trip in `MOON_TRIP_MS`. Every other body, belts, asteroids and
+ * comets included, is a group of its own at its AU. Other trips grow with the radial gap between the two groups' orbits, never with `phase`,
+ * so a trip doesn't depend on the clock and `MOON_TRIP_MS` is its minimum.
  */
 export const tripMs = ({ bodies }: GeneratedSystem, from: number, to: number) => {
 	const group = (index: number) => bodies[index].parent ?? index;
@@ -153,36 +148,35 @@ export const tripMs = ({ bodies }: GeneratedSystem, from: number, to: number) =>
 	return Math.min(TRIP_MAX_MS, Math.round(TRIP_BASE_MS + TRIP_MS_PER_AU * Math.abs(au(from) - au(to))));
 };
 
-/** One turn of a scanner beam. The audit reads the live value, so it never goes up: a higher one refuses saves surveyed at the old speed. */
+/** One turn of a scanner beam. The audit reads the live value, so it never goes up. */
 export const SWEEP_MS = 120_000;
 
-/** Beam angle in radians, growing like the bodies' orbits. */
 export const beamAngle = (start: number, now: number) => TURN * wrap((now - start) / SWEEP_MS, 1);
 
 /** Detection: the beam meets the bearing the body had at `start`, wherever the body goes while the beam turns. */
 export const firstCrossing = (system: GeneratedSystem, index: number, start: number) => start + (SWEEP_MS * bearingAt(system, index, start)) / TURN;
 
-/** Location: the next crossing, one turn later. */
 export const nextCrossing = (system: GeneratedSystem, index: number, start: number) => firstCrossing(system, index, start) + SWEEP_MS;
 
-/** Share of the flight covered at `now`, from 0 to 1. */
+/** When the sweep that hears the body crosses it, null while that sweep is unpaid. */
+export const crossingOf = (system: GeneratedSystem, index: number, pieces: readonly GalaxyColonyPiece[], crossing: typeof firstCrossing) => {
+	const start = passStart(pieces, passOf(system.bodies[index]));
+	return start === null ? null : crossing(system, index, start);
+};
+
 export const flightProgress = ({ arrivesAt, departedAt }: GalaxyFlight, now: number) =>
 	arrivesAt > departedAt ? Math.min(Math.max((now - departedAt) / (arrivesAt - departedAt), 0), 1) : 1;
 
 /** Milliseconds left at `now`, never more than the whole flight so a clock set back doesn't stretch it. */
 export const flightLeft = ({ arrivesAt, departedAt }: GalaxyFlight, now: number) => Math.max(0, Math.min(arrivesAt - now, arrivesAt - departedAt));
 
-/** A duration at the grain a player plans around, in the units of `formatDuration` without seconds above a minute: `6h 00m`, `59m`, `45s`. */
+/** `6h 00m`, `59m`, `45s`: the grain a player plans around. */
 export const flightLabel = (ms: number) => {
 	if (ms >= 3_600_000) return `${Math.floor(ms / 3_600_000)}h ${String(Math.floor((ms % 3_600_000) / 60_000)).padStart(2, '0')}m`;
 	return ms >= 60_000 ? `${Math.floor(ms / 60_000)}m` : `${Math.floor(ms / 1000)}s`;
 };
 
-/**
- * Each price is about a day of its currency's income at the hour a balanced run identifies the part's elements, so the elements pace the
- * ship and a price only delays a part for a player who spends everything elsewhere. Starlight parts stay under half a day each on average
- * because Starlight also pays the studies. Decay Events only flow once Uranium is identified, so they only pay the last part.
- */
+/** Each price is about a day of its currency's income when a balanced run identifies the part's elements, so the elements pace the ship. */
 export const PAID_PARTS: Record<PaidPartId, PaidPart> = {
 	antenna: { elements: zs('Au'), name: 'High-gain antenna', price: { amount: 40e9, currency: CurrenciesTypes.BLUE_LIGHT } },
 	battery: { elements: zs('Li'), name: 'Battery bank', price: { amount: 5e9, currency: CurrenciesTypes.BLUE_LIGHT } },

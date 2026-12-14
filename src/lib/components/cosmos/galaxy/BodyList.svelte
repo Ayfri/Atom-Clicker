@@ -19,7 +19,6 @@
 	interface Props {
 		onClose: () => void;
 		onPick: (index: number) => void;
-		/** The body the system view has selected, highlighted in the list. */
 		selected: number | null;
 		star: string;
 	}

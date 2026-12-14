@@ -11,10 +11,9 @@ export type BodyKind = 'asteroid' | 'belt' | 'comet' | 'moon' | 'planet';
 /** Read-only because the memo shares every object with all callers. */
 export interface GeneratedBody {
 	readonly archetype: WorldArchetype;
-	/** Fixed per body, `amount` is never touched by the rarity roll. */
 	readonly boost: { readonly amount: number; readonly stat: EffectStat };
 	readonly colonists: number;
-	/** Lies past the last planet (outer belt, its dwarf, comets). See `passOf` for who hears it. */
+	/** Lies past the last planet (outer belt, its dwarf, comets), see `passOf`. */
 	readonly deep: boolean;
 	readonly id: string;
 	readonly index: number;
@@ -22,13 +21,12 @@ export interface GeneratedBody {
 	readonly name: string;
 	/** AU and days around the parent (a giant) or the star, `phase` a fraction of the orbit in [0, 1). A belt sits at the middle of its range. */
 	readonly orbit: { readonly distance: number; readonly eccentricity: number; readonly period: number; readonly phase: number };
-	/** Index of the giant a moon circles, null for anything that orbits the star. */
 	readonly parent: number | null;
 	/** In Earth radii. */
 	readonly radius: number;
 	/** The belt of an asteroid, the giant of a moon, null for the rest. Names only, the scanner opens bodies. */
 	readonly revealedBy: number | null;
-	/** Feeds the visuals of the body, so they never need an extra draw on the system stream. */
+	/** Feeds the visuals, so they never need an extra draw on the system stream. */
 	readonly seed: number;
 	/** Per second, raw (not in millions). */
 	readonly starlight: number;
@@ -36,7 +34,6 @@ export interface GeneratedBody {
 
 export interface GeneratedSystem {
 	readonly bodies: readonly GeneratedBody[];
-	/** Index of the body the first colony settles. */
 	readonly colony: number;
 	readonly star: NearbyStar;
 }
@@ -52,13 +49,11 @@ interface Draft {
 }
 
 interface Planet extends Draft {
-	/** Published by the catalogue, not generated. */
 	known: boolean;
 	/** In Earth masses. */
 	mass: number;
 }
 
-/** What a draft becomes besides its orbit and look. */
 interface Role {
 	deep: boolean;
 	kind: BodyKind;
@@ -78,16 +73,12 @@ export const BOOST_STATS: readonly EffectStat[] = [
 ];
 
 export const PLANET_COUNT = 4;
-/** A generated planet keeps this ratio from every other planet. */
 export const SPACING = 1.35;
 
 /**
- * Boost per level, Colonists, and Starlight per second in millions, of a body at rarity 1. A balanced run measured over 30 days goes from 93
- * billion Starlight per second before the first colony to 1.2 trillion at day 30 (about 12.5 times), and a study costs a share of its body's
- * Starlight, so scaling these also scales the studies and the payback stays the same.
- * A study level adds `amount` of boost and costs a share of the Starlight, so the Starlight per unit of boost sets what a boost costs: a
- * rocky planet's 300 for 0.02 is 15 000. A belt, asteroid and comet keep that ratio (150 for 0.01, 75 for 0.005), so a small body's study is
- * never a cheaper way to the same boost than a planet's. A moon sits below it at 12 500, as it always has.
+ * Boost per level, Colonists, and Starlight per second in millions, of a body at rarity 1. A study level adds `amount` and costs a share of
+ * the body's Starlight, so Starlight per unit of boost sets what a boost costs: a rocky planet's 300 for 0.02 is 15 000. Belts, asteroids and
+ * comets keep that ratio so a small body is never a cheaper way to the same boost, a moon sits below it at 12 500.
  */
 const VALUES: Record<WorldArchetype | Exclude<BodyKind, 'planet'>, { amount: number; colonists: number; starlight: number }> = {
 	asteroid: { amount: 0.005, colonists: 6, starlight: 75 },
@@ -105,18 +96,16 @@ const VALUES: Record<WorldArchetype | Exclude<BodyKind, 'planet'>, { amount: num
 const ROMAN = ['I', 'II'];
 export const AU_PER_EARTH_RADIUS = 4.2635e-5;
 const SOLAR_MASSES_PER_EARTH_MASS = 3.003e-6;
-/** In Earth masses, the mass of a generated giant. */
+/** In Earth masses. */
 const GIANT_MASS = 100;
 const GAS_MASS = 10;
 const SOLAR_TEMPERATURE = 5772;
 
-/** A belt spans from its middle divided by this to its middle times it. */
 export const BELT_SPREAD = 1.2;
 /** In Earth radii, the rock a belt is drawn as. */
 const BELT_RADIUS = 0.05;
 /** Two neighbouring planets inside the ice line this far apart (ratio of their distances) leave room for an inner belt. */
 const INNER_GAP = 2;
-/** First and second syllables of the names of asteroids and comets. */
 const FIRST_SYLLABLES = ['Ar', 'Be', 'Ca', 'Da', 'El', 'Fa', 'Ga', 'He', 'Il', 'Ka', 'Lu', 'Ma', 'No', 'Or', 'Pa', 'Ra', 'Se', 'Ta', 'Va', 'Ze'];
 const LAST_SYLLABLES = ['dun', 'kos', 'lis', 'mar', 'nor', 'pho', 'ris', 'sa', 'tor', 'vik', 'wen', 'yra'];
 /** A comet's perihelion stays this many times the root of the star's luminosity out, its aphelion inside the outer belt. */
@@ -124,7 +113,7 @@ export const COMET_PERIHELION = 0.3;
 
 const orbitalPeriod = (distance: number, mass: number) => 365.25 * Math.sqrt((distance * distance * distance) / mass);
 
-/** Generated planets continue the lettering of the known ones by orbit order, `planets` is sorted by distance. */
+/** Generated planets continue the lettering of the known ones, `planets` is sorted by distance. */
 const namePlanets = (star: NearbyStar, planets: readonly Planet[]) => {
 	const letter = (name: string) => name.charCodeAt(name.length - 1);
 	const anchor = planets
@@ -151,21 +140,12 @@ const systems = new Map<string, GeneratedSystem>();
 
 /**
  * A published system is frozen: saves store body indices and the server regenerates the system to check them, so a change that breaks the
- * frozen test needs a generator version per star, never a rewrite.
- * Decisions use only + - * / and Math.sqrt, which every engine rounds the same, so the browser and the server build the same bodies,
- * Math.cbrt only sizes radii.
+ * `FROZEN` test needs a generator version per star, never a rewrite. The order of the random draws is part of that data. Decisions use only
+ * + - * / and Math.sqrt, which every engine rounds the same, so the browser and the server build the same bodies (Math.cbrt only sizes radii).
  * Later visual randomness comes from each body's `seed`, never from extra draws on this stream, which would move every body after it.
  *
  * A system has `max(PLANET_COUNT, known planets)` planets: every known planet is kept, a giant is forced only when no known planet is gas
  * and fewer than `PLANET_COUNT` are known, and the inner ladder fills the rest. Moons orbit giants only.
- *
- * Draw order: the boost offset, the known planets (archetype in the ocean or rocky band, then the radius of a giant), the generated giant
- * (distance, radius), the inner ladder (step, then mass, archetype in that band, eccentricity per kept rung), the moons of each giant
- * (count, first distance, then per moon the spread when it is not the first, radius, archetype) and last per body in final order
- * (rarity, seed, phase).
- *
- * The belts, asteroids and comets (`minorBodies`) follow the moons from a second stream, so every planet and moon keeps its index, id and
- * look whatever is added after them.
  */
 export const generateSystem = (star: NearbyStar): GeneratedSystem => {
 	const cached = systems.get(star.id);
@@ -175,7 +155,6 @@ export const generateSystem = (star: NearbyStar): GeneratedSystem => {
 	return system;
 };
 
-/** Luminosity in solar units, from radius and temperature, or from the mass for the one star without a temperature. Only + - * / so every engine agrees. */
 export const luminosityOf = (star: NearbyStar) => {
 	const temperature = (star.temperature ?? 0) / SOLAR_TEMPERATURE;
 	return star.temperature === undefined
@@ -183,12 +162,11 @@ export const luminosityOf = (star: NearbyStar) => {
 		: star.radius * star.radius * temperature * temperature * temperature * temperature;
 };
 
-/** Inclination range in degrees against the ecliptic, or the planet's equator for a moon: flat planets and moons, steep comets. */
 export const INCLINATION_DEGREES = { asteroid: [0, 8], belt: [0, 5], comet: [5, 25], moon: [0, 3], planet: [0, 4] } as const satisfies Record<BodyKind, readonly [number, number]>;
 
 /**
  * Perihelion (0 for a moon), inclination and node of a body's orbit, drawn from `createRandom(seed + 1)` between the look's own draws
- * (3 for pole and spin after the perihelion of a star-orbiting body). The audit times surveys with these, so the draws never move.
+ * (the 3 skipped are its pole and spin). The audit times surveys with these, so the draws never move.
  */
 export const orbitAnglesOf = ({ parent, kind, seed }: GeneratedBody) => {
 	const random = createRandom(seed + 1);
@@ -211,9 +189,8 @@ const spot = {
 };
 
 /**
- * Angle in [0, 2π) of the body (its giant for a moon) around its star at wall time `at` (ms), counterclockwise from the +x axis. Places the
- * body like `Body.place` at scene pace 1. A scene in realistic mode or fast-forwarded for the sky runs another pace, so only a located body is
- * drawn where the scene has it, sweeps and streaks keep this bearing.
+ * Angle in [0, 2π) of the body (its giant for a moon) around its star at wall time `at` (ms), counterclockwise from the +x axis, placed like
+ * `Body.place` at scene pace 1. A scene at another pace draws a located body elsewhere, sweeps and streaks keep this bearing.
  */
 export function bearingAt({ bodies }: GeneratedSystem, index: number, at: number) {
 	const body = bodies[index];
@@ -256,17 +233,9 @@ const bodyFrom = (star: NearbyStar, offset: number, random: () => number, index:
 };
 
 /**
- * What lies between and past the planets, appended after the moons from its own stream (`${star.id}:minor`), so it never moves a body
- * the main stream built. All of it orbits the star:
- * - An inner belt where two neighbouring planets inside the ice line (the last rocky one and the first giant count) are at least `INNER_GAP`
- *   apart, the outermost such gap like the Solar System's, at the geometric mean of their distances, with 1 or 2 asteroids its survey opens.
- * - An outer belt at 1.35 to 1.6 times the last planet, with a dwarf its survey opens. It and the dwarf are deep.
- * - 1 or 2 deep comets on eccentric orbits, whose semi-major axis is between 0.6 times the last planet and the outer belt's middle, kept
- *   out of the star and inside the outer belt's edge.
- *
- * Draw order: the inner belt's asteroid count, per asteroid (name, distance, radius, eccentricity), the outer belt's distance, its dwarf
- * (name, distance, radius, eccentricity), the comet count, per comet (name, eccentricity, semi-major axis, radius) and last per body in
- * final order (rarity, seed, phase).
+ * Belts, asteroids and comets, appended after the moons from their own stream (`${star.id}:minor`) so they never move a body the main
+ * stream built. An inner belt sits in the outermost gap of two planets inside the ice line (like the Solar System's), an outer deep belt
+ * past the last planet, and 1 or 2 deep comets on eccentric orbits kept out of the star and inside the outer belt's edge.
  */
 const minorBodies = (star: NearbyStar, planets: readonly Planet[], first: number, offset: number, root: number, iceLine: number): GeneratedBody[] => {
 	const random = createRandom(fnv1a(`${star.id}:minor`));

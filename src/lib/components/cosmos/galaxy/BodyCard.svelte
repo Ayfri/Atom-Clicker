@@ -16,7 +16,7 @@
 
 	interface Props {
 		body: GeneratedBody;
-		/** What the card offers besides the study, the system view puts the trip button here. */
+		/** Offered next to the study button, the system view puts the trip button here. */
 		children?: Snippet;
 		onClose: () => void;
 		system: GeneratedSystem;
@@ -45,16 +45,12 @@
 		if (body.kind === 'comet') return 'Comet';
 		return KINDS[body.archetype];
 	});
-	/** Small bodies boost by half a percent per level, a rounded percent would show the same value after a study. */
+	/** One decimal: small bodies boost by half a percent per level, a rounded percent would show the same value after a study. */
 	const boost = $derived(Number((body.boost.amount * (level + 1) * 100).toFixed(1)));
-	/** Shown like a sky object's: the Ionize multiplier and the Starlight boost apply to every Starlight credit. */
 	const radiates = $derived(body.starlight * (1 + level) * cosmosManager.starlightMultiplier * cosmosManager.starlightBoost);
 </script>
 
-<!--
-	Same shell as the object panel: on phones it scrolls inside the height its wrapper leaves, so the pinned header keeps the close button in reach.
-	Its children never shrink, or a short wrapper squashes the buttons to a sliver instead of scrolling.
--->
+<!-- On phones it scrolls inside the height its wrapper leaves, children never shrink: a short wrapper would squash the buttons to a sliver. -->
 <article class="flex min-h-0 w-full max-w-sm flex-col gap-3 overflow-y-auto *:shrink-0 overscroll-contain rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
 	<header class="sticky top-0 z-10 -mx-4 -mt-4 flex items-start gap-1 bg-cosmos-hud px-4 pt-4 pb-1">
 		<div class="min-w-0 flex-1">
@@ -103,7 +99,6 @@
 		</div>
 	</dl>
 
-	<!-- The study and what the system view adds (the trip) share one row from `sm` up, so the card fits a desktop screen without scrolling, and stack on a narrow phone. -->
 	<div class="flex gap-2 *:min-w-0 max-sm:flex-col sm:*:flex-1">
 		<ActionButton
 			busyMs={studying ? STUDY_MS : 0}

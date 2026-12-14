@@ -19,13 +19,11 @@ interface Study {
 	level: number;
 }
 
-/** Active time at the reticle per star chart. The game needs the reticle on the target, the bot pays the time without aiming. */
 export const CHART_OBSERVE_MS = 60_000;
 
-/** Levels of the cheapest study the Starlight must cover before the ship leaves for a colony, so a round trip of 90 s is never made for one. */
+/** Levels of the cheapest study the Starlight must cover before the ship leaves for a colony, so a round trip is never made for one. */
 const STUDY_TRIP_LEVELS = 3;
 
-/** The radiation upgrades that raise the output cap of the core. */
 const CAP_UPGRADES = ['coolant_pumps', 'fusion_ignition'] as const;
 
 const LIGHTS = [
@@ -41,8 +39,7 @@ const payable = (id: PaidPartId) =>
 
 /**
  * The galaxy decisions of the bot: parts, charts, shields, flights, colonies and surveys. It reads the game clock, so a flight, a trip or a
- * piece lands on the first tick past its end whether or not the player was active. Only the gestures take active time: the reticle for a
- * chart and the hold of a survey.
+ * piece lands on the first tick past its end whether or not the player was active. Only the reticle and the survey hold take active time.
  */
 export class GalaxyBot {
 	private chartMs = 0;
@@ -50,13 +47,16 @@ export class GalaxyBot {
 	private studyStar: string | null = null;
 	private surveyMs = 0;
 
+	private get colony() {
+		return galaxyManager.colonies.find(({ star }) => star === galaxyManager.location);
+	}
+
 	/**
-	 * Spends, flies and surveys, and returns what each action was. A part or a piece is a gate like an instrument: Light is poured only above
-	 * what the next identification waits on, Decay Events without a reserve so the Pulse units come before the super-heavy elements. Starlight
-	 * parts and colony pieces are bought whole once the Starlight above `starlightReserve` covers their remaining price. Until then
-	 * `starlightNeeded` keeps that price out of the studies' budget, except for a study that pays itself back first. `canAct` gets the number
-	 * of actions made so far in this call. A Light or Decay pour is one held press that runs on every tick income allows, so it neither counts
-	 * against the tick's actions nor shows up, except the one that completes a part.
+	 * Spends, flies and surveys, and returns what each action was. Light is poured only above what the next identification waits on, Decay
+	 * Events without a reserve so the Pulse units come before the super-heavy elements. Starlight parts and colony pieces are bought whole once
+	 * the Starlight above `starlightReserve` covers their remaining price, and until then `starlightNeeded` keeps that price out of the studies'
+	 * budget. `canAct` gets the number of actions made so far. A Light or Decay pour is one held press, so it neither counts as an action nor
+	 * shows up, except the one that completes a part.
 	 */
 	act(tickMs: number, canAct: (acted: number) => boolean, starlightReserve: number): string[] {
 		if (!galaxyManager.unlocked) return [];
@@ -64,13 +64,12 @@ export class GalaxyBot {
 		const details: string[] = [];
 		const can = () => canAct(details.length);
 
-		/** The tick that finishes the telescope is not time at its reticle. */
 		const telescope = galaxyManager.progress[CHARTS_PART] >= 1;
 		this.pour(starlightReserve, details);
 		this.fitRods(details);
 
 		const chart = galaxyManager.nextChart;
-		/** The eyepiece is one gesture at a time: the reticle waits while the Cosmos has a signal to observe. */
+		/** The reticle waits while the Cosmos has a signal to observe: the eyepiece is one gesture at a time. */
 		if (chart !== null && telescope && !(cosmosManager.unlocked && cosmosManager.canObserve)) {
 			this.chartMs += tickMs;
 			if (this.chartMs >= CHART_OBSERVE_MS && can() && galaxyManager.chart(chart)) {
@@ -88,7 +87,7 @@ export class GalaxyBot {
 
 		if (galaxyManager.visiting !== null && can() && galaxyManager.foundColony(now)) details.push(`found ${galaxyManager.location}`);
 
-		const colony = galaxyManager.colonies.find(({ star }) => star === galaxyManager.location);
+		const colony = this.colony;
 		if (colony && colony.pieces.length < COLONY_PIECES.length && galaxyManager.flight === null) {
 			const { id, price } = COLONY_PIECES[colony.pieces.length];
 			if (currenciesManager.getAmount(price.currency) - starlightReserve >= price.amount && can() && galaxyManager.buildPiece(now)) {
@@ -100,20 +99,20 @@ export class GalaxyBot {
 		return details;
 	}
 
-	/** Starlight a gate waits for: what is left of the first payable Starlight part, else the next piece of the colony the ship is at. 0 otherwise. */
+	/** Starlight a gate waits for: what is left of the first payable Starlight part, else the next piece of the colony the ship is at. */
 	starlightNeeded(): number {
 		if (!galaxyManager.unlocked) return 0;
 		const part = PAID_PART_IDS.find(id => PAID_PARTS[id].price.currency === CurrenciesTypes.STARLIGHT && payable(id));
 		if (part) return PAID_PARTS[part].price.amount - (galaxyManager.parts[part] ?? 0);
-		const colony = galaxyManager.colonies.find(({ star }) => star === galaxyManager.location);
+		const colony = this.colony;
 		return colony && colony.pieces.length < COLONY_PIECES.length ? COLONY_PIECES[colony.pieces.length].price.amount : 0;
 	}
 
 	/**
 	 * The surveyed body of the visited system whose next level is the cheapest, kept only when it costs no more than `rival`, the Cosmos study
-	 * the bot would buy. The study button is on the body card of the system view, so it exists only while the ship is parked at that star.
-	 * Each call also picks `studyStar`, the colony the ship goes to for a study: the visited one while it has a study to buy, else the colony
-	 * with the cheapest one. The launch reads it on the next tick.
+	 * the bot would buy. The button is on the body card, so it exists only while the ship is parked at that star. Each call also picks
+	 * `studyStar`, the colony the ship goes to for a study (the visited one while it has one, else the one with the cheapest), read by the
+	 * next tick's launch.
 	 */
 	bodyStudy(reserve: number, rival: number | null): string | null {
 		const { colonies, visiting } = galaxyManager;
@@ -132,10 +131,7 @@ export class GalaxyBot {
 		return here && galaxyManager.studying === null ? here.id : null;
 	}
 
-	/**
-	 * The surveyed body of `star` whose next level is the cheapest above `reserve`, null when it costs more than `rival` or nothing is
-	 * affordable. The Starlight must cover `levels` times its cost.
-	 */
+	/** The surveyed body of `star` whose next level is the cheapest, null when it costs more than `rival` or the Starlight above `reserve` can't cover `levels` times it. */
 	private cheapestStudy(star: string, reserve: number, rival: number | null, levels: number): Study | null {
 		const { bodies } = generateSystem(STARS_BY_ID[star]);
 		const starlight = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
@@ -149,7 +145,6 @@ export class GalaxyBot {
 		return best && (rival === null || best.cost <= rival) ? best : null;
 	}
 
-	/** The CPM the rods hold: the shield under test when the core can reach it, the ionization line otherwise. */
 	reactorTarget(): number {
 		const line = radiationManager.ionizeCpm;
 		const id = galaxyManager.testing;
@@ -158,18 +153,12 @@ export class GalaxyBot {
 		return radiationManager.cpmFor(radiationManager.mass, 1) >= cpm ? Math.max(line, cpm) : line;
 	}
 
-	/**
-	 * An Ionize empties the core and resets the radiation upgrades, so it waits while a shield hold runs or can start, and while the core is
-	 * built for the test: the hold would be lost, and so would the levels bought for it.
-	 */
+	/** An Ionize resets the core and the radiation upgrades, so it waits while a shield hold runs or can start: the hold and its levels would be lost. */
 	defersIonize(): boolean {
 		return galaxyManager.heldMs > 0 || this.reactorTarget() > radiationManager.ionizeCpm || this.pushedCpm() !== null;
 	}
 
-	/**
-	 * The next Coolant Pumps or Fusion Ignition level, the cheapest the electrons pay, while the core's cap is under the CPM of the shield
-	 * under test and the fitted rods can carry that CPM. Null otherwise, the regular radiation purchases follow the ionization line.
-	 */
+	/** The cheapest affordable Coolant Pumps or Fusion Ignition level while the core's cap is under the CPM of the shield under test and the fitted rods can carry it. */
 	reactorUpgrade(): string | null {
 		const cpm = this.pushedCpm();
 		if (cpm === null || radiationManager.maxCpm >= cpm) return null;
@@ -193,10 +182,7 @@ export class GalaxyBot {
 		return cpm <= reactorCeiling(radiationManager.rods) ? cpm : null;
 	}
 
-	/**
-	 * Each tick pays the first payable unpaid part of each currency with the surplus above that currency's reserve. A Starlight part waits until
-	 * the surplus covers what is left of it and then takes it all at once, so studies and Starlight parts compete through `starlightNeeded`.
-	 */
+	/** Pays the first payable unpaid part of each currency with the surplus above that currency's reserve. A Starlight part waits for the surplus to cover what is left of it. */
 	private pour(starlightReserve: number, details: string[]) {
 		if (!PAID_PART_IDS.some(payable)) return;
 		let waiting: LightCost | null | undefined;
@@ -218,10 +204,7 @@ export class GalaxyBot {
 		}
 	}
 
-	/**
-	 * Fits the next control rod tier once its absorbers are identified, with the Light held above what the next identification waits on and
-	 * after every unpaid part of the same color, which the parts' pour serves first.
-	 */
+	/** Fits the next control rod tier once its absorbers are identified, after every unpaid part of the same color and above the Light the next identification waits on. */
 	private fitRods(details: string[]) {
 		const next = periodicManager.nextRods;
 		if (!next || !next.elements.every(z => periodicManager.identifiedSet.has(z))) return;
@@ -232,7 +215,6 @@ export class GalaxyBot {
 		if (currenciesManager.getAmount(currency) - reserve >= amount && periodicManager.fitRods()) details.push(`rods ${next.id}`);
 	}
 
-	/** Identification takes the ready element with the lowest need first, so its Light is what the bot keeps. Null when no ready element has spectral lines. */
 	private waitingLightCost(): LightCost | null {
 		const waiting = periodicManager.ready.map(z => ELEMENTS[z - 1]).filter(element => element.lines.length > 0).sort((a, b) => a.need - b.need)[0];
 		return waiting ? lightCost(waiting, periodicManager.tuned ? bestTuning(waiting.lines) : null) : null;
@@ -240,9 +222,8 @@ export class GalaxyBot {
 
 	/**
 	 * The star that gets the ship there first, or the home to hop to when that is quicker. With no star left to reach, a colony with a study to
-	 * buy (`studyStar`) gets the ship, which stays there while it has one, except while an observation waits at Sol or a study runs, since the
-	 * button only exists at its own star. Otherwise a finished system sends the ship back to Sol, where the Cosmos is. Null while the ship can't
-	 * leave or has nowhere to go.
+	 * buy (`studyStar`) gets the ship, except while an observation waits at Sol or a study runs, since the button only exists at its own star.
+	 * Otherwise a finished system sends the ship back to Sol, where the Cosmos is.
 	 */
 	private launchTarget(): string | null {
 		const { flight, frontier, homes, location, reachable, shipReady } = galaxyManager;
@@ -268,10 +249,10 @@ export class GalaxyBot {
 		return location === 'sol' ? null : 'sol';
 	}
 
-	/** All four pieces are paid and every body of the system is surveyed. The deep bodies open once the mast is built, so the ship waits for it here. */
+	/** All pieces are paid and every body is surveyed: the deep bodies open with the mast, so the ship waits for it here. */
 	private systemDone(): boolean {
 		const system = galaxyManager.currentSystem;
-		const colony = galaxyManager.colonies.find(({ star }) => star === galaxyManager.location);
+		const colony = this.colony;
 		return system !== null && colony !== undefined && colony.pieces.length === COLONY_PIECES.length && (galaxyManager.surveyed[galaxyManager.location]?.length ?? 0) === system.bodies.length;
 	}
 
@@ -280,7 +261,7 @@ export class GalaxyBot {
 		const system = galaxyManager.currentSystem;
 		const { body, location, trip } = galaxyManager;
 		const done = galaxyManager.surveyed[location] ?? [];
-		if (system === null || galaxyManager.flight !== null || trip !== null || galaxyManager.colonies.every(({ star }) => star !== location)) {
+		if (system === null || galaxyManager.flight !== null || trip !== null || !this.colony) {
 			this.surveyMs = 0;
 			return;
 		}

@@ -62,12 +62,10 @@
 
 	let arrow = $state<HTMLElement>();
 	let canvas = $state<HTMLCanvasElement>();
-	/** The one popup of the last guest star caught, at the tap and relative to the canvas. */
 	let caught = $state.raw<Popup | null>(null);
 	let caughtKey = 0;
-	/** A chart observation started from the shipyard, which comes back once the view is home, measured or given up on. */
+	/** A chart observation started from the shipyard: the sheet comes back once the view is home. */
 	let charting = $state(false);
-	/** Bumped by "Try again": it is part of the canvas key, so the scene is built again on a fresh canvas. */
 	let attempt = $state(0);
 	let failure = $state.raw<Error | null>(null);
 	let fx = $state.raw<AmbientField>();
@@ -77,10 +75,11 @@
 	let quality = $state(getJSON<Partial<CosmosView>>(VIEW_KEY, {}).quality);
 	let scene = $state.raw<CosmosScene | null>(null);
 	let settingsOpen = $state(false);
-	/** The star system the ship is parked at, in place of the Solar System's `scene`. */
 	let system = $state.raw<SystemScene | null>(null);
 
-	/** The canvas is keyed on what is visited, so each scene gets a canvas of its own: a second renderer on one would inherit stale GL state. */
+	const shipDrawn = $derived(galaxyManager.unlocked && galaxyManager.introSeen && galaxyManager.home);
+
+	/** The canvas is keyed on what is visited: a second renderer on one canvas would inherit stale GL state. */
 	$effect(() => {
 		if (!arrow || !canvas || !progressRing) return;
 		const hud = { arrow, progress: progressRing };
@@ -102,7 +101,7 @@
 			};
 		});
 		const discovered = untrack(() => [...cosmosManager.discovered]);
-		const ship = untrack(() => (galaxyManager.unlocked && galaxyManager.introSeen && galaxyManager.home ? galaxyManager.progress : undefined));
+		const ship = untrack(() => (shipDrawn ? galaxyManager.progress : undefined));
 		const focus = untrack(() => realmManager.cosmosFocus) ?? getItem(FOCUS_KEY, 'sessionStorage') ?? undefined;
 		untrack(() => (realmManager.cosmosFocus = null));
 		let created: CosmosScene | SystemScene | null = null;
@@ -113,10 +112,7 @@
 			if (visiting) {
 				const { SystemScene } = await import('#lib/cosmos/system/SystemScene.svelte.js');
 				const view = getJSON<Partial<CosmosView>>(VIEW_KEY, {});
-				/**
-				 * Built while the map's arrival run still plays, on purpose: the first shader compile (about four seconds cold) hides behind the
-				 * run, deferred it would show up as "Loading the cosmos…" once the run ends. The label names the build for an incident it causes.
-				 */
+				/** Built while the map's arrival run still plays, on purpose: the first shader compile (about 4 s cold) hides behind it. */
 				perfTracker.action('galaxy:system');
 				const instance = await SystemScene.create(target, {
 					...visiting,
@@ -136,7 +132,7 @@
 				uninstall = tools?.installStateTools(instance);
 				return;
 			}
-			/** Three.js is a ~280 KB gzip chunk, only fetched once the Cosmos opens. */
+			/** Three.js is a ~280 KB gzip chunk, fetched only once the Cosmos opens. */
 			const { CosmosScene } = await import('#lib/cosmos/CosmosScene.svelte.js');
 			perfTracker.action('cosmos:scene');
 			const instance = await CosmosScene.create(target, {
@@ -199,7 +195,7 @@
 	onMount(() => {
 		let key = 0;
 		const timer = setInterval(() => {
-			/** Behind a modal, the Table, an introduction or a hidden tab nobody sees a popup, and its CSS animation would still run. */
+			/** Nobody sees a popup behind a modal, the Table, an introduction or a hidden tab, and its CSS animation would still run. */
 			if (!actionable || realmManager.shipIntroPlaying || document.hidden) {
 				if (popups.length) popups = [];
 				return;
@@ -215,7 +211,6 @@
 
 	let pointer = $state({ x: 0, y: 0 });
 	const hovered = $derived(scene?.hovered ? COSMOS_OBJECTS_BY_ID[scene.hovered] : null);
-	/** The scene on screen, whichever it is: what the header's buttons, settings and star names read. */
 	const view = $derived(scene ?? system);
 	const chartLabel = $derived(view?.charts.label ? { star: STARS_BY_ID[view.charts.label.id], x: view.charts.label.x, y: view.charts.label.y } : null);
 
@@ -226,7 +221,6 @@
 	const research = $derived(cosmosManager.research);
 	const selected = $derived(mode === 'overview' ? scene?.selected : null);
 	const mapOpen = $derived(realmManager.cosmosPanel === 'map');
-	/** The open map, so the dock's Map button closes it through its own fade instead of cutting it. */
 	let mapPanel = $state<ReturnType<typeof MapPanel>>();
 	const shipOpen = $derived(realmManager.cosmosPanel === 'ship');
 	/** Zooming out of the widest view leaves for the stars, once the map has a measured star to show. */
@@ -234,11 +228,8 @@
 		if (galaxyManager.charts.length > 0 && !realmManager.shipIntroPlaying) realmManager.openMap();
 	}
 
-	/** Closed on phones, the sheet would cover the main action. */
 	let skyOpen = $state(wide.current);
-	/** The body list of a star system, closed on phones like the Sky list. */
 	let bodiesOpen = $state(wide.current);
-	/** Only at a colony: before it is founded there is nothing surveyed to list. */
 	const bodiesShown = $derived(
 		bodiesOpen && !shipOpen && system?.mode === 'overview' && !system.observing && galaxyManager.colonies.some(({ star }) => star === system?.star),
 	);
@@ -246,7 +237,6 @@
 	/** The map is opaque, so the scene, its effects and its timers pause behind it like behind a modal. */
 	const actionable = $derived(ui.activeModal === null && !realmManager.tableOpen && !realmManager.introPlaying && !mapOpen);
 
-	/** The Periodic Table's introduction plays once, at the first calm moment on the sky after the Spectroscope. */
 	$effect(() => {
 		if (periodicManager.unlocked && !periodicManager.introSeen && scene?.mode === 'overview' && actionable) realmManager.playIntro();
 	});
@@ -263,10 +253,9 @@
 	$effect(() => fx?.setActive(actionable));
 	$effect(() => scene?.setBuilding(research !== null));
 	$effect(() => scene?.setLimit(cosmosManager.limit));
-	/** Nothing of the ship shows before its presentation, which gives it to the scene itself and is not interrupted here. It is drawn only while parked by the Earth. */
 	$effect(() => {
 		if (realmManager.shipIntroPlaying) return;
-		scene?.setShip(galaxyManager.unlocked && galaxyManager.introSeen && galaxyManager.home ? galaxyManager.progress : null);
+		scene?.setShip(shipDrawn ? galaxyManager.progress : null);
 	});
 
 	/** Away from the Earth the sheet still opens, but there is no ship to fly to, to move aside for or to tap. */
@@ -275,9 +264,8 @@
 	$effect(() => scene?.setShipSheet(shipHere));
 
 	/**
-	 * Declared before the effects below: they run in order, so the sheet is open when the flight to the ship and the tap-closes-the-sheet check
-	 * read it. A save loaded during the observation can lock the shipyard or replay its presentation, so the sheet only comes back where a tap
-	 * on the ship would open it.
+	 * Declared before the effects below, which run in order: the sheet is open when they read it. A save loaded during the observation can
+	 * lock the shipyard or replay its presentation, so the sheet only comes back where a tap on the ship would open it.
 	 */
 	$effect(() => {
 		if (!charting || mode !== 'overview') return;
@@ -285,18 +273,13 @@
 		if (galaxyManager.unlocked && galaxyManager.introSeen && !realmManager.shipIntroPlaying && !mapOpen) realmManager.cosmosPanel = 'ship';
 	});
 
-	/**
-	 * Opening the sheet flies to the ship from wherever the camera is, closing it flies back to the home view. It waits for the overview (a
-	 * scene still flying in can't go to the ship yet) and for the presentation to end, which leaves the camera on the ship only if the sheet
-	 * is open: a save loaded while it played leaves nothing to show.
-	 */
+	/** Opening the sheet flies to the ship from wherever the camera is, closing it flies back home. It waits for the overview and the end of the presentation. */
 	$effect(() => {
 		if (scene?.mode !== 'overview' || realmManager.shipIntroPlaying) return;
 		const open = shipHere;
 		untrack(() => (open ? scene?.focusShip() : scene?.leaveShip()));
 	});
 
-	/** A tap on an object ends the ship view by focusing it, the sheet closes with it. */
 	$effect(() => {
 		if (shipHere && scene?.mode === 'overview' && !realmManager.shipIntroPlaying && !scene.shipView) realmManager.cosmosPanel = null;
 	});
@@ -309,7 +292,6 @@
 		untrack(() => scene?.focus(id));
 	});
 
-	/** A string so the sources' per-tick status rebuild doesn't rerun the ring effect. */
 	const forging = $derived(SITE_IDS.filter(id => SITES[id].object && periodicManager.statuses[id].kind === 'forging').join(' '));
 	$effect(() => scene?.setSiteRings(forging ? forging.split(' ') : []));
 
@@ -322,7 +304,6 @@
 
 	const studyingId = $derived(cosmosManager.studying?.id ?? null);
 
-	/** The burst plays when the study ends, a loaded save drops the pending one without a level. */
 	let studied: { id: string; level: number } | null = null;
 	$effect(() => {
 		if (studied && !studyingId && cosmosManager.level(studied.id) > studied.level) cosmosFx.study(studied.id);
@@ -350,7 +331,7 @@
 		toastStore.info({ duration: 8000, icon: tierIconStack('star', 0), message: `${fact.name}: ${fact.text}`, title: 'Guest star caught' });
 	}
 
-	/** `observe` runs first and puts the scene out of the overview at once, so closing the sheet starts no flight home and a refusal leaves the sheet open. */
+	/** `observe` runs first and leaves the overview at once, so closing the sheet starts no flight home and a refusal leaves the sheet open. */
 	function startChart() {
 		const star = galaxyManager.nextChart;
 		if (!star || !scene?.observe(star, () => true)) return;
@@ -391,7 +372,6 @@
 	</div>
 {/snippet}
 
-<!-- The desktop side nav stays reachable on the left. -->
 <div
 	class="fixed inset-x-0 bottom-[var(--mobile-dock-height,0px)] z-45 select-none bg-black text-white lg:left-18"
 	style:top="var(--banner-height)"
@@ -527,7 +507,6 @@
 			{#if shipOpen}
 				{@render shipSheet()}
 			{:else if bodiesShown}
-				<!-- Below the star's title on desktop, which takes the top of the left column. -->
 				<div
 					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[55dvh] flex-col md:inset-x-auto md:top-48 md:bottom-40 md:left-4 md:max-h-none md:w-[26rem]"
 				>
