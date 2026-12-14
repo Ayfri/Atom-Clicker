@@ -2,6 +2,7 @@
 	import { ELEMENTS } from '#data/elements.js';
 	import { AtomRenderer, CANVAS_OVERFLOW, NUCLEON_RANGE, type AtomScene } from '#helpers/canvas/AtomRenderer.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { ui } from '#stores/ui.svelte.js';
 	import { Hand } from '@lucide/svelte';
@@ -96,7 +97,7 @@
 			if (kind !== 'ready' || z !== heldZ) holding = false;
 			if (!holding) return;
 			const start = performance.now();
-			const asked = Math.max(0, Math.min(0.1, (now - previous) / 1000)) / HOLD_SECONDS;
+			const asked = clamp((now - previous) / 1000, 0, 0.1) / HOLD_SECONDS;
 			const got = onpour(asked);
 			perfTracker.track('table:pour', start);
 			if (kind !== 'ready') {

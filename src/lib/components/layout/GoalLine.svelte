@@ -6,6 +6,7 @@
 	import { currentGoal, type Goal } from '#data/goals.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { reveal } from '#helpers/reveals.svelte.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
@@ -117,7 +118,7 @@
 			<span
 				class="block h-full origin-left bg-accent-400"
 				style:background-color={color}
-				style:transform="scaleX({Math.min(1, Math.max(0, fraction(progress)))})"
+				style:transform="scaleX({clamp(fraction(progress), 0, 1)})"
 			></span>
 		</span>
 	{/if}

@@ -11,6 +11,7 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { type FamilyView, upgradeFamilies } from '#helpers/managers/UpgradeFamilies.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import { bloomPurchase, buyAllFamilies } from '#helpers/upgradeFx.js';
 	import { autoUpgradeManager } from '#stores/autoUpgrade.svelte.js';
 	import { Bot, ChevronDown, Eye, EyeOff, Factory, MousePointerClick, ShieldCheck, TrendingUp, Wrench, Zap } from '@lucide/svelte';
@@ -94,7 +95,7 @@
 		for (const [view, bought] of gains) {
 			const row = list.querySelector(`[data-family="${view.family.id}"]`);
 			const box = row?.checkVisibility() ? row.getBoundingClientRect() : null;
-			const y = box ? Math.min(Math.max(box.top + box.height / 2, top), bottom) : top;
+			const y = box ? clamp(box.top + box.height / 2, top, bottom) : top;
 			bloomPurchase({ x, y }, view.family.currency, bought);
 		}
 	});

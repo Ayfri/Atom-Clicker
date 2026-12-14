@@ -23,6 +23,7 @@ import { GUEST_STAR_INTERVAL_MS, GUEST_STAR_REWARD_SECONDS } from '#data/guestSt
 import { MAX_CLICKS_PER_SECOND } from '#helpers/audit/runBounds.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+import { clamp } from '#helpers/math.js';
 import type { CosmosState, EffectSource } from '#lib/types/game.js';
 
 /** Everything here is kept through every prestige. */
@@ -302,7 +303,7 @@ class CosmosManager {
 		this.instruments = [...new Set(state.instruments ?? [])].filter(id => COSMOS_INSTRUMENTS.some(instrument => instrument.id === id));
 		const research = state.research;
 		const researched = COSMOS_INSTRUMENTS.find(instrument => instrument.id === research?.id && !this.instruments.includes(instrument.id));
-		this.research = research && researched ? { id: researched.id, leftMs: Math.min(Math.max(research.leftMs, 0), researched.researchMs) || 0 } : null;
+		this.research = research && researched ? { id: researched.id, leftMs: clamp(research.leftMs, 0, researched.researchMs) || 0 } : null;
 		this.studies = Object.fromEntries(Object.entries(state.studies ?? {}).filter(([id, level]) => id in COSMOS_OBJECTS_BY_ID && Number.isSafeInteger(level) && level > 0));
 		const guestStars = state.guestStars ?? 0;
 		this.guestStars = Number.isSafeInteger(guestStars) && guestStars > 0 ? guestStars : 0;

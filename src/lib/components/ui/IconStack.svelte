@@ -2,6 +2,7 @@
 	import type { IconName } from '#data/iconNames.js';
 	import { ICONS } from '#data/icons.js';
 	import { MAX_STACK_COUNT } from '#helpers/iconStacks.js';
+	import { clamp } from '#helpers/math.js';
 
 	interface Props {
 		class?: string;
@@ -29,7 +30,7 @@
 		3: { positions: [{ x: 0.21, y: 0 }, { x: 0.42, y: 0.42 }, { x: 0, y: 0.42 }], scale: 0.58 },
 	};
 
-	const stackCount = $derived(Math.min(Math.max(Math.round(count), 1), MAX_STACK_COUNT));
+	const stackCount = $derived(clamp(Math.round(count), 1, MAX_STACK_COUNT));
 	const layout = $derived(LAYOUTS[stackCount]);
 	const Icon = $derived(ICONS[icon]);
 	/** A label needs a free bottom-right corner, so the stack shrinks slightly to make room for it. */

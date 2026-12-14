@@ -1,9 +1,10 @@
 import { CanvasLoop, easeOut } from '#helpers/canvas/CanvasLoop.js';
 import { type Label, LABEL_GAP, LABEL_HEIGHT, type LabelBounds, type LabelRect, placeLabels, textBox } from '#helpers/canvas/mapLabels.js';
 import { CYAN, DASH, MapPlane, PLANE_BOXES, SOLID } from '#helpers/canvas/MapPlane.js';
-import { clamp, keepInView, mapFrame, type MapFrame, type MapView, OFF_SCREEN, ORIGIN, pickStar, project, type Projected } from '#helpers/canvas/mapProjection.js';
+import { keepInView, mapFrame, type MapFrame, type MapView, OFF_SCREEN, ORIGIN, pickStar, project, type Projected } from '#helpers/canvas/mapProjection.js';
 import { TAU } from '#helpers/canvas/nucleus.js';
 import { paintStar } from '#helpers/canvas/starSprite.js';
+import { clamp } from '#helpers/math.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { ZoomPull } from '#helpers/zoomPull.js';
 import { prefersReducedMotion } from 'svelte/motion';

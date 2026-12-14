@@ -1,4 +1,5 @@
 import { type BufferGeometry, Triangle, Vector3 } from 'three/webgpu';
+import { clamp } from '#helpers/math.js';
 import { C_SPAN, C_ZERO, HEADER_BYTES, MAGIC, type ShipVolume, VERSION } from '../volumeFormat.js';
 import { Bvh, type Hit } from './Bvh.js';
 
@@ -75,7 +76,6 @@ export const bakeVolume = (triangles: Float64Array, options: BakeOptions = DEFAU
 	const state = new Uint8Array(total).fill(UNSET);
 	const triangle = new Triangle();
 	const [closest, center] = [new Vector3(), new Vector3()];
-	const clamp = (value: number, size: number) => Math.min(size - 1, Math.max(0, value));
 	for (let t = 0; t < triangles.length; t += 9) {
 		triangle.a.fromArray(triangles, t);
 		triangle.b.fromArray(triangles, t + 3);
@@ -86,9 +86,9 @@ export const bakeVolume = (triangles: Float64Array, options: BakeOptions = DEFAU
 			from[k] = Math.floor((Math.min(...values) - near * voxel - min.getComponent(k)) / voxel);
 			to[k] = Math.ceil((Math.max(...values) + near * voxel - min.getComponent(k)) / voxel);
 		}
-		for (let z = clamp(from[2], nz); z <= clamp(to[2], nz); z++)
-			for (let y = clamp(from[1], ny); y <= clamp(to[1], ny); y++)
-				for (let x = clamp(from[0], nx); x <= clamp(to[0], nx); x++) {
+		for (let z = clamp(from[2], 0, nz - 1); z <= clamp(to[2], 0, nz - 1); z++)
+			for (let y = clamp(from[1], 0, ny - 1); y <= clamp(to[1], 0, ny - 1); y++)
+				for (let x = clamp(from[0], 0, nx - 1); x <= clamp(to[0], 0, nx - 1); x++) {
 					const index = x + nx * (y + ny * z);
 					if (state[index] === COMPUTED) continue;
 					center.set(min.x + (x + 0.5) * voxel, min.y + (y + 0.5) * voxel, min.z + (z + 0.5) * voxel);
@@ -162,7 +162,7 @@ export const bakeVolume = (triangles: Float64Array, options: BakeOptions = DEFAU
 		const unoccluded = state[index] === UNSET || state[index] === SOLID;
 		const bytes = unoccluded ?[C_ZERO, C_ZERO, C_ZERO, 255] : [...[0, 1, 2].map(k => C_ZERO + C_SPAN * cs[3 * index + k]), 255 * c0s[index]];
 		voxels.set(
-			bytes.map((byte, k) => Math.min(255, Math.max(k < 3 ? 1 : 0, Math.round(byte)))),
+			bytes.map((byte, k) => clamp(Math.round(byte), k < 3 ? 1 : 0, 255)),
 			4 * index,
 		);
 	}

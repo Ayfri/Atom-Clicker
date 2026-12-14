@@ -12,6 +12,7 @@
 	import { effectBreakdown } from '#helpers/effects.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import { LAYERS } from '#helpers/stats.js';
 	import type { EffectStat, PrestigeListItem } from '#lib/types/game.js';
 	import { formatNumber } from '#lib/utils.js';
@@ -54,7 +55,7 @@
 	const earnedAllTime = $derived(currenciesManager.getEarnedAllTime(currency));
 	const sourceAmount = $derived(currenciesManager.getAmount(source));
 	/** Whole percents, so the ring transition only restarts when a step changes rather than on every 50 Hz atom commit. */
-	const ringProgress = $derived(Math.floor(Math.min(Math.max(ready ? (next?.progress ?? 1) : sourceAmount / required, 0), 1) * 100) / 100);
+	const ringProgress = $derived(Math.floor(clamp(ready ? (next?.progress ?? 1) : sourceAmount / required, 0, 1) * 100) / 100);
 
 	const breakdown = $derived({
 		boost: gameManager.getCurrencyBoostMultiplier(currency),

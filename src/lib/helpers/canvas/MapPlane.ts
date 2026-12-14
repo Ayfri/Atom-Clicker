@@ -1,7 +1,8 @@
 import { equatorial } from '#data/stars.js';
 import { type LabelRect, textBox } from '#helpers/canvas/mapLabels.js';
-import { clamp, type MapFrame, project, type Projected } from '#helpers/canvas/mapProjection.js';
+import { type MapFrame, project, type Projected } from '#helpers/canvas/mapProjection.js';
 import { TAU } from '#helpers/canvas/nucleus.js';
+import { clamp } from '#helpers/math.js';
 
 /** The far sky, like the Cosmos sky: fixed directions spread evenly over the sphere. A screen sees about a fifteenth of it, hence the count. */
 const BACKDROP = Array.from({ length: 2400 }, (_, i) => {

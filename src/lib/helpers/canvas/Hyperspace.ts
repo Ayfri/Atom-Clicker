@@ -1,6 +1,6 @@
 import { CanvasLoop, easeOut, RadialGlow } from '#helpers/canvas/CanvasLoop.js';
-import { clamp } from '#helpers/canvas/mapProjection.js';
 import { paintStar } from '#helpers/canvas/starSprite.js';
+import { clamp, smoothstep } from '#helpers/math.js';
 import { createRandom } from '#helpers/random.js';
 import { prefersReducedMotion } from 'svelte/motion';
 
@@ -65,11 +65,6 @@ const VARIANTS = [
 	{ mix: 0.35, share: 0.15, tint: '#ffd2a8', width: 1.4 },
 ] as const;
 const WARM = 'rgba(255, 170, 90, 0.6)';
-
-const smoothstep = (t: number) => {
-	const x = clamp(t, 0, 1);
-	return x * x * (3 - 2 * x);
-};
 
 const fadeAt = (z: number) => smoothstep((1 - z) / FADE_FAR);
 

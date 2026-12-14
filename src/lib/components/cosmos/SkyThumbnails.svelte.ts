@@ -1,6 +1,7 @@
-import { autoLevel, clamp, type GlobeLut, globeLut, MAP_HEIGHT, MAP_WIDTH, rockLut, shadeGlobe } from '#components/cosmos/skyGlobe.js';
+import { autoLevel, type GlobeLut, globeLut, MAP_HEIGHT, MAP_WIDTH, rockLut, shadeGlobe } from '#components/cosmos/skyGlobe.js';
 import { pixelRatio } from '#helpers/canvas/CanvasLoop.js';
 import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
+import { clamp } from '#helpers/math.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { ROCK_SHAPES } from '#lib/cosmos/rockShapes.js';
 import { ui } from '#stores/ui.svelte.js';

@@ -1,4 +1,5 @@
 import { NEUTRON_COLOR, NUCLEON_RADIUS, packNucleus, paintNucleon, rgba, TAU } from '#helpers/canvas/nucleus.js';
+import { clamp } from '#helpers/math.js';
 
 const SUBSHELLS = [
 	[1, 2], [2, 2], [2, 6], [3, 2], [3, 6], [4, 2], [3, 10], [4, 6], [5, 2], [4, 10], [5, 6], [6, 2], [4, 14], [5, 10], [6, 6], [7, 2], [5, 14], [6, 10],
@@ -33,7 +34,7 @@ export const nucleonsOf = (z: number) => (z === 1 ? 1 : Math.round(z * (2 + 0.00
 export function partialShells(shells: number[], count: number): number[] {
 	let left = count;
 	return shells.map(capacity => {
-		const take = Math.min(capacity, Math.max(0, left));
+		const take = clamp(left, 0, capacity);
 		left -= take;
 		return take;
 	});
@@ -49,7 +50,7 @@ export function paintNucleus(ctx: CanvasRenderingContext2D, x: number, y: number
 	for (const { i, point } of order) {
 		ctx.save();
 		ctx.translate(x + point.x * scale - half, y + point.y * scale - half);
-		paintNucleon(ctx, half, i % 2 ? neutronColor : protonColor, Math.min(1, Math.max(0, (point.z / extent + 1) / 2)));
+		paintNucleon(ctx, half, i % 2 ? neutronColor : protonColor, clamp((point.z / extent + 1) / 2, 0, 1));
 		ctx.restore();
 	}
 }

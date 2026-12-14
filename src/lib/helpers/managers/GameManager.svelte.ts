@@ -22,6 +22,7 @@ import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { TutorialManager } from '#helpers/managers/TutorialManager.svelte.js';
+import { clamp } from '#helpers/math.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { setItem } from '#helpers/safeLocalStorage.js';
 import { applyOfflineProgress } from '#helpers/save/offlineProgress.js';
@@ -432,7 +433,7 @@ export class GameManager {
 	stabilityMax = $derived(1 + (this.stabilityMaxBoost - 1) * this.stabilityCapacity);
 
 	/** 0 to 1 share of the idle time needed to fill the field, a click after the last tick clamps it to the same 0 and stops there. */
-	stabilityProgress = $derived.by(() => Math.min(Math.max((this.tickTime - this.lastInteractionTime) / this.stabilityTimeRequired, 0), 1));
+	stabilityProgress = $derived.by(() => clamp((this.tickTime - this.lastInteractionTime) / this.stabilityTimeRequired, 0, 1));
 
 	/** Fills linearly while idle, up to `stabilityMax`, paused while a power-up is live. */
 	stabilityMultiplier = $derived(

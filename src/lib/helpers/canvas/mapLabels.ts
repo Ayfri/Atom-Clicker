@@ -1,4 +1,4 @@
-import { clamp } from '#helpers/canvas/mapProjection.js';
+import { clamp } from '#helpers/math.js';
 
 /** Clear space around a named star's dot that no other label may enter, in pixels. */
 const LABEL_DOT_RADIUS = 5;

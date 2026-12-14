@@ -3,6 +3,7 @@
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { realmManager, type RealmConfig } from '#helpers/managers/RealmManager.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import { reveal } from '#helpers/reveals.svelte.js';
 	import { formatNumber } from '#lib/utils.js';
 	import { mobile } from '#stores/ui.svelte.js';
@@ -55,7 +56,7 @@
 	/** Set when a drag ends, so the click the browser fires after it never lands on the tab under the finger. */
 	let dragged = false;
 
-	const pillPosition = $derived(dragOffset === null ? selectedIndex : Math.max(0, Math.min(realms.length - 1, selectedIndex + dragOffset)));
+	const pillPosition = $derived(dragOffset === null ? selectedIndex : clamp(selectedIndex + dragOffset, 0, realms.length - 1));
 	const pillColor = $derived(realms[Math.round(pillPosition)]?.color);
 
 	function switchRealm(realm: RealmConfig, index: number) {
@@ -106,7 +107,7 @@
 		dragged = true;
 		if (event.type === 'pointercancel' || Math.abs(offset) * tabWidth < FLICK_PX) return;
 
-		const index = Math.max(0, Math.min(realms.length - 1, selectedIndex + Math.sign(offset) * Math.max(1, Math.round(Math.abs(offset)))));
+		const index = clamp(selectedIndex + Math.sign(offset) * Math.max(1, Math.round(Math.abs(offset))), 0, realms.length - 1);
 		switchRealm(realms[index], index);
 	}
 

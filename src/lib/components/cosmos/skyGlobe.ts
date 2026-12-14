@@ -1,3 +1,4 @@
+import { clamp } from '#helpers/math.js';
 import { type RockShape, rockLumps } from '#lib/cosmos/rockShapes.js';
 
 export const MAP_HEIGHT = 64;
@@ -18,8 +19,6 @@ export interface GlobeLut {
 }
 
 const LUTS = new Map<string, GlobeLut>();
-
-export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 class GlobeLutBuilder {
 	#alpha: Uint8Array;

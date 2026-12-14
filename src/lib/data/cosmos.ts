@@ -1,5 +1,6 @@
 import type { LightColor } from '#data/elements.js';
 import { mul } from '#helpers/effects.js';
+import { clamp } from '#helpers/math.js';
 import type { Effect, EffectStat } from '#lib/types/game.js';
 
 export const SPECTROSCOPE_ID = 'spectroscope';
@@ -784,7 +785,7 @@ export const SKY_SECTIONS: string[][] = [
 export const formatMagnitude = (magnitude: number): string => `${magnitude > 0 ? '+' : ''}${magnitude.toFixed(1)}`;
 
 /** Share of the bright sky drawn for a limiting magnitude. */
-export const skySight = (limit: number): number => Math.min(1, Math.max(0, (limit + 5) / 13));
+export const skySight = (limit: number): number => clamp((limit + 5) / 13, 0, 1);
 
 /** Each instrument takes over the Aperture at the level where the previous one hits its reach. */
 const APERTURE_ANCHORS = TELESCOPES.map((instrument, i) => {

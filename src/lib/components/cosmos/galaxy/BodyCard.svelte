@@ -3,7 +3,6 @@
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { STAT_LABELS } from '#data/elements.js';
 	import type { GeneratedBody, GeneratedSystem, WorldArchetype } from '#data/systems.js';
-	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -13,6 +12,7 @@
 	import Currency from '#components/ui/Currency.svelte';
 	import { Orbit, X } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
+	import { bodyBoostPercent, bodyStarlightRate } from './bodyStats.js';
 
 	interface Props {
 		body: GeneratedBody;
@@ -45,9 +45,8 @@
 		if (body.kind === 'comet') return 'Comet';
 		return KINDS[body.archetype];
 	});
-	/** One decimal: small bodies boost by half a percent per level, a rounded percent would show the same value after a study. */
-	const boost = $derived(Number((body.boost.amount * (level + 1) * 100).toFixed(1)));
-	const radiates = $derived(body.starlight * (1 + level) * cosmosManager.starlightMultiplier * cosmosManager.starlightBoost);
+	const boost = $derived(bodyBoostPercent(body, level));
+	const radiates = $derived(bodyStarlightRate(body, level));
 </script>
 
 <!-- On phones it scrolls inside the height its wrapper leaves, children never shrink: a short wrapper would squash the buttons to a sliver. -->

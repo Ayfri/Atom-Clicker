@@ -1,5 +1,6 @@
 import { RealmTypes, type RealmType } from '#data/realms.js';
 import { isUuid } from '#helpers/clientInfo.js';
+import { clamp } from '#helpers/math.js';
 import { IncidentKinds, stripUrlDetails } from '#helpers/perf/perfIncidents.js';
 import {
 	MAX_EVIDENCE,
@@ -49,13 +50,13 @@ const isRecord = (value: unknown): value is Json => typeof value === 'object' &&
 /** Non-finite values fall to the minimum, the rest is clamped and rounded to 0.1. */
 function ranged(value: unknown, min: number, max: number): number {
 	if (typeof value !== 'number' || !Number.isFinite(value)) return min;
-	return Math.round(Math.min(max, Math.max(min, value)) * 10) / 10;
+	return Math.round(clamp(value, min, max) * 10) / 10;
 }
 
 /** Ratios sit between 0 and 1 and a jank ratio of 0.04 matters, so they keep three decimals. */
 function share(value: unknown): number {
 	if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
-	return Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000;
+	return Math.round(clamp(value, 0, 1) * 1000) / 1000;
 }
 
 function rangedOrNull(value: unknown, min: number, max: number): number | null {

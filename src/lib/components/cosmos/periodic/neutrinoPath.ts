@@ -1,4 +1,5 @@
 import { NEUTRINO_FLIGHT_MS, NEUTRINO_REDUCED_FLIGHT_MS } from '#data/neutrinos.js';
+import { clamp as clampTo } from '#helpers/math.js';
 
 interface NeutrinoPath {
 	durationMs: number;
@@ -32,7 +33,8 @@ const SQUASH = [0.8, 1.2] as const;
 const STRETCH_PER_SPEED = 0.001;
 const MAX_STRETCH = 0.6;
 
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
+/** An overlay narrower than its margins collapses onto `min` instead of inverting the range. */
+const clamp = (value: number, min: number, max: number) => clampTo(value, min, Math.max(min, max));
 
 const frame = (x: number, y: number, angle: number, scaleX: number, scaleY: number) =>
 	`translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${angle.toFixed(1)}deg) scale(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)})`;

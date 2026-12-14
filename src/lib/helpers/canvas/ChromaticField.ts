@@ -2,6 +2,7 @@ import { BLUE_HALF, CHROMATIC, CHROMATIC_COLORS, type ChromaticColor, ChromaticC
 import { CURRENCIES } from '#data/currencies.js';
 import { drawLightIcon } from '#helpers/canvas/photonCanvas.js';
 import { chromaticManager, type LightSource } from '#helpers/managers/ChromaticManager.svelte.js';
+import { clamp } from '#helpers/math.js';
 
 export interface ChromaticPhoton {
 	color: ChromaticColor;
@@ -102,7 +103,7 @@ export class ChromaticField {
 		if (photon.vx === 0 && photon.vy === 0) return;
 		if (!photon.half) {
 			/** The turn rate itself drifts at random, so a Green photon weaves in curves that change without warning. */
-			photon.turn = Math.min(MAX_TURN, Math.max(-MAX_TURN, photon.turn + (Math.random() - 0.5) * WANDER * Math.sqrt(seconds)));
+			photon.turn = clamp(photon.turn + (Math.random() - 0.5) * WANDER * Math.sqrt(seconds), -MAX_TURN, MAX_TURN);
 			const angle = Math.atan2(photon.vy, photon.vx) + photon.turn * seconds;
 			const speed = Math.hypot(photon.vx, photon.vy);
 			photon.vx = Math.cos(angle) * speed;

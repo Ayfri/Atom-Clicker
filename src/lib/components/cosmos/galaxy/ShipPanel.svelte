@@ -21,6 +21,7 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import ShieldList from '#components/cosmos/galaxy/ShieldList.svelte';
@@ -189,10 +190,10 @@
 	function run(now: number) {
 		frame = 0;
 		const start = performance.now();
-		const seconds = Math.max(0, Math.min(0.1, (now - last) / 1000));
+		const seconds = clamp((now - last) / 1000, 0, 0.1);
 		last = now;
 		if (hold) {
-			const asked = Math.max(0, Math.min(0.1, (now - hold.previous) / 1000)) / HOLD_SECONDS;
+			const asked = clamp((now - hold.previous) / 1000, 0, 0.1) / HOLD_SECONDS;
 			const got = galaxyManager.pourPart(hold.id, asked);
 			hold.paid += got;
 			hold.previous = Math.max(now, hold.previous);

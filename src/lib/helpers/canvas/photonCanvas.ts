@@ -1,4 +1,5 @@
 import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
+import { clamp } from '#helpers/math.js';
 
 /** Both photon icons are authored in a 24x24 viewBox, see Photon.svelte / ExcitedPhoton.svelte. */
 const ICON_VIEWBOX = 24;
@@ -25,7 +26,7 @@ function pulseEase(progress: number): number {
 		t -= (x - progress) / slope;
 	}
 
-	return bezier(Math.min(Math.max(t, 0), 1), 0, 1);
+	return bezier(clamp(t, 0, 1), 0, 1);
 }
 
 /** Opacity of Tailwind's `animate-pulse` (1 -> 0.5 -> 1 over 2s) at a given age. */

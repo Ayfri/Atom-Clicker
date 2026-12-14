@@ -2,6 +2,7 @@ import { wavelengthHex } from '#data/elements.js';
 import { ROD_MATERIALS } from '#data/rods.js';
 import { CanvasLoop, RadialGlow } from '#helpers/canvas/CanvasLoop.js';
 import { mix, NEUTRON_COLOR, NUCLEON_RADIUS, packNucleus, paintNucleon, rgba, TAU, type Vector } from '#helpers/canvas/nucleus.js';
+import { clamp } from '#helpers/math.js';
 import { prefersReducedMotion } from 'svelte/motion';
 
 export interface ReactorScene {
@@ -454,7 +455,7 @@ export class ReactorRenderer extends CanvasLoop {
 		ctx.globalAlpha = 1;
 		for (const i of nucleonOrder) {
 			const z = nucleonPoints[i * 3 + 2];
-			const shade = Math.round(Math.min(1, Math.max(0, (z / extent + 1) / 2)) * (DEPTH_SHADES - 1));
+			const shade = Math.round(clamp((z / extent + 1) / 2, 0, 1) * (DEPTH_SHADES - 1));
 			const size = 2 * NUCLEON_RADIUS * NUCLEUS_SCALE * this.appear[i] * (1 - z * 0.04);
 			/** Every third nucleon is a neutron, like the main atom. */
 			ctx.drawImage(this.nucleonSprite(step, i % 3 === 2, shade), nucleonPoints[i * 3] * NUCLEUS_SCALE - size / 2, nucleonPoints[i * 3 + 1] * NUCLEUS_SCALE - size / 2, size, size);

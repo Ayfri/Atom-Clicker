@@ -1,5 +1,6 @@
 import { CanvasLoop, RadialGlow } from '#helpers/canvas/CanvasLoop.js';
 import { mix, NEUTRON_COLOR, NUCLEON_RADIUS, packNucleus, paintNucleon, rgba, spiralDirection, TAU, type Vector } from '#helpers/canvas/nucleus.js';
+import { clamp } from '#helpers/math.js';
 
 export interface AtomShell {
 	color: string;
@@ -436,7 +437,7 @@ export class AtomRenderer extends CanvasLoop {
 		ctx.globalAlpha = 1;
 		for (const i of nucleonOrder) {
 			const z = nucleonPoints[i * 3 + 2];
-			const shade = Math.round(Math.min(1, Math.max(0, (z / extent + 1) / 2)) * (NUCLEON_SHADES - 1));
+			const shade = Math.round(clamp((z / extent + 1) / 2, 0, 1) * (NUCLEON_SHADES - 1));
 			const size = 2 * NUCLEON_RADIUS * scale * this.appear[i] * (1 - z * 0.05);
 			const x = center + nucleonPoints[i * 3] * scale;
 			const y = center + nucleonPoints[i * 3 + 1] * scale;

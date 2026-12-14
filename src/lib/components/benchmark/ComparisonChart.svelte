@@ -1,5 +1,6 @@
 <script lang="ts">
 	/** Two runs overlaid, each scaled to its actual duration. */
+	import { clamp } from '#helpers/math.js';
 	import { HOUR_MS } from '#lib/simulation/types.js';
 	import { formatNumber, formatSimTimePrecise } from '#lib/utils.js';
 	import { areaPath, type ChartSeries, linePath, observeWidth, type Plot, transformValue, yOf } from './plot.js';
@@ -70,14 +71,14 @@
 		if (hoveredX === null || primaryDataLen === 0) return null;
 		const endX = chartWidth * primaryScale;
 		if (endX <= 0 || hoveredX > endX) return null;
-		return Math.min(Math.max(0, Math.round((hoveredX / endX) * (primaryDataLen - 1))), primaryDataLen - 1);
+		return clamp(Math.round((hoveredX / endX) * (primaryDataLen - 1)), 0, primaryDataLen - 1);
 	});
 
 	const comparisonHoveredIndex = $derived.by(() => {
 		if (hoveredX === null || !hasComparison || comparisonDataLen === 0) return null;
 		const endX = chartWidth * comparisonScale;
 		if (endX <= 0 || hoveredX > endX) return null;
-		return Math.min(Math.max(0, Math.round((hoveredX / endX) * (comparisonDataLen - 1))), comparisonDataLen - 1);
+		return clamp(Math.round((hoveredX / endX) * (comparisonDataLen - 1)), 0, comparisonDataLen - 1);
 	});
 
 	const primaryTooltipData = $derived.by(() => {

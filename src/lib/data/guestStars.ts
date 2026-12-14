@@ -1,3 +1,5 @@
+import { smoothstep } from '#helpers/math.js';
+
 /** Cosmos time between two guest stars is drawn uniformly from this range, in ms. */
 export const GUEST_STAR_INTERVAL_MS = [240_000, 480_000] as const;
 
@@ -30,14 +32,12 @@ const SPOT_TRIES = 8;
 /** Band of the view a spot is drawn from, as shares of its height: under the Starlight counter and above the bottom dock. */
 const SPOT_BAND = [0.2, 0.7] as const;
 
-const smooth = (t: number): number => t * t * (3 - 2 * t);
-
 /** Brightness of a flare `age` seconds after it appeared, 0 outside its life. `still` holds it steady for reduced motion. */
 export function flareIntensity(age: number, still: boolean): number {
 	if (age <= 0 || age >= GUEST_STAR_LIFE) return 0;
-	if (age < RISE) return smooth(age / RISE);
+	if (age < RISE) return smoothstep(age / RISE);
 	if (age < HOLD) return still ? 1 : 0.85 + 0.15 * Math.sin(age * 9);
-	return smooth(1 - (age - HOLD) / (GUEST_STAR_LIFE - HOLD));
+	return smoothstep(1 - (age - HOLD) / (GUEST_STAR_LIFE - HOLD));
 }
 
 /** First of a few random points `margin` px from the view's side edges that `isFree` accepts, null when none does: panels over the sky differ per screen. */

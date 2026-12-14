@@ -4,6 +4,7 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { gatherSparks, quarkFlight } from '#helpers/quarkFlight.js';
 	import { quarksManager } from '#helpers/managers/QuarksManager.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import { reveal } from '#helpers/reveals.svelte.js';
 	import Quark from '#components/icons/Quark.svelte';
 	import HelpIcon from '#components/ui/HelpIcon.svelte';
@@ -85,7 +86,7 @@
 		/** Rows scrolled out of view, in the desktop list or the phone page, send their sparks from the visible edge. */
 		const sources = [...list.querySelectorAll('[data-claim]')].map(row => {
 			const rect = row.getBoundingClientRect();
-			return { x: rect.left + rect.width / 2, y: Math.min(bottom, Math.max(top, rect.top + rect.height / 2)) };
+			return { x: rect.left + rect.width / 2, y: clamp(rect.top + rect.height / 2, top, bottom) };
 		});
 		collecting = claimableAchievementIds.length;
 		const cascade = Math.min(MAX_CASCADE_MS, collecting * CASCADE_MS_PER_CLAIM);

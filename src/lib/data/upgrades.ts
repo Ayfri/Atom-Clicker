@@ -4,6 +4,7 @@ import { GENERATOR_TYPES, GENERATORS, type GeneratorType } from '#data/generator
 import { GENERATOR_ICON_NAMES, type IconName } from '#data/iconNames.js';
 import { add, mul, sum } from '#helpers/effects.js';
 import type { GameManager } from '#helpers/managers/GameManager.svelte.js';
+import { clamp } from '#helpers/math.js';
 import type { Effect, Upgrade } from '#lib/types/game.js';
 import { capitalize, formatNumber, shortNumberText } from '#lib/utils.js';
 
@@ -77,7 +78,7 @@ function boostTierProtonises(tier: number): number {
 export function boostTiersUnlockedByNextProtonise(manager: GameManager): number {
 	const unlockedGenerators = GENERATOR_TYPES.filter(type => manager.generators[type]?.unlocked).length;
 	const remaining = GENERATOR_BOOST_TIERS - GENERATOR_BOOST_TIERS_PER_PROTONISE * (manager.totalProtonisesAllTime + 1);
-	return unlockedGenerators * Math.max(0, Math.min(GENERATOR_BOOST_TIERS_PER_PROTONISE, remaining));
+	return unlockedGenerators * clamp(remaining, 0, GENERATOR_BOOST_TIERS_PER_PROTONISE);
 }
 
 const isGeneratorUnlocked = (generatorType: GeneratorType) => (state: GameManager) => state.generators[generatorType]?.unlocked === true;

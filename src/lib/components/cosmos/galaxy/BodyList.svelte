@@ -4,7 +4,6 @@
 	import { STARS_BY_ID } from '#data/stars.js';
 	import { flightLabel, tripMs } from '#data/starship.js';
 	import { type BodyKind, generateSystem } from '#data/systems.js';
-	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { type BodyRow, bodyRows, hiddenCount } from '#lib/cosmos/system/bodyRows.js';
@@ -15,6 +14,7 @@
 	import { Ellipsis, Flag, Gem, Globe, Moon, Radar, Sparkle, X } from '@lucide/svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
+	import { bodyBoostPercent, bodyStarlightRate } from './bodyStats.js';
 
 	interface Props {
 		onClose: () => void;
@@ -76,11 +76,11 @@
 						/>
 					{/if}
 					<span class="ml-auto shrink-0 font-mono text-[0.7rem] text-cosmos-starlight/60 tabular-nums">
-						{formatNumber(body.starlight * (1 + level) * cosmosManager.starlightMultiplier * cosmosManager.starlightBoost)}/s
+						{formatNumber(bodyStarlightRate(body, level))}/s
 					</span>
 				</span>
 				<span class="flex min-w-0 items-center gap-1.5 text-xs text-white/60">
-					<span class="font-mono text-white/85 tabular-nums">+{Number((body.boost.amount * (level + 1) * 100).toFixed(1))}%</span>
+					<span class="font-mono text-white/85 tabular-nums">+{bodyBoostPercent(body, level)}%</span>
 					<span class="truncate">{STAT_LABELS[body.boost.stat] ?? body.boost.stat}</span>
 					<span class="ml-auto flex shrink-0 items-center gap-1 font-mono text-[#ff9e7a] tabular-nums">
 						<Currency

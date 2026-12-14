@@ -1,4 +1,5 @@
 import { QUARK_CHARGE_COLORS } from '#data/quarks.js';
+import { clamp } from '#helpers/math.js';
 import { prefersReducedMotion } from 'svelte/motion';
 
 const ARC_STEPS = 12;
@@ -35,7 +36,7 @@ export function gatherSparks(sources: { x: number; y: number }[], target: Elemen
 	if (sources.length === 0 || !to.width || prefersReducedMotion.current) return Promise.resolve();
 
 	const sampled = sources.length <= MAX_SPARKS ? sources : Array.from({ length: MAX_SPARKS }, (_, i) => sources[Math.floor((i * sources.length) / MAX_SPARKS)]);
-	const perSource = Math.max(1, Math.min(SPARKS_PER_SOURCE, Math.floor(MAX_SPARKS / sampled.length)));
+	const perSource = clamp(Math.floor(MAX_SPARKS / sampled.length), 1, SPARKS_PER_SOURCE);
 	const flights = sampled.flatMap(({ x, y }, index) =>
 		Array.from({ length: perSource }, (_, i) => {
 			const color = CHARGE_COLORS[i % CHARGE_COLORS.length];

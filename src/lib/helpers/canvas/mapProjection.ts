@@ -39,8 +39,6 @@ export interface Projected {
 	y: number;
 }
 
-export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
 const shiftInto = (value: number, min: number, max: number) => (value < min ? min - value : value > max ? max - value : 0);
 
 /** The camera of `view` around `focus`: the zoom moves the camera closer instead of scaling the picture, so the perspective deepens as the player zooms in. */

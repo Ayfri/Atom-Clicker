@@ -37,6 +37,7 @@ import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+import { clamp } from '#helpers/math.js';
 import type { EffectSource, EffectStat, PeriodicState, SiteForge } from '#lib/types/game.js';
 
 /**
@@ -194,7 +195,7 @@ class PeriodicManager {
 
 	setTuning(nm: number) {
 		if (Number.isNaN(nm)) return;
-		this.tuning = Math.min(Math.max(Math.round(nm), TUNING.min), TUNING.max);
+		this.tuning = clamp(Math.round(nm), TUNING.min, TUNING.max);
 	}
 
 	/** Pays what is left of the reading at once. The `> 0` matters: `canAfford` ignores elements that are not ready. */
@@ -333,7 +334,7 @@ class PeriodicManager {
 		for (const id of SITE_IDS) {
 			const forge = state.sites?.[id];
 			if (!forge) continue;
-			const index = Number.isInteger(forge.index) ? Math.min(Math.max(forge.index, 0), CHAINS[id].steps.length) : 0;
+			const index = Number.isInteger(forge.index) ? clamp(forge.index, 0, CHAINS[id].steps.length) : 0;
 			const level = Number.isInteger(forge.level) ? Math.max(forge.level, 0) : 0;
 			const progress = Number.isFinite(forge.progress) ? Math.max(forge.progress, 0) : 0;
 			sites[id] = { index, level, progress };
@@ -351,7 +352,7 @@ class PeriodicManager {
 		const caught = state.neutrinos ?? 0;
 		this.neutrinos = Number.isSafeInteger(caught) && caught > 0 ? caught : 0;
 		const { active, forges } = state;
-		this.forges = typeof forges === 'number' && Number.isInteger(forges) ? Math.min(Math.max(forges, 1), MAX_FORGES) : 1;
+		this.forges = typeof forges === 'number' && Number.isInteger(forges) ? clamp(forges, 1, MAX_FORGES) : 1;
 		/** The Table's lock depends on the Ionize count, which loads after it: only what the sources themselves ask for is checked here. */
 		this.active = [...new Set(Array.isArray(active) ? active : [])]
 			.filter(id => SITE_IDS.includes(id) && this.meetsGate(id) && this.forge(id).index < CHAINS[id].steps.length)

@@ -3,6 +3,7 @@ import { RADIATION_UPGRADES, getRadiationUpgradePrice } from '#data/radiationUpg
 import { isRodTier, ROD_MATERIALS } from '#data/rods.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+import { clamp } from '#helpers/math.js';
 import type { RadiationState } from '#lib/types/game.js';
 
 /** Share of the core mass burnt per second at full control, before Graphite Moderators. */
@@ -150,7 +151,7 @@ class RadiationManager {
 	}
 
 	setControlRodLevel(level: number) {
-		this.controlRodLevel = Math.max(0, Math.min(1, level));
+		this.controlRodLevel = clamp(level, 0, 1);
 	}
 
 	tick(deltaMs: number) {

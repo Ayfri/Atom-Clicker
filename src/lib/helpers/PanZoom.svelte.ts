@@ -1,3 +1,5 @@
+import { clamp } from '#helpers/math.js';
+
 interface Point {
 	x: number;
 	y: number;
@@ -120,7 +122,7 @@ export class PanZoom {
 
 	/** Zooms by `factor` keeping the view point (`vx`, `vy`) still, pass no point to zoom on the view center. */
 	zoomBy(factor: number, vx = this.#width / 2, vy = this.#height / 2) {
-		const zoom = Math.min(this.#options.maxZoom, Math.max(this.#options.minZoom, this.zoom * factor));
+		const zoom = clamp(this.zoom * factor, this.#options.minZoom, this.#options.maxZoom);
 		const scale = zoom / this.zoom;
 		this.x = vx - (vx - this.x) * scale;
 		this.y = vy - (vy - this.y) * scale;
@@ -140,8 +142,8 @@ export class PanZoom {
 		const { bounds } = this.#options;
 		const halfWidth = this.#width / 2;
 		const halfHeight = this.#height / 2;
-		this.x = Math.min(halfWidth - bounds.minX * this.zoom, Math.max(halfWidth - bounds.maxX * this.zoom, this.x));
-		this.y = Math.min(halfHeight - bounds.minY * this.zoom, Math.max(halfHeight - bounds.maxY * this.zoom, this.y));
+		this.x = clamp(this.x, halfWidth - bounds.maxX * this.zoom, halfWidth - bounds.minX * this.zoom);
+		this.y = clamp(this.y, halfHeight - bounds.maxY * this.zoom, halfHeight - bounds.minY * this.zoom);
 	}
 
 	#onClickCapture = (event: MouseEvent) => {
