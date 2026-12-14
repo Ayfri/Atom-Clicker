@@ -5,7 +5,7 @@ import { SKILL_UPGRADES, SYSTEM_SKILLS } from '#data/skillTree.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
-import { MIN_AUTO_RUN_MS } from '#helpers/managers/autoPrestige.js';
+import { MIN_AUTO_RUN_MS, PLATEAU_RUN_MS } from '#helpers/managers/autoPrestige.js';
 import { PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
 
 const PROTONIZE = 'colonyAutoProtonize';
@@ -75,6 +75,17 @@ describe('auto Protonize', () => {
 		gameManager.tick(1000, true, true);
 		expect(gameManager.totalProtonisesAllTime).toBe(0);
 		tick();
+		expect(gameManager.totalProtonisesAllTime).toBe(1);
+	});
+
+	test('after PLATEAU_RUN_MS a run ends on any gain above the last one, so a plateau never stops prestiges', () => {
+		withProtonGain(100);
+		tick();
+		withProtonGain(120);
+		tick();
+		expect(gameManager.totalProtonisesAllTime).toBe(0);
+		gameManager.runStartedAt = gameManager.clock() - PLATEAU_RUN_MS;
+		gameManager.tick(1000, true, true);
 		expect(gameManager.totalProtonisesAllTime).toBe(1);
 	});
 
