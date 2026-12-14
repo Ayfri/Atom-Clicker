@@ -3,34 +3,13 @@
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { ELEMENTS, FAMILIES } from '#data/elements.js';
 	import { FORGED_BY, MAX_FORGES, SITES } from '#data/sites.js';
-	import { STARS_BY_ID } from '#data/stars.js';
-	import { CHARTS_NAME, CHARTS_PART, PAID_PARTS, PART_IDS } from '#data/starship.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
-	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
-	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
-	import { statsConfig } from '#helpers/stats.js';
 	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
-	import {
-		backToSol,
-		bakeCosmos,
-		cosmosDev,
-		cosmosWebGL,
-		finishPiece,
-		finishTrip,
-		landNow,
-		launchShip,
-		readyShip,
-		replayChart,
-		setIdentified,
-		showWorlds,
-		startCosmosStartupBench,
-		unlockShipyard,
-		webglSwitch,
-	} from '#lib/cosmos/devTools.svelte.js';
+	import { bakeCosmos, cosmosDev, cosmosWebGL, setIdentified, showWorlds, startCosmosStartupBench, webglSwitch } from '#lib/cosmos/devTools.svelte.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import { neutrino } from '#stores/neutrino.svelte.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
@@ -81,24 +60,6 @@
 		['Next', next ? `${next.name} (${formatMagnitude(next.magnitude)})${cosmosManager.canObserve ? ', observable' : ''}` : 'needs an instrument'],
 		['Next Aperture', cosmosManager.apertureMaxed ? 'maxed' : formatNumber(cosmosManager.nextApertureCost)],
 	]);
-
-	const shipBuilt = $derived(PART_IDS.filter(id => galaxyManager.progress[id] === 1).length);
-	const shipInProgress = $derived.by(() => {
-		const id = PART_IDS.find(part => galaxyManager.progress[part] > 0 && galaxyManager.progress[part] < 1);
-		return id && `${id === 'charts' ? CHARTS_NAME : PAID_PARTS[id].name} ${(galaxyManager.progress[id] * 100).toFixed(1)}%`;
-	});
-
-	const shipWhere = $derived.by(() => {
-		const { flight, location } = galaxyManager;
-		if (flight) return ` · in flight to ${STARS_BY_ID[flight.to].name}, ${formatDuration(Math.max(0, flight.arrivesAt - gameManager.tickTime))} left`;
-		return location === 'sol' ? '' : ` · at ${STARS_BY_ID[location].name}`;
-	});
-
-	/** A piece of the colony at the ship's star is still building. */
-	const pieceBuilding = $derived.by(() => {
-		const piece = galaxyManager.colonies.find(({ star }) => star === galaxyManager.location)?.pieces.at(-1);
-		return piece !== undefined && piece.at + piece.ms > gameManager.tickTime;
-	});
 
 	const focusedClickable = $derived(CLICKABLE_OBJECTS.some(object => object.id === cosmosDev.scene?.focused));
 
@@ -247,51 +208,6 @@
 
 <Section collapsed title="Elements">
 	<ToggleGrid items={elementItems} onChange={ids => setIdentified(ids.map(Number))} owned={periodicManager.identified.map(String)} />
-</Section>
-
-<Section title="Starship">
-	<p class="font-mono text-xs text-white/70">
-		built {shipBuilt} / {PART_IDS.length}{shipInProgress ? ` · ${shipInProgress}` : ''}{shipWhere}
-	</p>
-	<div class="mt-3 flex flex-wrap gap-1.5">
-		<button class={btn} onclick={readyShip} title="Builds every part and measures every star">Ready ship</button>
-		<button class={btn} onclick={unlockShipyard} title="Identifies the elements of every part and grants twice the price of each">Unlock</button>
-		<button
-			class={btn}
-			disabled={galaxyManager.progress[CHARTS_PART] < 1 || !galaxyManager.nextChart}
-			onclick={() => galaxyManager.nextChart && galaxyManager.chart(galaxyManager.nextChart)}
-			title="Measures the next chart target without the reticle"
-		>
-			Chart a star
-		</button>
-		<button
-			class={btn}
-			disabled={!cosmosDev.chart || galaxyManager.progress[CHARTS_PART] < 1}
-			onclick={replayChart}
-			title="Forgets the last measured star and observes it again, from the home or the ship view"
-		>
-			Replay measure
-		</button>
-		<button class={btn} onclick={() => (galaxyManager.introSeen = false)}>Replay intro</button>
-		<button class={btn} disabled={!galaxyManager.canLaunch('tau_ceti')} onclick={() => launchShip()} title="Launches to Tau Ceti">Launch</button>
-		<button class={btn} disabled={!galaxyManager.flight} onclick={landNow} title="Ends the flight now, with the landing run and toast">Land now</button>
-		<button class={btn} disabled={!cosmosDev.hyperspace} onclick={() => cosmosDev.hyperspace?.('depart')} title="Open the star map first">Replay hyperspace</button>
-		<button class={btn} disabled={!cosmosDev.hyperspace} onclick={() => cosmosDev.hyperspace?.('arrive')} title="Open the star map first">Replay arrival</button>
-		<button class={btn} disabled={!cosmosDev.zoomOut || galaxyManager.charts.length === 0} onclick={() => cosmosDev.zoomOut?.()} title="Needs a measured star">Replay zoom to map</button>
-		<button class={btn} disabled={!galaxyManager.trip} onclick={finishTrip} title="Ends the trip between two bodies now, the ship lands at the body">Finish trip</button>
-		<button class={btn} disabled={!pieceBuilding} onclick={finishPiece} title="Ends the colony piece under way at the star the ship is parked at">Finish colony piece</button>
-		<button class={btn} disabled={!cosmosDev.system} onclick={() => cosmosDev.system?.observeSun()} title="Flies to the ship's parking spot by the colony world of the star system on screen and looks for the Sun, from a settled view">
-			Colony sky
-		</button>
-		<button class={btn} disabled={!cosmosDev.system} onclick={() => cosmosDev.system?.setPieces([1, 1, 1, 1])} title="Shows the station and the base of the star system on screen fully built">
-			Show outposts
-		</button>
-		<button class={btn} onclick={backToSol}>Back to Sol</button>
-		<button class={btn} onclick={() => galaxyManager.loadState(structuredClone(statsConfig.galaxy.defaultValue))}>Reset</button>
-	</div>
-	{#if !galaxyManager.unlocked}
-		<p class="mt-2 text-[12px] text-white/35">Opens once Aluminium and Titanium are identified.</p>
-	{/if}
 </Section>
 
 {#snippet sceneTools(scene: CosmosScene)}

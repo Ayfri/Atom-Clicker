@@ -1,12 +1,16 @@
+import { STUDY_MS } from '#data/cosmos.js';
+import { CurrenciesTypes } from '#data/currencies.js';
 import { ELEMENTS } from '#data/elements.js';
+import { ROD_TIERS, RODS_ELEMENT } from '#data/rods.js';
 import { CHAINS, FORGED_BY } from '#data/sites.js';
 import { STARS_BY_ID } from '#data/stars.js';
-import { COLONY_PIECES, PAID_PART_IDS, PAID_PARTS, PART_IDS, type PartId, STAR_CHART_TARGETS } from '#data/starship.js';
+import { COLONY_PIECES, isBuilt, PAID_PART_IDS, PAID_PARTS, PART_IDS, type PartId, SHIELDS, type ShieldId, STAR_CHART_TARGETS } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
+import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { getItem, setItem } from '#helpers/safeLocalStorage.js';
 import type { CosmosScene } from './CosmosScene.svelte.js';
 import type { ShipParts } from './starship.js';
@@ -104,13 +108,105 @@ export function finishTrip() {
 	galaxyManager.tick(gameManager.clock());
 }
 
-/** Ends the colony piece under way by moving its start back a whole duration, then `tick` pays a finished colony. */
+/** Moves the whole colony at `star` back by `ms` (founding, pieces, deep scan), as if that much more time had passed there, then `tick` settles it. */
+function ageColony(star: string, ms: number) {
+	if (!(ms > 0)) return;
+	galaxyManager.colonies = galaxyManager.colonies.map(({ deepScanAt, ...colony }) =>
+		colony.star === star ?
+			{ ...colony, at: colony.at - ms, pieces: colony.pieces.map(piece => ({ ...piece, at: piece.at - ms })), ...(deepScanAt === undefined ? {} : { deepScanAt: deepScanAt - ms }) }
+		:	{ ...colony, ...(deepScanAt === undefined ? {} : { deepScanAt }) },
+	);
+	galaxyManager.tick(gameManager.clock());
+}
+
+/** Ends the colony piece under way at the ship's star, the scanner moves on with it. */
 export function finishPiece() {
+	const last = galaxyManager.colonies.find(({ star }) => star === galaxyManager.location)?.pieces.at(-1);
+	if (last) ageColony(galaxyManager.location, last.at + last.ms - gameManager.clock());
+}
+
+/** Ages the colony the ship is parked at until every body of the scanner passes started there is located. */
+export function locateSignals() {
+	const star = galaxyManager.visiting;
+	if (star === null) return;
+	const { bodies } = generateSystem(STARS_BY_ID[star]);
+	/** Bearings are read at the pass start, so aging the colony moves every crossing: a few rounds settle them. */
+	for (let round = 0; round < 8; round++) {
+		const last = Math.max(...bodies.map(({ index }) => galaxyManager.locatedAt(star, index) ?? -Infinity));
+		if (last < gameManager.clock()) return;
+		ageColony(star, last - gameManager.clock() + 1);
+	}
+}
+
+/** Surveys every located signal without the trips, paying their Colonists, and leaves the ship by the colony world. */
+export function surveyLocated() {
+	galaxyManager.trip = null;
+	for (const index of galaxyManager.signals(gameManager.clock()).located) {
+		galaxyManager.body = index;
+		galaxyManager.survey(index);
+	}
+	galaxyManager.body = null;
+}
+
+export function finishStudy() {
+	const studying = galaxyManager.studying;
+	if (!studying) return;
+	galaxyManager.studying = { ...studying, at: gameManager.clock() - STUDY_MS };
+	galaxyManager.tick(gameManager.clock());
+}
+
+/** Founds the colony where the ship is parked if needed, builds every piece for free, runs both scanner passes, surveys every body and finds the Sun. */
+export function completeSystem() {
+	const star = galaxyManager.visiting;
+	if (star === null) return;
 	const now = gameManager.clock();
+	galaxyManager.foundColony(now);
+	const ms = galaxyManager.pieceTime();
 	galaxyManager.colonies = galaxyManager.colonies.map(colony =>
-		colony.star === galaxyManager.location ? { ...colony, pieces: colony.pieces.map((piece, index, all) => (index === all.length - 1 && piece.at + piece.ms > now ? { ...piece, at: now - piece.ms } : piece)) } : colony,
+		colony.star === star && !isBuilt(colony.pieces, now) ? { ...colony, pieces: COLONY_PIECES.map((_, index) => ({ at: now - (COLONY_PIECES.length - index) * ms, ms })) } : colony,
 	);
 	galaxyManager.tick(now);
+	locateSignals();
+	surveyLocated();
+	galaxyManager.startDeepScan(gameManager.clock());
+	locateSignals();
+	surveyLocated();
+	galaxyManager.findSun(star);
+}
+
+/** Parks the ship at `star` without a flight, so no toast or arrival run fires. */
+export function parkAt(star: string) {
+	galaxyManager.flight = null;
+	galaxyManager.trip = null;
+	galaxyManager.body = null;
+	galaxyManager.location = star;
+	galaxyManager.landed = null;
+}
+
+/** Readies the ship, then completes the system of every star of the frontier and parks the ship back where it was. */
+export function settleFrontier() {
+	if (!galaxyManager.shipReady) readyShip();
+	const from = galaxyManager.flight ? 'sol' : galaxyManager.location;
+	for (const star of galaxyManager.frontier.filter(id => id !== 'sol')) {
+		parkAt(star);
+		completeSystem();
+	}
+	parkAt(from);
+}
+
+/** Identifies the shield's element, passes its reactor test and buys it, granting the Colonists it lacks. */
+export function ownShield(id: ShieldId) {
+	const { colonists, element } = SHIELDS[id];
+	setIdentified([...periodicManager.identified, element]);
+	if (!galaxyManager.tested.includes(id)) galaxyManager.tested = [...galaxyManager.tested, id];
+	currenciesManager.add(CurrenciesTypes.COLONISTS, Math.max(0, colonists - currenciesManager.getAmount(CurrenciesTypes.COLONISTS)));
+	galaxyManager.buyShield(id);
+}
+
+/** Fits a rod tier for free, identifying Lead and the absorbers of every tier up to it so a reload keeps it. */
+export function setRods(tier: number) {
+	if (tier > 0) setIdentified([...periodicManager.identified, RODS_ELEMENT, ...ROD_TIERS.slice(0, tier).flatMap(rods => rods.elements)]);
+	radiationManager.rods = tier;
 }
 
 /** Replays the scanner at the colony the ship is parked at once all its pieces are paid: pass 1 starts now, the deep scan waits to be launched. */
@@ -129,14 +225,7 @@ export function rescanColony() {
 	return true;
 }
 
-/** Parks the ship by the Earth without a landing, so no toast or arrival run fires. */
-export function backToSol() {
-	galaxyManager.flight = null;
-	galaxyManager.trip = null;
-	galaxyManager.body = null;
-	galaxyManager.location = 'sol';
-	galaxyManager.landed = null;
-}
+export const backToSol = () => parkAt('sol');
 
 const WEBGL_KEY = 'cosmos-webgl';
 
