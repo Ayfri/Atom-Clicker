@@ -235,6 +235,33 @@ describe('reachable', () => {
 		expect(galaxyManager.reachable).toEqual(['epsilon_indi', 'tau_ceti']);
 		expect(NEARBY_STARS.map(star => star.id).filter(id => galaxyManager.reachable.includes(id))).toEqual(galaxyManager.reachable);
 	});
+
+	describe('from the ship', () => {
+		/** Epsilon Indi is 14.1 ly from Epsilon Eridani, which is 5.5 ly from Tau Ceti. */
+		const parkAt = (star: string) => {
+			readyShip();
+			galaxyManager.shields = ['flare_1'];
+			galaxyManager.location = star;
+		};
+
+		test('a star past the drive reach of the ship is refused, Sol and a star within reach are not', () => {
+			expect(starDistance('epsilon_indi', 'epsilon_eridani')).toBeGreaterThan(DRIVE.reach);
+			parkAt('epsilon_indi');
+			expect(galaxyManager.canLaunch('epsilon_eridani')).toBe(false);
+			expect(galaxyManager.launch('epsilon_eridani', T)).toBe(false);
+			expect(galaxyManager.canLaunch('tau_ceti')).toBe(true);
+			expect(galaxyManager.canLaunch('sol')).toBe(true);
+			parkAt('tau_ceti');
+			expect(galaxyManager.canLaunch('epsilon_eridani')).toBe(true);
+		});
+
+		test('a colony star stays a hop away from beyond the drive reach', () => {
+			parkAt('epsilon_indi');
+			galaxyManager.colonies = [{ at: T, pieces: [], settled: false, star: 'epsilon_eridani' }];
+			expect(galaxyManager.canLaunch('epsilon_eridani')).toBe(true);
+			expect(galaxyManager.flightTime('epsilon_eridani')).toBe(HOP_MS);
+		});
+	});
 });
 
 describe('visiting', () => {

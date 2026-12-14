@@ -505,8 +505,8 @@ export const HINTS: Hint[] = [
 		placement: 'bottom',
 		realm: 'map',
 		show: () =>
-			galaxyManager.reachable.length > 0 &&
-			galaxyManager.reachable.every(id => galaxyManager.homes.includes(id)) &&
+			galaxyManager.frontier.length > 0 &&
+			galaxyManager.frontier.every(id => galaxyManager.homes.includes(id)) &&
 			galaxyManager.charts.some(id => !galaxyManager.supportedKinds.includes(STARS_BY_ID[id].kind)),
 		targets: ['[data-hint="map-harsh"]'],
 		text: 'Ringed stars are too harsh for this hull. A shield makes a whole kind of star safe.',

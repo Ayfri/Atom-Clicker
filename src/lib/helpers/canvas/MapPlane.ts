@@ -1,6 +1,6 @@
 import { equatorial } from '#data/stars.js';
 import { type LabelRect, textBox } from '#helpers/canvas/mapLabels.js';
-import { clamp, type MapFrame, ORIGIN, project, type Projected } from '#helpers/canvas/mapProjection.js';
+import { clamp, type MapFrame, project, type Projected } from '#helpers/canvas/mapProjection.js';
 import { TAU } from '#helpers/canvas/nucleus.js';
 
 /**
@@ -49,22 +49,22 @@ const SPOKES = 12;
 export const PLANE_BOXES = RINGS.length + 2;
 
 /**
- * Projects into `SCRATCH` the point of the map's plane, the level plane through the ship's star, at `radius` light-years from `center` along
+ * Projects into `SCRATCH` the point of the map's plane, the level plane through the ship's star, at `radius` light-years from that star along
  * the unit direction (`x`, `z`).
  */
-function onPlane(x: number, z: number, radius: number, frame: MapFrame, center: readonly [number, number, number] = frame.focus) {
-	SCRATCH_AT[0] = center[0] + x * radius;
+function onPlane(x: number, z: number, radius: number, frame: MapFrame) {
+	SCRATCH_AT[0] = frame.focus[0] + x * radius;
 	SCRATCH_AT[1] = frame.focus[1];
-	SCRATCH_AT[2] = center[2] + z * radius;
+	SCRATCH_AT[2] = frame.focus[2] + z * radius;
 	project(SCRATCH_AT, frame, '', SCRATCH);
 }
 
-/** Traces the circle of `radius` light-years around `center` on the map's plane, broken where it passes behind the camera. */
-function traceCircle(ctx: CanvasRenderingContext2D, radius: number, frame: MapFrame, center: readonly [number, number, number] = frame.focus) {
+/** Traces the circle of `radius` light-years around the ship's star on the map's plane, broken where it passes behind the camera. */
+function traceCircle(ctx: CanvasRenderingContext2D, radius: number, frame: MapFrame) {
 	let drawing = false;
 	for (let i = 0; i <= CIRCLE_STEPS; i++) {
 		const angle = (i / CIRCLE_STEPS) * TAU;
-		onPlane(Math.cos(angle), Math.sin(angle), radius, frame, center);
+		onPlane(Math.cos(angle), Math.sin(angle), radius, frame);
 		if (SCRATCH.scale === 0) drawing = false;
 		else if (drawing) ctx.lineTo(SCRATCH.x, SCRATCH.y);
 		else {
@@ -100,7 +100,7 @@ export class MapPlane {
 	 * Draws the plane, its rings, spokes and core tick center on the ship's star, which the frame draws at (`cx`, `cy`), and writes the boxes
 	 * of the ring, core and reach labels into the first `PLANE_BOXES` of `obstacles`, so the star labels keep off them.
 	 */
-	draw(ctx: CanvasRenderingContext2D, frame: MapFrame, reach: number, ship: string, obstacles: LabelRect[], width: number, height: number) {
+	draw(ctx: CanvasRenderingContext2D, frame: MapFrame, reach: number, obstacles: LabelRect[], width: number, height: number) {
 		const { cosYaw, cx, cy, sinYaw } = frame;
 		const { widths } = this;
 		/**
@@ -147,8 +147,8 @@ export class MapPlane {
 		ctx.textAlign = 'center';
 		for (let i = 0; i < RINGS.length; i++) {
 			const { label, radius } = RINGS[i];
-			/** At the Sun, the ring the reach sits on already carries the reach label. */
-			if (radius === reach && ship === 'sol') {
+			/** The reach circle is drawn around the ship's star like the rings, so the ring it sits on already carries the reach label. */
+			if (radius === reach) {
 				textBox(obstacles[i], 0, 0, 0, 'left');
 				continue;
 			}
@@ -181,14 +181,13 @@ export class MapPlane {
 		ctx.strokeStyle = CYAN_DASH;
 		ctx.lineWidth = 1.25;
 		ctx.beginPath();
-		/** The drive's reach counts from the Sun wherever the ship is, so its ring alone stays around the Sun. */
-		traceCircle(ctx, reach, frame, ORIGIN);
+		traceCircle(ctx, reach, frame);
 		ctx.stroke();
 		ctx.setLineDash(SOLID);
 		ctx.fillStyle = CYAN;
 		ctx.textAlign = 'left';
 		/** Halfway between the viewer's side and the right-hand side of the reach, turned back from the view into the plane. */
-		onPlane(Math.SQRT1_2 * (cosYaw + sinYaw), Math.SQRT1_2 * (cosYaw - sinYaw), reach, frame, ORIGIN);
+		onPlane(Math.SQRT1_2 * (cosYaw + sinYaw), Math.SQRT1_2 * (cosYaw - sinYaw), reach, frame);
 		const reachX = SCRATCH.x + 6;
 		const reachY = SCRATCH.y + 12;
 		ctx.fillText(this.reachLabel, reachX, reachY);

@@ -1,7 +1,28 @@
 import { describe, expect, test } from 'bun:test';
-import { STARS_BY_ID } from '#data/stars.js';
-import { FIRST_FLIGHT_MS, flightLabel, flightLeft, flightProgress, MOON_TRIP_MS, TRIP_MAX_MS, tripMs } from '#data/starship.js';
+import { NEARBY_STARS, starDistance, STAR_KINDS, type StarKind, STARS_BY_ID } from '#data/stars.js';
+import { DRIVE, FIRST_FLIGHT_MS, flightLabel, flightLeft, flightProgress, frontier, MOON_TRIP_MS, STAR_CHART_TARGETS, SUPPORTED_BY_HULL, TRIP_MAX_MS, tripMs } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
+
+describe('frontier', () => {
+	const ALL_KINDS = Object.keys(STAR_KINDS) as StarKind[];
+	/** A star past the reach of Sol, and a star of another kind within the reach of both: the only way to it is through the bridge. */
+	const PAST = NEARBY_STARS.find(star => starDistance('sol', star.id) > DRIVE.reach)!;
+	const BRIDGE = NEARBY_STARS.find(star => star.id !== 'sol' && star.kind !== PAST.kind && starDistance('sol', star.id) <= DRIVE.reach && starDistance(star.id, PAST.id) <= DRIVE.reach)!;
+
+	test('is every charted star of a supported kind within reach of Sol, in catalogue order', () => {
+		expect(frontier([], ALL_KINDS)).toEqual([]);
+		expect(frontier([...STAR_CHART_TARGETS].reverse(), SUPPORTED_BY_HULL)).toEqual(['epsilon_indi', 'tau_ceti']);
+	});
+
+	test('a star past the reach of Sol joins through a charted star that is within reach of both', () => {
+		expect(frontier([PAST.id], ALL_KINDS)).toEqual([]);
+		expect(frontier([PAST.id, BRIDGE.id], ALL_KINDS)).toEqual(NEARBY_STARS.map(({ id }) => id).filter(id => id === PAST.id || id === BRIDGE.id));
+	});
+
+	test('a bridge of a kind the ship does not survive breaks the chain', () => {
+		expect(frontier([PAST.id, BRIDGE.id], ALL_KINDS.filter(kind => kind !== BRIDGE.kind))).toEqual([]);
+	});
+});
 
 describe('flightProgress', () => {
 	const flight = { arrivesAt: 2000, departedAt: 1000, from: 'sol', to: 'tau_ceti' };

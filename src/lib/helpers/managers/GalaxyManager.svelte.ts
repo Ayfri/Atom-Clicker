@@ -1,6 +1,6 @@
 import { bodyStudyCost, STUDY_MS } from '#data/cosmos.js';
 import { CurrenciesTypes } from '#data/currencies.js';
-import { NEARBY_STARS, starDistance, STARS_BY_ID } from '#data/stars.js';
+import { starDistance, STARS_BY_ID } from '#data/stars.js';
 import {
 	CHARTS_NEEDED,
 	CHARTS_PART,
@@ -9,6 +9,7 @@ import {
 	COLONY_PIECES,
 	DRIVE,
 	flightMs,
+	frontier,
 	PAID_PART_IDS,
 	PAID_PARTS,
 	type PaidPartId,
@@ -123,10 +124,11 @@ class GalaxyManager {
 	/** Kinds of star the ship survives now: the hull's own and those of the shields bought. */
 	supportedKinds = $derived([...SUPPORTED_BY_HULL, ...this.shields.map(id => SHIELDS[id].kind)]);
 
-	/** Measured stars of a kind the ship survives, within the drive's reach of Sol, in catalogue order. */
-	reachable = $derived(
-		NEARBY_STARS.filter(star => this.charts.includes(star.id) && this.supportedKinds.includes(star.kind) && starDistance('sol', star.id) <= DRIVE.reach).map(star => star.id),
-	);
+	/** Every measured star of a kind the ship survives that a chain of such stars links to Sol, see `frontier`. Where a save may hold a colony or the ship. */
+	frontier = $derived(frontier(this.charts, this.supportedKinds));
+
+	/** Stars the ship can head for from where it is parked, see `reachableFrom`. */
+	reachable = $derived(this.reachableFrom(this.location));
 
 	/** Systems the ship already knows the way to: a flight to one of them takes `HOP_MS` whatever the distance. */
 	homes = $derived(['sol', ...this.colonies.map(({ star }) => star)]);
@@ -161,6 +163,11 @@ class GalaxyManager {
 	/** The shield the hold counts for: the first one not tested whose element is identified, updated by each tick. */
 	get testing(): ShieldId | undefined {
 		return this.#testing;
+	}
+
+	/** The stars of the frontier a ship parked at `star` can head for: the homes, whose route is known, and those within the drive's reach of `star`. */
+	reachableFrom(star: string): string[] {
+		return this.frontier.filter(id => this.homes.includes(id) || starDistance(star, id) <= DRIVE.reach);
 	}
 
 	level(bodyId: string): number {
@@ -383,11 +390,11 @@ class GalaxyManager {
 	 * - Charts: kept once each, only star chart targets.
 	 * - Shields: known ids once each, loaded before the colonies and the location because the stars the ship can reach depend on them.
 	 *   A bought shield is also tested.
-	 * - Colonies: objects with a finite `at` and a reachable star, the first one per star.
+	 * - Colonies: objects with a finite `at` and a star of the frontier, the first one per star.
 	 * - Pieces: objects with a finite `at` and a finite `ms` above 0, cut at the first invalid one and after the last piece of the list.
 	 * - Settled: true only for a saved `true` with every piece paid.
-	 * - Location: Sol or a reachable star.
-	 * - Flight: kept when it leaves from the location, ends after it starts and heads for Sol or a reachable star.
+	 * - Location: Sol or a star of the frontier.
+	 * - Flight: kept when it leaves from the location, ends after it starts and heads for Sol or a star of the frontier.
 	 * - Surveyed: one list per colony, whole and unique indices in range, the colony world first, any other body only after the body that
 	 *   reveals it (a moon its giant, an asteroid its belt) and a deep body only at a colony with every piece paid.
 	 * - Studies: kept for surveyed bodies only, with a whole level above 0. A study under way is dropped, `getState` saved it as done.
@@ -407,7 +414,7 @@ class GalaxyManager {
 		this.#testing = undefined;
 		const colonies: GalaxyColony[] = [];
 		for (const colony of Array.isArray(state.colonies) ? state.colonies : []) {
-			if (!Number.isFinite(colony?.at) || !this.reachable.includes(colony.star) || colonies.some(({ star }) => star === colony.star)) continue;
+			if (!Number.isFinite(colony?.at) || !this.frontier.includes(colony.star) || colonies.some(({ star }) => star === colony.star)) continue;
 			const pieces: GalaxyColonyPiece[] = [];
 			for (const piece of Array.isArray(colony.pieces) ? colony.pieces : []) {
 				if (!(Number.isFinite(piece?.at) && Number.isFinite(piece.ms) && piece.ms > 0) || pieces.length === COLONY_PIECES.length) break;
@@ -418,7 +425,7 @@ class GalaxyManager {
 		this.colonies = colonies;
 		const found: unknown[] = Array.isArray(state.sunFound) ? state.sunFound : [];
 		this.sunFound = [...new Set(found)].filter((star): star is string => colonies.some(colony => colony.star === star));
-		this.location = state.location === 'sol' || this.reachable.includes(state.location) ? state.location : 'sol';
+		this.location = state.location === 'sol' || this.frontier.includes(state.location) ? state.location : 'sol';
 		const flight = state.flight;
 		this.flight =
 			flight &&
@@ -427,7 +434,7 @@ class GalaxyManager {
 			flight.arrivesAt >= flight.departedAt &&
 			flight.from === this.location &&
 			flight.to !== flight.from &&
-			(flight.to === 'sol' || this.reachable.includes(flight.to))
+			(flight.to === 'sol' || this.frontier.includes(flight.to))
 				? { arrivesAt: flight.arrivesAt, departedAt: flight.departedAt, from: flight.from, to: flight.to }
 				: null;
 		this.surveyed = Object.fromEntries(

@@ -165,12 +165,12 @@ export function atColonyStep(label: string): GoalStep {
 	return visiting !== null && colonyAt(visiting) ? { label, place: SKY } : { label: 'Fly to a colony', place: 'map' };
 }
 
-/** The ship is built: the next star in reach without a colony, or what makes more stars reachable. */
+/** The ship is built: the next star of the frontier without a colony, or what makes more stars reachable. */
 export function flightStep(): GoalStep {
-	const { flight, reachable, visiting } = galaxyManager;
+	const { flight, frontier, visiting } = galaxyManager;
 	if (flight) return flyingStep(flight);
 	if (visiting !== null && !colonyAt(visiting)) return { label: `Found a colony at ${STARS_BY_ID[visiting].name}`, place: SKY };
-	const target = reachable.find(star => !colonyAt(star));
+	const target = frontier.find(star => !colonyAt(star));
 	return target ? { label: `Launch toward ${STARS_BY_ID[target].name}`, place: 'map' } : shieldStep();
 }
 
@@ -244,6 +244,6 @@ export function shieldStep(): GoalStep {
 	const progress: GoalProgress = { current: colonists, currency: CurrenciesTypes.COLONISTS, target: shield.colonists };
 	if (colonists >= shield.colonists) return { label: `Fit ${shield.name}`, place: 'ship', progress };
 	/** Colonists come from founding, settling and surveying. A colony to carry on or a star to reach leads to `colonyStep`, which then never falls back here. */
-	const colonyWork = galaxyManager.colonies.some(({ settled }) => !settled) || galaxyManager.reachable.some(star => !colonyAt(star));
+	const colonyWork = galaxyManager.colonies.some(({ settled }) => !settled) || galaxyManager.frontier.some(star => !colonyAt(star));
 	return { ...(colonyWork ? colonyStep() : atColonyStep('Tap a signal, send the ship, hold to survey')), progress };
 }

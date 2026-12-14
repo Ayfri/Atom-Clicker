@@ -244,7 +244,7 @@ export class StarMap extends CanvasLoop {
 		ctx.clearRect(0, 0, this.width, this.height);
 		this.plane.backdrop(ctx, frame, this.width, this.height);
 		const { obstacles, routeTextWidth } = this;
-		this.plane.draw(ctx, frame, state.reach, state.ship, obstacles, this.width, this.height);
+		this.plane.draw(ctx, frame, state.reach, obstacles, this.width, this.height);
 
 		/**
 		 * Only measured stars show their height, a line under every grey dot buried the map. The line fades from the star down to a small

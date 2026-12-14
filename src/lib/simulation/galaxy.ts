@@ -245,16 +245,16 @@ export class GalaxyBot {
 	 * leave or has nowhere to go.
 	 */
 	private launchTarget(): string | null {
-		const { flight, homes, location, reachable, shipReady } = galaxyManager;
+		const { flight, frontier, homes, location, reachable, shipReady } = galaxyManager;
 		if (!shipReady || flight !== null || (location !== 'sol' && !this.systemDone())) return null;
 		let best: { arrival: number; leg: string } | null = null;
-		for (const star of reachable) {
+		for (const star of frontier) {
 			if (homes.includes(star)) continue;
-			let arrival = galaxyManager.flightTime(star);
+			let arrival = reachable.includes(star) ? galaxyManager.flightTime(star) : Infinity;
 			let leg = star;
 			for (const home of homes) {
 				const viaHome = HOP_MS + flightMs(home, star, homes);
-				if (home !== location && viaHome < arrival) {
+				if (home !== location && viaHome < arrival && galaxyManager.reachableFrom(home).includes(star)) {
 					arrival = viaHome;
 					leg = home;
 				}

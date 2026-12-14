@@ -3,15 +3,21 @@
 	import { DRIVE, SHIELDS, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 
-	/** What keeps the ship from this star, empty when it can go. The reach is measured from Sol, as `galaxyManager.reachable` does. */
+	/** What keeps the ship from this star, empty when it can go. The reach is measured from the ship's star, a home is always in reach. */
 	export function blocker(starId: string): string {
+		const { homes, location } = galaxyManager;
 		const { kind } = STARS_BY_ID[starId];
-		if (starId === galaxyManager.location) return 'The ship is here.';
+		if (starId === location) return 'The ship is here.';
 		if (!galaxyManager.supportedKinds.includes(kind)) {
 			const shield = Object.values(SHIELDS).find(entry => entry.kind === kind);
 			return shield ? `Needs the ${shield.name}.` : 'Too harsh for this hull.';
 		}
-		if (starDistance('sol', starId) > DRIVE.reach) return "Out of the drive's reach.";
+		const away = starDistance(location, starId);
+		if (!homes.includes(starId) && away > DRIVE.reach) {
+			const far = `${away.toFixed(1)} ly from ${STARS_BY_ID[location].name}, the drive reaches ${DRIVE.reach} ly.`;
+			const home = homes.find(id => starDistance(id, starId) <= DRIVE.reach);
+			return home ? `${far} Go home first, ${STARS_BY_ID[home].name} is in reach.` : far;
+		}
 		return galaxyManager.shipReady ? '' : "The ship isn't finished.";
 	}
 </script>

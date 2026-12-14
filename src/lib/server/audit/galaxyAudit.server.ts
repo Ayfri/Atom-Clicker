@@ -1,13 +1,13 @@
 import { bodyStudyCost, STUDY_MS } from '#data/cosmos.js';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { isRodTier, reactorCeiling } from '#data/rods.js';
-import { starDistance, STARS_BY_ID } from '#data/stars.js';
+import { STARS_BY_ID } from '#data/stars.js';
 import {
 	CHARTS_PART,
 	COLONY_COLONISTS,
 	COLONY_PIECES,
-	DRIVE,
 	flightMs,
+	frontier,
 	HOP_MS,
 	MOON_TRIP_MS,
 	PAID_PARTS,
@@ -162,6 +162,7 @@ export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalax
 	check(charts.length === 0 || paidInFull(CHARTS_PART), 'ship');
 
 	const kinds = [...SUPPORTED_BY_HULL, ...shields.map(id => SHIELDS[id].kind)];
+	const frontierStars = frontier(charts, kinds);
 	check(colonies.length === 0 || (COLONY_PARTS.every(paidInFull) && COLONY_CHARTS.every(id => charts.includes(id))), 'systems');
 	/** Fastest way from a founding to the next star: fly out of the previous colony, or hop home first (`HOP_MS`) to Sol or an earlier one. */
 	const gap = (index: number, star: string) =>
@@ -171,7 +172,7 @@ export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalax
 	/** Colonists the surveyed worlds and the settled colonies paid, the most an honest save has earned. */
 	let exact = 0;
 	colonies.forEach(({ at, pieces, settled, star }, i) => {
-		check(charts.includes(star) && starDistance('sol', star) <= DRIVE.reach && kinds.includes(STARS_BY_ID[star].kind), 'systems');
+		check(frontierStars.includes(star), 'systems');
 		/** The date margin, not the clock one: a clock set back after a founding makes the next look earlier, and `at` never moves with it. */
 		const earliest = i === 0 ? state.startDate + flight('sol', star) : colonies[i - 1].at + gap(i, star);
 		check(at >= earliest - DATE_TOLERANCE_MS && at <= latest, 'systems');

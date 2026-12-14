@@ -1,6 +1,6 @@
 import { CurrenciesTypes } from '#data/currencies.js';
 import { zs } from '#data/elements.js';
-import { starDistance, type StarKind, STARS_BY_ID } from '#data/stars.js';
+import { NEARBY_STARS, starDistance, type StarKind, STARS_BY_ID } from '#data/stars.js';
 import type { GeneratedSystem } from '#data/systems.js';
 import type { GalaxyFlight, Price } from '#lib/types/game.js';
 
@@ -78,7 +78,7 @@ interface Drive {
 	/** Flight time per light-year, in milliseconds. */
 	msPerLy: number;
 	name: string;
-	/** Farthest distance from Sol of a star the ship can head for, in light-years. */
+	/** Farthest distance from the star the ship is parked at of a star it can head for, in light-years. */
 	reach: number;
 	title: string;
 }
@@ -98,6 +98,18 @@ export const DRIVE = DRIVES.orion;
 
 /** `homes` are the systems the ship already knows the way to. */
 export const flightMs = (from: string, to: string, homes: readonly string[]) => (homes.includes(to) ? HOP_MS : Math.round(DRIVE.msPerLy * starDistance(from, to)));
+
+/**
+ * The charted stars of a supported kind linked to Sol by a chain of such stars, each hop within `DRIVE.reach`, in catalogue order. A save
+ * can't replay where the ship has been, so a colony or a parked location is valid when it lies inside this set. The reach never goes down,
+ * or the set shrinks and refuses honest saves.
+ */
+export const frontier = (charts: readonly string[], kinds: readonly StarKind[]): string[] => {
+	const open = NEARBY_STARS.filter(star => star.id !== 'sol' && charts.includes(star.id) && kinds.includes(star.kind));
+	const linked = ['sol'];
+	for (const from of linked) for (const { id } of open) if (!linked.includes(id) && starDistance(from, id) <= DRIVE.reach) linked.push(id);
+	return open.map(({ id }) => id).filter(id => linked.includes(id));
+};
 
 /** Colonists paid once when the last piece of a colony is ready. */
 export const COLONY_COLONISTS = 100;

@@ -63,7 +63,7 @@ const electronizeStep = (): GoalStep => {
 };
 
 const hasStudy = () => Object.keys(cosmosManager.studies).length > 0 || cosmosManager.studying !== null;
-const allSettled = () => galaxyManager.charts.length === CHARTS_NEEDED && galaxyManager.reachable.every(star => galaxyManager.colonies.some(colony => colony.star === star && colony.settled));
+const allSettled = () => galaxyManager.charts.length === CHARTS_NEEDED && galaxyManager.frontier.every(star => galaxyManager.colonies.some(colony => colony.star === star && colony.settled));
 
 /**
  * In the order a player meets them, from the first click to the end of the current content. A done main goal passes every goal before it, so a main goal
