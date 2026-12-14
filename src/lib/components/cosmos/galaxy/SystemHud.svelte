@@ -58,6 +58,7 @@
 	const here = $derived(galaxyManager.body);
 	const from = $derived(here ?? system.colony);
 	const selected = $derived(scene.selected === null ? undefined : system.bodies[scene.selected]);
+	const views = $derived(scene.mode === 'overview' && !scene.flying);
 	/** On a trip the ship is at no body, so the one it left keeps its label. */
 	const labelled = $derived([...scan.detected, ...scan.located].filter(index => trip !== null || index !== here).sort((a, b) => a - b));
 
@@ -128,6 +129,31 @@
 		};
 	}
 
+	/** Reads the HUD's fixed panels (`data-hud-obstacle`, each the box around its children) into the label obstacles, again whenever one resizes. */
+	const obstacles: Attachment<HTMLElement> = layer => {
+		const panels = [...layer.parentElement!.querySelectorAll<HTMLElement>('[data-hud-obstacle]')];
+		const boxes = scene.signalLabels.obstacles;
+		const read = () => {
+			const origin = layer.getBoundingClientRect();
+			boxes.length = 0;
+			for (const panel of panels) {
+				const box = { bottom: -Infinity, left: Infinity, right: -Infinity, top: Infinity };
+				for (const child of panel.children) {
+					const { bottom, height, left, right, top, width } = child.getBoundingClientRect();
+					if (!width || !height) continue;
+					box.bottom = Math.max(box.bottom, bottom - origin.top);
+					box.left = Math.min(box.left, left - origin.left);
+					box.right = Math.max(box.right, right - origin.left);
+					box.top = Math.min(box.top, top - origin.top);
+				}
+				if (box.top < box.bottom) boxes.push(box);
+			}
+		};
+		const observer = new ResizeObserver(read);
+		for (const element of [layer, ...panels]) observer.observe(element);
+		return () => observer.disconnect();
+	};
+
 	function cluster(node: HTMLElement, group: number) {
 		scene.signalLabels.clusters[group] = node;
 		return () => {
@@ -166,8 +192,41 @@
 	/>
 {/snippet}
 
+{#snippet viewButtons()}
+	<button
+		class={VIEW_BUTTON}
+		aria-label="Fly the camera back to the ship"
+		onclick={() => scene.focusShip()}
+		type="button"
+	>
+		<Crosshair
+			aria-hidden="true"
+			size={16}
+		/>
+		Ship
+	</button>
+	{#if colony && !galaxyManager.sunFound.includes(scene.star)}
+		<button
+			class={VIEW_BUTTON}
+			aria-label="Look for the Sun from {world.name}"
+			data-hint="system-sky"
+			onclick={() => scene.observeSun()}
+			type="button"
+		>
+			<Telescope
+				aria-hidden="true"
+				size={16}
+			/>
+			Find the Sun
+		</button>
+	{/if}
+{/snippet}
+
 <!-- Under the header's Starlight on a phone, where it takes a row of its own. -->
-<div class="pointer-events-none absolute top-40 left-3 z-10 flex flex-col gap-0.5 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:top-8 sm:left-4">
+<div
+	class="pointer-events-none absolute top-40 left-3 z-10 flex flex-col gap-0.5 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:top-8 sm:left-4"
+	data-hud-obstacle
+>
 	<h2
 		class="text-xl font-bold"
 		style:color={starColor(star)}
@@ -190,41 +249,18 @@
 		/>
 		{formatNumber(currenciesManager.getAmount(CurrenciesTypes.COLONISTS))} Colonists
 	</p>
-	{#if scene.mode === 'overview' && !scene.flying}
-		<div class="pointer-events-auto mt-1 flex gap-2">
-			<button
-				class={VIEW_BUTTON}
-				aria-label="Fly the camera back to the ship"
-				onclick={() => scene.focusShip()}
-				type="button"
-			>
-				<Crosshair
-					aria-hidden="true"
-					size={16}
-				/>
-				Ship
-			</button>
-			{#if colony && !galaxyManager.sunFound.includes(scene.star)}
-				<button
-					class={VIEW_BUTTON}
-					aria-label="Look for the Sun from {world.name}"
-					data-hint="system-sky"
-					onclick={() => scene.observeSun()}
-					type="button"
-				>
-					<Telescope
-						aria-hidden="true"
-						size={16}
-					/>
-					Find the Sun
-				</button>
-			{/if}
+	{#if views}
+		<div class="pointer-events-auto mt-1 flex gap-2 max-sm:hidden">
+			{@render viewButtons()}
 		</div>
 	{/if}
 </div>
 
 <!-- Signal labels sit on this layer only through the transform the scene writes, so they never cause a layout. -->
-<div class={['pointer-events-none absolute inset-0 z-5 overflow-hidden', scene.observing && 'hidden']}>
+<div
+	class={['pointer-events-none absolute inset-0 z-5 overflow-hidden', scene.observing && 'hidden']}
+	{@attach obstacles}
+>
 	<svg class="pointer-events-none absolute inset-0 size-full overflow-visible">
 		{#each labelled as index (index)}
 			<line
@@ -245,12 +281,11 @@
 			/>
 		{/each}
 	</svg>
-	{#each labelled as index, position (index)}
+	{#each labelled as index (index)}
 		{#if scan.located.includes(index)}
 			<button
 				class={CLUSTER}
 				{@attach node => label(node, index)}
-				data-hint={position === 0 ? 'system-signal' : undefined}
 				onclick={() => pick(index)}
 				type="button"
 			>
@@ -265,7 +300,6 @@
 			<p
 				class="pointer-events-none invisible absolute top-0 left-0 flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-lg bg-cosmos-hud/60 px-2 text-[11px] font-semibold whitespace-nowrap text-white/60 ring-1 ring-cosmos-signal/40 will-change-transform"
 				{@attach node => label(node, index)}
-				data-hint={position === 0 ? 'system-signal' : undefined}
 			>
 				<span
 					class="mr-1.5 inline-block"
@@ -353,7 +387,14 @@
 		(realmManager.cosmosPanel === 'ship' || listOpen) && 'max-md:invisible',
 		scene.observing && 'invisible',
 	]}
+	data-hud-obstacle
 >
+	{#if views}
+		<!-- On a phone the title block sits where the scene centers the ship, so these buttons come down here. -->
+		<div class="flex shrink-0 gap-2 sm:hidden">
+			{@render viewButtons()}
+		</div>
+	{/if}
 	{#if !colony}
 		<ActionButton
 			class="shrink-0"

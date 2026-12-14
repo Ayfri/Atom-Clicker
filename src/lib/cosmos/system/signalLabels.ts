@@ -14,6 +14,8 @@ const CLUSTER_PX = 30;
 const EDGE_NDC = 0.92;
 /** An edge marker fainter than this takes no taps. */
 const MIN_TAP = 0.2;
+/** The `data-hint` the signal hints target, given to one shown label at a time. */
+const HINT = 'system-signal';
 /** A leader starts this far from the sprite's center to leave the blink clear, and hides when shorter than the minimum. */
 const LEADER_START = 6;
 const LEADER_MIN = 8;
@@ -28,6 +30,13 @@ const grown = <T extends Float64Array | Int32Array | Uint8Array>(old: T, length:
 interface CanvasSize {
 	height: number;
 	width: number;
+}
+
+interface Box {
+	bottom: number;
+	left: number;
+	right: number;
+	top: number;
 }
 
 /** What `place` reads of the scene, kept in one reused object so a frame allocates nothing. */
@@ -56,6 +65,8 @@ export class SignalLabels {
 	readonly insets: Insets = { bottom: 112, left: 64, right: 64, top: 80 };
 	readonly labels = new Map<number, HTMLElement>();
 	readonly lines: (SVGLineElement | undefined)[] = [];
+	/** The HUD's fixed panels in the label layer's px, which every label keeps clear of. Written by the HUD when one resizes. */
+	readonly obstacles: Box[] = [];
 	/** The located member a tap on each cluster flies to, -1 when all are detected. */
 	readonly targets: number[] = [];
 	/** Trip time in ms of each located signal by body index, null while detected. Written by the HUD. */
@@ -70,6 +81,9 @@ export class SignalLabels {
 	#firsts = new Int32Array(0);
 	readonly #frame = {} as Frame;
 	#groupOf = new Int32Array(0);
+	/** The label the signal hints point at this frame: the first fully shown tappable one, or while no signal is located yet the first shown one. */
+	readonly #hint: { element: HTMLElement | null; locating: boolean } = { element: null, locating: true };
+	#hinted: HTMLElement | null = null;
 	#ids = new Int32Array(0);
 	readonly #written: number[] = [];
 	readonly #parentSpot = new Vector3();
@@ -106,6 +120,8 @@ export class SignalLabels {
 		this.#centerX = canvas.width / 2;
 		this.#centerY = canvas.height / 2;
 		this.#placed = 0;
+		this.#hint.locating = true;
+		for (const index of this.labels.keys()) if (scanner.located.includes(index)) this.#hint.locating = false;
 		const count = this.#collect(camera, canvas, scanner);
 
 		const groups = groupPoints(this.#xs, this.#ys, this.#edges, count, CLUSTER_PX, this.#groupOf, this.#firsts);
@@ -129,6 +145,12 @@ export class SignalLabels {
 		}
 		for (let group = groups; group < this.#shownClusters; group++) this.#hide(this.clusters[group], this.clusterLines[group]);
 		this.#shownClusters = groups;
+		const { element } = this.#hint;
+		this.#hint.element = null;
+		if (element === this.#hinted) return;
+		this.#hinted?.removeAttribute('data-hint');
+		element?.setAttribute('data-hint', HINT);
+		this.#hinted = element;
 	}
 
 	#arrow(element: HTMLElement, edge: boolean, x: number, y: number) {
@@ -169,7 +191,12 @@ export class SignalLabels {
 			this.#written[3 * group] = members;
 			this.#written[3 * group + 1] = fastest;
 			this.#written[3 * group + 2] = slowest;
-			const range = located === 0 ? 'Locating' : fastest === slowest ? flightLabel(fastest) : `${flightLabel(fastest)}–${flightLabel(slowest)}`;
+			let range = 'Locating';
+			if (located > 0) {
+				/** Two trip times can differ in ms and still read the same. */
+				const [low, high] = [flightLabel(fastest), flightLabel(slowest)];
+				range = low === high ? low : `${low}–${high}`;
+			}
 			const text = element.lastElementChild;
 			if (text) text.textContent = `${members} signals · ${range}`;
 		}
@@ -231,23 +258,42 @@ export class SignalLabels {
 		if (line) line.style.visibility = 'hidden';
 	}
 
+	/** The top of a label box at `x` moved off the HUD's panels: below a panel when it still fits in the view, else above it. */
+	#clear(x: number, top: number) {
+		const { height, spacing, width } = LABEL_BOX;
+		const floor = this.#frame.canvas.height;
+		for (let moved = true, passes = 0; moved && passes < 4; passes++) {
+			moved = false;
+			for (const box of this.obstacles) {
+				if (x + width / 2 <= box.left || x - width / 2 >= box.right || top + height <= box.top || top >= box.bottom) continue;
+				top = box.bottom + spacing + height <= floor ? box.bottom + spacing : box.top - spacing - height;
+				moved = true;
+			}
+		}
+		return top;
+	}
+
 	#pin(element: HTMLElement, line: SVGLineElement | undefined, x: number, y: number) {
-		element.style.transform = `translate(calc(${x}px - 50%), ${y - LABEL_BOX.height / 2}px)`;
+		element.style.transform = `translate(calc(${x}px - 50%), ${this.#clear(x, y - LABEL_BOX.height / 2)}px)`;
 		if (line) line.style.visibility = 'hidden';
 	}
 
-	/** Puts a label at `x` as high as `start` allows without covering the ones before it, with its leader to the sprite at (`x`, `y`). */
+	/** Puts a label at `x` as high as `start` allows without covering the ones before it or the HUD, with its leader to the sprite at (`x`, `y`). */
 	#put(element: HTMLElement, line: SVGLineElement | undefined, x: number, y: number, start: number) {
 		const { height, spacing, width } = LABEL_BOX;
 		const placed = this.#boxes;
 		let top = start;
-		for (let moved = true; moved; ) {
+		/** Labels only push down and panels may push up, so a few passes settle it. */
+		for (let moved = true, passes = 0; moved && passes < 8; passes++) {
 			moved = false;
 			for (let i = 0; i < this.#placed; i++) {
 				if (Math.abs(x - placed[i].x) >= width || Math.abs(top - placed[i].top) >= height) continue;
 				top = placed[i].top + height + spacing;
 				moved = true;
 			}
+			const cleared = this.#clear(x, top);
+			moved ||= cleared !== top;
+			top = cleared;
 		}
 		const box = (placed[this.#placed++] ??= { top, x });
 		box.top = top;
@@ -270,6 +316,7 @@ export class SignalLabels {
 		element.style.pointerEvents = seen && tappable ? 'auto' : 'none';
 		element.style.opacity = String(opacity);
 		this.#arrow(element, edge, x, y);
+		if (seen && opacity === 1 && this.#hint.element === null && (tappable || this.#hint.locating)) this.#hint.element = element;
 	}
 
 	/** The label of a lone signal: an edge marker, or hanging under its sprite, below its planet's disc for a moon. */

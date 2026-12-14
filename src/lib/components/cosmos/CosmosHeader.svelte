@@ -65,6 +65,7 @@
 	{/if}
 	<div
 		class="order-last flex w-full flex-col items-center text-center [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:absolute sm:inset-x-0 sm:top-0 sm:order-none sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]"
+		data-hud-obstacle
 	>
 		<p class="flex items-center gap-2.5 text-3xl font-black tabular-nums text-cosmos-starlight sm:text-4xl [text-shadow:0_1px_3px_rgb(0_0_0/0.8),0_0_24px_rgb(207_232_255/0.35)]">
 			<Currency
@@ -89,7 +90,10 @@
 		<GoalLine placement="cosmos" />
 	{/if}
 	{#if view}
-		<div class="pointer-events-auto relative ml-auto flex items-start gap-2">
+		<div
+			class="pointer-events-auto relative ml-auto flex items-start gap-2"
+			data-hud-obstacle
+		>
 			{#if scene}
 				<HudButton
 					active={skyOpen}

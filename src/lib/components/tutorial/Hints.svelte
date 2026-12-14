@@ -58,10 +58,13 @@
 	let bubble = $state<HTMLDivElement>();
 
 	function visibleRect(hint: Hint): DOMRect | null {
-		for (const selector of hint.targets ?? []) {
-			const rect = document.querySelector(selector)?.getBoundingClientRect();
-			if (rect && rect.width > 0 && rect.height > 0) return rect;
-		}
+		for (const selector of hint.targets ?? [])
+			for (const target of document.querySelectorAll(selector)) {
+				/** A `visibility: hidden` target keeps its box, the halo would frame an empty spot. */
+				if (!target.checkVisibility({ visibilityProperty: true })) continue;
+				const rect = target.getBoundingClientRect();
+				if (rect.width > 0 && rect.height > 0) return rect;
+			}
 		return null;
 	}
 
