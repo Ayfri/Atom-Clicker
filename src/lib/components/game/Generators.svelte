@@ -13,6 +13,7 @@
 	import { GENERATOR_ICON_NAMES } from '#data/iconNames.js';
 	import { ICONS } from '#data/icons.js';
 	import { RealmTypes } from '#data/realms.js';
+	import { boostLabel } from '#data/worldGenerators.js';
 	import { GENERATOR_COST_MULTIPLIER, OVERDRIVE_COST, OVERDRIVE_PERIOD_MS } from '#lib/constants.js';
 	import { formatNumber } from '#lib/utils.js';
 	import { AmbientField, ELECTRON_FLIGHT } from '#helpers/canvas/AmbientField.js';
@@ -283,7 +284,7 @@
 								title="The worlds you surveyed boost this generator"
 							>
 								<Orbit color="#ff9e7a" size={10} />
-								<span class="text-white/50">+{formatNumber(worlds * 100, 0)}%</span>
+								<span class="text-white/50">{boostLabel(worlds)}</span>
 							</p>
 						{/if}
 						<p class="flex items-center gap-1 whitespace-nowrap text-xs text-white/50">

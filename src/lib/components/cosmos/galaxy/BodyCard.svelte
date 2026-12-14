@@ -6,7 +6,7 @@
 	import { ICONS } from '#data/icons.js';
 	import { GENERATOR_ICON_NAMES } from '#data/iconNames.js';
 	import type { GeneratedBody, GeneratedSystem, WorldArchetype } from '#data/systems.js';
-	import { worldGenerator } from '#data/worldGenerators.js';
+	import { boostLabel, worldGenerator } from '#data/worldGenerators.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -96,7 +96,7 @@
 			<div title={feeds.flavor}>
 				<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Generator</dt>
 				<dd class="flex items-center gap-1 font-semibold text-white">
-					+{formatNumber(feeds.amount * (level + 1) * 100, 0)}%
+					{boostLabel(feeds.amount * (level + 1))}
 					<Icon
 						color="currentColor"
 						size={14}
