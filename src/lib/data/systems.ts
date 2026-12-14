@@ -60,12 +60,15 @@ interface Role {
 	revealedBy: number | null;
 }
 
-/** The list never grows or reorders: the offset draw and the modulo index into it, so any change moves every body's stat. */
+/**
+ * The list never grows or reorders: the offset draw and the modulo index into it, so any change moves every body's stat. No power-up
+ * duration here: a stat that grows with every world surveyed would keep power-ups running back to back across hundreds of systems.
+ */
 export const BOOST_STATS: readonly EffectStat[] = [
 	'click',
 	'generator',
 	'xp_gain',
-	'power_up_duration',
+	'red_light_gain',
 	'electron_gain',
 	'proton_gain',
 	'photon_value',
