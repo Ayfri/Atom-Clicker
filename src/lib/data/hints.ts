@@ -67,12 +67,12 @@ export const familyProgress = () =>
 
 const colonyHere = () => galaxyManager.colonies.find(({ star }) => star === galaxyManager.visiting);
 
-/** Whether the scanner has located a body of the sweep `pass` at the visited star. */
-const locatedBy = (pass: 1 | 2) => {
+/** Whether the first sweep has located a body at the visited star. */
+const planetLocated = () => {
 	const star = galaxyManager.visiting;
 	if (star === null) return false;
 	const { bodies, colony } = generateSystem(STARS_BY_ID[star]);
-	return bodies.some(body => body.index !== colony && passOf(body) === pass && (galaxyManager.locatedAt(star, body.index) ?? Infinity) <= gameManager.tickTime);
+	return bodies.some(body => body.index !== colony && passOf(body) === 1 && (galaxyManager.locatedAt(star, body.index) ?? Infinity) <= gameManager.tickTime);
 };
 
 const realmHint = (realm: RealmType, title: string): Hint => ({
@@ -494,7 +494,7 @@ export const HINTS: Hint[] = [
 		title: COLONY_PIECES[0].name,
 	},
 	{
-		done: () => locatedBy(1),
+		done: () => planetLocated(),
 		id: 'system:scan',
 		placement: 'top',
 		realm: 'system',
@@ -512,7 +512,7 @@ export const HINTS: Hint[] = [
 		id: 'system:survey',
 		placement: 'top',
 		realm: 'system',
-		show: () => locatedBy(1),
+		show: () => planetLocated(),
 		targets: ['[data-hint="system-survey"]', '[data-hint="system-signal"]', '[data-hint="system-bodies"]'],
 		text: 'Tap a signal to send the ship, then hold to survey it. Every body brings Colonists.',
 		title: 'Survey',
@@ -534,18 +534,18 @@ export const HINTS: Hint[] = [
 		realm: 'system',
 		show: () => colonyHere()?.pieces.length === COLONY_PIECES.length - 1,
 		targets: ['[data-hint="system-build"]'],
-		text: `The ${COLONY_PIECES.at(-1)!.name} adds a second sweep for the faint bodies: moons, asteroids, the outer belt and comets.`,
+		text: `The ${COLONY_PIECES.at(-1)!.name} hears the faint bodies: once every planet is surveyed, launch a deep scan for moons, asteroids, the outer belt and comets.`,
 		title: COLONY_PIECES.at(-1)!.name,
 	},
 	{
-		done: () => locatedBy(2),
+		done: () => colonyHere()?.deepScanAt !== undefined,
 		id: 'system:deep-scan',
 		placement: 'top',
 		realm: 'system',
-		show: () => colonyHere()?.pieces.length === COLONY_PIECES.length,
-		targets: ['[data-hint="system-build"]'],
-		text: 'The Comms mast sweeps again for faint bodies: moons, asteroids, comets.',
-		title: 'Second sweep',
+		show: () => galaxyManager.visiting !== null && galaxyManager.deepScanReady(galaxyManager.visiting, gameManager.tickTime),
+		targets: ['[data-hint="system-deep-scan"]'],
+		text: 'Every planet is surveyed. Launch a deep scan to find the faint bodies: moons, asteroids, comets.',
+		title: 'Deep scan',
 	},
 	{
 		done: () => galaxyManager.sunFound.length > 0,
