@@ -18,6 +18,13 @@ const MIN_TAP = 0.2;
 const LEADER_START = 6;
 const LEADER_MIN = 8;
 
+/** A copy of `old` with room for `length` entries, so the points collected before a growth survive it. */
+const grown = <T extends Float64Array | Int32Array | Uint8Array>(old: T, length: number): T => {
+	const next = new (old.constructor as new (length: number) => T)(length);
+	next.set(old);
+	return next;
+};
+
 interface CanvasSize {
 	height: number;
 	width: number;
@@ -114,7 +121,11 @@ export class SignalLabels {
 				sumY += this.#ys[slot];
 			}
 			if (members > 1) this.#cluster(group, edge, sumX / members, sumY / members, members, count, halfDiagonal);
-			else this.#single(this.#firsts[group], edge);
+			else {
+				/** The cluster element of this slot may still show a group from an earlier frame. */
+				this.#hide(this.clusters[group], this.clusterLines[group]);
+				this.#single(this.#firsts[group], edge);
+			}
 		}
 		for (let group = groups; group < this.#shownClusters; group++) this.#hide(this.clusters[group], this.clusterLines[group]);
 		this.#shownClusters = groups;
@@ -202,13 +213,13 @@ export class SignalLabels {
 	#fit(size: number) {
 		if (this.#ids.length >= size) return;
 		const length = Math.max(size, 2 * this.#ids.length);
-		this.#angles = new Float64Array(length);
-		this.#edges = new Uint8Array(length);
-		this.#firsts = new Int32Array(length);
-		this.#groupOf = new Int32Array(length);
-		this.#ids = new Int32Array(length);
-		this.#xs = new Float64Array(length);
-		this.#ys = new Float64Array(length);
+		this.#angles = grown(this.#angles, length);
+		this.#edges = grown(this.#edges, length);
+		this.#firsts = grown(this.#firsts, length);
+		this.#groupOf = grown(this.#groupOf, length);
+		this.#ids = grown(this.#ids, length);
+		this.#xs = grown(this.#xs, length);
+		this.#ys = grown(this.#ys, length);
 	}
 
 	/** `visibility: hidden` also takes the label out of the tab order and the accessibility tree. */
