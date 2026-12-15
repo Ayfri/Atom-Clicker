@@ -156,7 +156,7 @@ export const GOALS: Goal[] = [
 	},
 	/** The tiers come with the Lead and absorbers a player identifies, hafnium before the first colony and europium oxide around it. */
 	{ done: () => radiationManager.rods === TOP_RODS, id: 'radiation:rods', side: true, step: rodsStep, title: 'Control rods' },
-	{ done: () => galaxyManager.shields.includes('flare_1'), id: 'galaxy:shield', step: shieldStep, title: 'Flare shield I' },
+	{ done: () => galaxyManager.shields.includes('flare_1'), id: 'galaxy:shield', step: () => shieldStep('flare_1'), title: 'Flare shield I' },
 	/** The shield widens the reach, so the stars it adds are part of the goal: it never reads done before the shield and never comes back. */
 	{ done: () => galaxyManager.shields.includes('flare_1') && allSettled(), id: 'galaxy:colonies', step: colonyStep, title: 'Every reachable star' },
 	{
@@ -178,6 +178,19 @@ export const GOALS: Goal[] = [
 	},
 	/** After the whole sky and the Table, which are side goals: whichever the player finishes first, the drive never moves the goal back. */
 	{ done: () => galaxyManager.drives.includes('daedalus'), id: 'galaxy:daedalus', step: daedalusStep, title: 'Daedalus drive' },
+	/**
+	 * One goal for the whole ladder, its step names the next shield: a player may fit them in any order, so one main goal per shield could pass a
+	 * later one first. It needs the drive too, so a ladder finished first never passes the drive's goal.
+	 */
+	{
+		done: () => galaxyManager.drives.includes('daedalus') && galaxyManager.nextShield === undefined,
+		id: 'galaxy:shields',
+		step: () => {
+			const shield = galaxyManager.nextShield;
+			return shield ? shieldStep(shield) : daedalusStep();
+		},
+		title: 'Every kind of star',
+	},
 	{ done: () => false, id: 'end', step: () => ({ label: 'More of the universe is on its way' }), title: 'Everything found' },
 ];
 

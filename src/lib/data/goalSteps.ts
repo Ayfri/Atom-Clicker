@@ -6,8 +6,8 @@ import { RealmTypes, type RealmType } from '#data/realms.js';
 import { reactorCeiling, RODS_ELEMENT } from '#data/rods.js';
 import { CHAINS, FORGED_BY, SITES, type SiteId } from '#data/sites.js';
 import { SKILL_UPGRADES } from '#data/skillTree.js';
-import { NEARBY_STARS, STARS_BY_ID } from '#data/stars.js';
-import { CHARTS_NEEDED, COLONY_PIECES, DRIVES, flightLeft, hasGasGiant, PAID_PARTS, PART_IDS, SHIELD_HOLD_MS, SHIELDS } from '#data/starship.js';
+import { STARS_BY_ID } from '#data/stars.js';
+import { CHARTS_NEEDED, COLONY_PIECES, DRIVES, flightLeft, hasGasGiant, PAID_PARTS, PART_IDS, SHIELD_HOLD_MS, type ShieldId, SHIELDS } from '#data/starship.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -171,7 +171,7 @@ export function flightStep(): GoalStep {
 	if (flight) return flyingStep(flight);
 	if (visiting !== null && !colonyAt(visiting)) return { label: `Found a colony at ${STARS_BY_ID[visiting].name}`, place: SKY };
 	const target = frontier.find(star => !colonyAt(star));
-	return target ? { label: `Launch toward ${STARS_BY_ID[target].name}`, place: 'map' } : shieldStep();
+	return target ? { label: `Launch toward ${STARS_BY_ID[target].name}`, place: 'map' } : shieldStep(galaxyManager.nextShield ?? 'flare_1');
 }
 
 /** The first colony not settled. Only paying a piece needs the ship parked there: a piece builds and a finished colony settles wherever the ship is. */
@@ -228,33 +228,37 @@ export function rodsStep(): GoalStep {
 	};
 }
 
-/** A gas giant surveyed fuels it, then its Colonists come from new colonies, at stars measured from the map once the reachable ones are settled. */
+/**
+ * Colonists come from founding, settling and surveying: a colony to carry on or a star to reach first, then a star to measure once the reachable
+ * ones are settled, then the bodies left. A colony step never falls back here, so the two never loop.
+ */
+function colonistsStep(target: number): GoalStep {
+	const progress: GoalProgress = { current: currenciesManager.getAmount(CurrenciesTypes.COLONISTS), currency: CurrenciesTypes.COLONISTS, target };
+	if (galaxyManager.colonies.some(({ settled }) => !settled) || galaxyManager.frontier.some(star => !colonyAt(star))) return { ...colonyStep(), progress };
+	return { ...(galaxyManager.canWidenFrontier ? { label: 'Measure a star near a colony', place: 'map' as const } : atColonyStep('Tap a signal, send the ship, hold to survey')), progress };
+}
+
+/** A gas giant surveyed fuels it, then its Colonists. */
 export function daedalusStep(): GoalStep {
 	const { name, price } = DRIVES.daedalus;
 	if (!hasGasGiant(galaxyManager.surveyed)) return atColonyStep('Survey a gas giant for its helium 3');
-	const colonists = currenciesManager.getAmount(CurrenciesTypes.COLONISTS);
-	const progress: GoalProgress = { current: colonists, currency: CurrenciesTypes.COLONISTS, target: price };
-	if (colonists >= price) return { label: `Fit ${name}`, place: 'ship', progress };
-	const measurable = NEARBY_STARS.some(({ id, kind }) => galaxyManager.supportedKinds.includes(kind) && galaxyManager.measurable(id));
-	return { ...(measurable ? { label: 'Measure a star near a colony', place: 'map' as const } : colonyStep()), progress };
+	const step = colonistsStep(price);
+	return currenciesManager.getAmount(CurrenciesTypes.COLONISTS) < price ? step : { ...step, label: `Fit ${name}`, place: 'ship' };
 }
 
-export function shieldStep(): GoalStep {
-	const shield = SHIELDS.flare_1;
+export function shieldStep(id: ShieldId): GoalStep {
+	const shield = SHIELDS[id];
 	if (!periodicManager.identifiedSet.has(shield.element)) return elementStep(shield.element);
 	if (reactorCeiling(radiationManager.rods) < shield.cpm) return rodsStep();
 	const place: GoalPlace = { realm: RealmTypes.RADIATION };
 	const { currentCpm, maxCpm } = radiationManager;
 	if (maxCpm < shield.cpm) return { label: 'Raise the reactor cap with its upgrades', place, progress: { current: maxCpm, target: shield.cpm, unit: CPM } };
-	if (!galaxyManager.tested.includes('flare_1')) {
+	/** The earlier shields are fitted, so tested: this one is the shield the reactor tests now. */
+	if (!galaxyManager.tested.includes(id)) {
 		const label = `Hold ${formatNumber(shield.cpm, 0)} ${CPM} for ${SHIELD_HOLD_MS / 60_000} minute`;
 		const progress = currentCpm >= shield.cpm ? { leftMs: SHIELD_HOLD_MS - galaxyManager.heldMs, totalMs: SHIELD_HOLD_MS } : { current: currentCpm, target: shield.cpm, unit: CPM };
 		return { label, place, progress };
 	}
-	const colonists = currenciesManager.getAmount(CurrenciesTypes.COLONISTS);
-	const progress: GoalProgress = { current: colonists, currency: CurrenciesTypes.COLONISTS, target: shield.colonists };
-	if (colonists >= shield.colonists) return { label: `Fit ${shield.name}`, place: 'ship', progress };
-	/** Colonists come from founding, settling and surveying. A colony to carry on or a star to reach leads to `colonyStep`, which then never falls back here. */
-	const colonyWork = galaxyManager.colonies.some(({ settled }) => !settled) || galaxyManager.frontier.some(star => !colonyAt(star));
-	return { ...(colonyWork ? colonyStep() : atColonyStep('Tap a signal, send the ship, hold to survey')), progress };
+	const step = colonistsStep(shield.colonists);
+	return currenciesManager.getAmount(CurrenciesTypes.COLONISTS) < shield.colonists ? step : { ...step, label: `Fit ${shield.name}`, place: 'ship' };
 }

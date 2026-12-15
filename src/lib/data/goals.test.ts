@@ -5,7 +5,7 @@ import { ELEMENT_COUNT, ELEMENTS, zs } from '#data/elements.js';
 import { elementStep, skillStep } from '#data/goalSteps.js';
 import { currentGoal, type Goal, GOALS } from '#data/goals.js';
 import { SKILL_UPGRADES } from '#data/skillTree.js';
-import { PAID_PART_IDS, PAID_PARTS, SHIELD_HOLD_MS, SHIELDS, SHIPYARD_ELEMENTS, STAR_CHART_TARGETS } from '#data/starship.js';
+import { PAID_PART_IDS, PAID_PARTS, SHIELD_HOLD_MS, SHIELD_IDS, SHIELDS, SHIPYARD_ELEMENTS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -88,12 +88,13 @@ describe('currentGoal', () => {
 		let furthest = 0;
 		const timeline = [
 			...ids.slice(0, ids.indexOf('galaxy:colony')),
-			...['galaxy:colony', 'radiation:rods', 'galaxy:settle', 'galaxy:survey', 'galaxy:shield', 'galaxy:colonies', 'cosmos:sky', 'table:all', 'galaxy:daedalus'],
+			...['galaxy:colony', 'radiation:rods', 'galaxy:settle', 'galaxy:survey', 'galaxy:shield', 'galaxy:colonies', 'cosmos:sky', 'table:all', 'galaxy:daedalus', 'galaxy:shields'],
 		];
 		const expected: Record<string, string> = {
 			'galaxy:colonies': 'cosmos:sky',
 			'galaxy:colony': 'galaxy:settle',
-			'galaxy:daedalus': 'end',
+			'galaxy:daedalus': 'galaxy:shields',
+			'galaxy:shields': 'end',
 			'galaxy:settle': 'galaxy:survey',
 			'galaxy:shield': 'galaxy:colonies',
 			'galaxy:survey': 'galaxy:body-study',
@@ -265,6 +266,23 @@ describe('shield goal', () => {
 		expect(goal.step()).toMatchObject({ label: expect.stringContaining('Fly back to'), progress: colonists });
 		currenciesManager.add(CurrenciesTypes.COLONISTS, SHIELDS.flare_1.colonists);
 		expect(goal.step()).toMatchObject({ label: 'Fit Flare shield I', place: 'ship' });
+	});
+
+	test('after Daedalus, the ladder names the next shield to test, then its Colonists, until every kind of star is shielded', () => {
+		const goal = GOALS.find(({ id }) => id === 'galaxy:shields')!;
+		periodicManager.identified = [...new Set([...PART_ELEMENTS, ...HALOGENS, ...zs('Pb'), ...zs('B')])];
+		radiationManager.rods = 4;
+		floodReactor();
+		galaxyManager.tested = ['flare_1'];
+		galaxyManager.shields = ['flare_1'];
+		expect(goal.step().label).toContain('Hold 300K CPM');
+		galaxyManager.tested = ['flare_1', 'flare_2'];
+		currenciesManager.add(CurrenciesTypes.COLONISTS, SHIELDS.flare_2.colonists);
+		expect(goal.step()).toMatchObject({ label: 'Fit Flare shield II', place: 'ship' });
+		galaxyManager.shields = [...SHIELD_IDS];
+		expect(goal.done()).toBe(false);
+		galaxyManager.drives = ['daedalus'];
+		expect(goal.done()).toBe(true);
 	});
 });
 
