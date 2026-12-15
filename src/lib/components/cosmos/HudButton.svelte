@@ -7,15 +7,18 @@
 
 	export interface HudButtonProps extends HTMLButtonAttributes {
 		active?: boolean;
-		badge?: number;
 		icon: Component<{ class?: string; size?: number }>;
 		label: string;
 		labelled?: 'always' | 'md';
+		/** Something waits behind the button: the game's notification dot sits on its icon. */
+		notification?: boolean;
 	}
 </script>
 
 <script lang="ts">
-	let { active = false, badge = 0, class: className, icon: Icon, label, labelled, ...rest }: HudButtonProps = $props();
+	import NotificationDot from '#components/ui/NotificationDot.svelte';
+
+	let { active = false, class: className, icon: Icon, label, labelled, notification = false, ...rest }: HudButtonProps = $props();
 </script>
 
 <button
@@ -31,11 +34,13 @@
 	type="button"
 	{...rest}
 >
-	<Icon size={18} />
+	<NotificationDot
+		class="relative flex"
+		hasNotification={notification}
+	>
+		<Icon size={18} />
+	</NotificationDot>
 	{#if labelled}
 		<span class={labelled === 'md' ? 'max-md:hidden' : undefined}>{label}</span>
-	{/if}
-	{#if badge > 0}
-		<span class="absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-amber-300 px-1 text-[10px] font-black text-cosmos-sky">{badge}</span>
 	{/if}
 </button>

@@ -14,6 +14,7 @@ import {
 	colonyWeight,
 	crossingOf,
 	deepScanReadyAt,
+	DRIVE_IDS,
 	type DriveId,
 	DRIVES,
 	firstCrossing,
@@ -322,13 +323,21 @@ class GalaxyManager {
 		return SHIELD_IDS.find(id => !this.shields.includes(id));
 	}
 
-	buyShield(id: ShieldId): boolean {
+	canBuyShield(id: ShieldId): boolean {
 		const { colonists, element } = SHIELDS[id];
-		if (this.shields.includes(id) || !this.tested.includes(id) || !periodicManager.identifiedSet.has(element)) return false;
-		if (currenciesManager.getAmount(CurrenciesTypes.COLONISTS) < colonists) return false;
-		currenciesManager.remove(CurrenciesTypes.COLONISTS, colonists);
+		return !this.shields.includes(id) && this.tested.includes(id) && periodicManager.identifiedSet.has(element) && currenciesManager.getAmount(CurrenciesTypes.COLONISTS) >= colonists;
+	}
+
+	buyShield(id: ShieldId): boolean {
+		if (!this.canBuyShield(id)) return false;
+		currenciesManager.remove(CurrenciesTypes.COLONISTS, SHIELDS[id].colonists);
 		this.shields = [...this.shields, id];
 		return true;
+	}
+
+	/** The drives and shields the player can buy right now, for the Starship button's dot and the toast that announces each. */
+	get buyableUpgrades(): (DriveId | ShieldId)[] {
+		return [...DRIVE_IDS.filter(id => this.canBuyDrive(id)), ...SHIELD_IDS.filter(id => this.canBuyShield(id))];
 	}
 
 	canLaunch(starId: string): boolean {

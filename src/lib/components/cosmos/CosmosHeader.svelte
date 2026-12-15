@@ -136,6 +136,7 @@
 						icon={Rocket}
 						label="Starship"
 						labelled="md"
+						notification={galaxyManager.buyableUpgrades.length > 0}
 						onclick={() => {
 							realmManager.cosmosPanel = shipOpen ? null : 'ship';
 							settingsOpen = false;
@@ -171,11 +172,11 @@
 					in:reveal
 				>
 					<HudButton
-						badge={periodicManager.ready.length}
 						data-hint="cosmos-table"
 						icon={FlaskRound}
 						label="Table"
 						labelled="md"
+						notification={periodicManager.ready.length > 0}
 						onclick={() => {
 							realmManager.openTable();
 							settingsOpen = false;

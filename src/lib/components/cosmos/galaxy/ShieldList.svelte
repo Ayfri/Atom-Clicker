@@ -20,8 +20,11 @@
 		return untrack(() => radiationManager.currentCpm);
 	});
 
-	/** The fitted shields and the next one: all six at once read the same reactor test five times, right as the ship is finished. */
-	const shown = $derived(SHIELD_IDS.filter(id => galaxyManager.shields.includes(id) || id === galaxyManager.nextShield));
+	/**
+	 * The fitted shields, the next one and any the toasts announce as buyable: all six at once read the same reactor test five times, right as the
+	 * ship is finished.
+	 */
+	const shown = $derived(SHIELD_IDS.filter(id => galaxyManager.shields.includes(id) || id === galaxyManager.nextShield || galaxyManager.canBuyShield(id)));
 </script>
 
 {#snippet kind(id: StarKind)}

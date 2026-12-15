@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ELEMENTS } from '#data/elements.js';
 	import { STARS_BY_ID } from '#data/stars.js';
-	import { PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIPYARD_ELEMENTS } from '#data/starship.js';
+	import { type DriveId, DRIVES, isDriveId, PAID_PART_IDS, PAID_PARTS, type PaidPartId, type ShieldId, SHIELDS, SHIPYARD_ELEMENTS } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
@@ -19,6 +19,8 @@
 	}
 
 	let buildableBefore = new Set<PaidPartId>();
+	let buyableUpgrades = new Set<DriveId | ShieldId>();
+	let upgradeLoads = -1;
 	let landedBefore = untrack(() => galaxyManager.landed);
 	let loadsBefore = -1;
 	let wasUnlocked = false;
@@ -53,6 +55,24 @@
 				icon: Rocket,
 				message: 'Every element it needs is identified.',
 				title: `${PAID_PARTS[id].name} can be built`,
+			});
+		}
+	});
+
+	/** Announces each drive or shield the moment it can be bought, the Starship button keeps its dot while any is left. A load is no news. */
+	$effect(() => {
+		const buyable = new Set(galaxyManager.buyableUpgrades);
+		const { loads } = periodicManager;
+		const fresh = loads === upgradeLoads ? [...buyable].filter(id => !buyableUpgrades.has(id)) : [];
+		buyableUpgrades = buyable;
+		upgradeLoads = loads;
+		for (const id of fresh) {
+			toastStore.info({
+				action: () => visit('ship'),
+				actionLabel: 'Open the shipyard',
+				icon: Rocket,
+				message: isDriveId(id) ? `The ${DRIVES[id].title.toLowerCase()} is in reach with your Colonists.` : 'The test held and your Colonists cover it.',
+				title: isDriveId(id) ? `${DRIVES[id].name} drive can be bought` : `${SHIELDS[id].name} can be fitted`,
 			});
 		}
 	});
