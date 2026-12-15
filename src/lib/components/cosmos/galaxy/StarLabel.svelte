@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { type NearbyStar, STAR_KINDS, starColor, starDistance } from '#data/stars.js';
-	import { flightLeft, flightProgress, SUPPORTED_BY_HULL } from '#data/starship.js';
+	import { flightLeft, SUPPORTED_BY_HULL } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { formatDuration } from '#lib/utils.js';
+	import { flightBar } from '#components/cosmos/galaxy/flightBar.js';
 	import { Rocket } from '@lucide/svelte';
 
 	interface Props {
@@ -39,7 +40,7 @@
 		<span class="h-0.5 overflow-hidden rounded-full bg-white/10">
 			<span
 				class="block h-full origin-left bg-cosmos-workshop"
-				style:transform="scaleX({flightProgress(flight, gameManager.tickTime)})"
+				{@attach flightBar(flight)}
 			></span>
 		</span>
 	{:else if galaxyManager.flight === null && galaxyManager.location === star.id}

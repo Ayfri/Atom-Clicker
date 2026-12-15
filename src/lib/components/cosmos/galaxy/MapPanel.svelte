@@ -5,7 +5,6 @@
 	import { type MapStar, StarMap } from '#helpers/canvas/StarMap.js';
 	import { cosmosFx } from '#helpers/cosmosFx.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
-	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { ui } from '#stores/ui.svelte.js';
@@ -294,8 +293,8 @@
 		>
 			{#if galaxyManager.flight}
 				<FlightPanel
+					active={!realmManager.tableOpen && ui.activeModal === null}
 					flight={galaxyManager.flight}
-					now={gameManager.tickTime}
 					onClose={close}
 				/>
 			{:else if phase === 'arrive'}

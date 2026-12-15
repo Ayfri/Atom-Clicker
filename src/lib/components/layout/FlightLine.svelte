@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { STARS_BY_ID } from '#data/stars.js';
-	import { flightLeft, flightProgress } from '#data/starship.js';
+	import { flightLeft } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { formatDuration } from '#lib/utils.js';
 	import { mobile } from '#stores/ui.svelte.js';
+	import { flightBar } from '#components/cosmos/galaxy/flightBar.js';
 	import { Rocket } from '@lucide/svelte';
 </script>
 
@@ -22,7 +23,7 @@
 		<div class="h-0.5 bg-white/10">
 			<div
 				class="h-full origin-left bg-cosmos-workshop"
-				style:transform="scaleX({flightProgress(flight, gameManager.tickTime)})"
+				{@attach flightBar(flight)}
 			></div>
 		</div>
 		{#if !mobile.current}

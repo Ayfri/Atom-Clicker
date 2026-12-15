@@ -2,20 +2,33 @@
 	import { STARS_BY_ID, starDistance } from '#data/stars.js';
 	import { flightLeft, flightProgress } from '#data/starship.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import type { GalaxyFlight } from '#lib/types/game.js';
 	import { formatDuration } from '#lib/utils.js';
+	import { flightBar } from '#components/cosmos/galaxy/flightBar.js';
 
 	interface Props {
+		/** The panel is on screen: off it, the frame clock stops. */
+		active: boolean;
 		flight: GalaxyFlight;
-		/** Game clock of the last 1 s tick: the panel follows the tick and never a frame loop. */
-		now: number;
 		onClose: () => void;
 	}
 
-	let { flight, now, onClose }: Props = $props();
+	let { active, flight, onClose }: Props = $props();
+
+	/** Ten reads a second, the grain of the last digit below: a frame loop would force a full frame every vsync under reduced motion, where the warp stands still. */
+	let now = $state(Date.now());
+
+	$effect(() => {
+		if (!active) return;
+		const timer = setInterval(() => (now = Date.now()), 100);
+		return () => clearInterval(timer);
+	});
 
 	const left = $derived(flightLeft(flight, now));
 	const total = $derived(starDistance(flight.from, flight.to));
+	/** Enough decimals for the last digit to turn about ten times a second: 2 on a 45 s hop, 5 on a 6 h Orion flight. */
+	const decimals = $derived(clamp(Math.ceil(-Math.log10((total / Math.max(1, flight.arrivesAt - flight.departedAt)) * 100)), 1, 6));
 	const arrival = $derived(new Date(flight.arrivesAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
 </script>
 
@@ -31,10 +44,10 @@
 	<div class="mt-2 h-0.5 bg-white/10">
 		<div
 			class="h-full origin-left bg-cosmos-reticle"
-			style:transform="scaleX({flightProgress(flight, now)})"
+			{@attach flightBar(flight)}
 		></div>
 	</div>
-	<p class="mt-1 font-mono text-xs text-white/60">{(flightProgress(flight, now) * total).toFixed(1)} of {total.toFixed(1)} ly covered</p>
+	<p class="mt-1 font-mono text-xs text-white/60 tabular-nums">{(flightProgress(flight, now) * total).toFixed(decimals)} of {total.toFixed(1)} ly covered</p>
 
 	<div class="mt-3 flex items-end justify-between gap-3">
 		<p class="text-xs text-white/60">Everything at home keeps running during the flight.</p>

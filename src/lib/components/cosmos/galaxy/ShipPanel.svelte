@@ -8,7 +8,6 @@
 		CHARTS_PART,
 		flightLabel,
 		flightLeft,
-		flightProgress,
 		PAID_PARTS,
 		type PaidPartId,
 		PART_IDS,
@@ -23,6 +22,7 @@
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import DriveList from '#components/cosmos/galaxy/DriveList.svelte';
+	import { flightBar } from '#components/cosmos/galaxy/flightBar.js';
 	import ShieldList from '#components/cosmos/galaxy/ShieldList.svelte';
 	import { Antenna, Atom, BatteryCharging, BedDouble, Check, Clock, Cpu, Crosshair, Disc, Flame, Hammer, HeartPulse, Lock, Map as MapIcon, Network, Radiation, Shield, ShieldHalf, Telescope, Thermometer, X, Zap } from '@lucide/svelte';
 	import { onMount } from 'svelte';
@@ -457,7 +457,7 @@
 			>
 				<span
 					class="block h-full origin-left bg-cosmos-workshop"
-					style:transform="scaleX({flightProgress(flight, now)})"
+					{@attach flightBar(flight)}
 				></span>
 			</span>
 		{:else if galaxyManager.home}
