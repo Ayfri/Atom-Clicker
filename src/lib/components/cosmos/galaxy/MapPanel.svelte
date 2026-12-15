@@ -17,10 +17,12 @@
 	import { MediaQuery } from 'svelte/reactivity';
 
 	interface Props {
+		/** The star whose scene is built behind the panel, null while one builds. A failed build counts as built, so an arrival never waits on it. */
+		builtStar: string | null;
 		onClose: () => void;
 	}
 
-	let { onClose }: Props = $props();
+	let { builtStar, onClose }: Props = $props();
 
 	/** Fades between screens, so the map, the flight screen and the scene behind never cut into each other. */
 	const FADE_MS = 400;
@@ -62,6 +64,11 @@
 
 	/** The map gives way to the flight screen for the whole flight, and for the arrival run that follows it. */
 	const showFlight = $derived(galaxyManager.flight !== null || phase !== null);
+	/**
+	 * The drop out of warp waits for the destination's scene, which builds behind the panel once the ship lands: the warp cruises meanwhile,
+	 * so the panel never opens on a scene still compiling. A boolean, so a scene rebuilt during the departure run never restarts it.
+	 */
+	const holding = $derived(phase === 'arrive' && builtStar !== (arrival ?? galaxyManager.location));
 
 	function lookOf(star: NearbyStar): MapStar['look'] {
 		if (star.id === 'sol') return 'home';
@@ -174,12 +181,13 @@
 	$effect(() => {
 		const instance = hyperspace;
 		const kind = phase;
+		const held = holding;
 		if (!instance) return;
 		untrack(() => {
 			const color = starColor(STARS_BY_ID[galaxyManager.flight?.to ?? arrival ?? galaxyManager.location]);
 			/** Without a flight, the end of a run hands back to the map, which unmounts this canvas: nothing is left to cruise. */
-			if (kind === null) {
-				if (galaxyManager.flight) instance.cruise(color);
+			if (kind === null || held) {
+				if (galaxyManager.flight || held) instance.cruise(color);
 				return;
 			}
 			instance.play(kind, color, () => {

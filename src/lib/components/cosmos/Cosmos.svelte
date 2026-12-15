@@ -563,6 +563,7 @@
 		{#if mapOpen}
 			<MapPanel
 				bind:this={mapPanel}
+				builtStar={failure ? galaxyManager.location : (system?.star ?? (scene ? 'sol' : null))}
 				onClose={() => (realmManager.cosmosPanel = null)}
 			/>
 		{/if}
