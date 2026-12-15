@@ -46,6 +46,7 @@ export class SceneStage {
 	readonly #listeners = new AbortController();
 	readonly #pipeline: RenderPipeline;
 	readonly #resize: ResizeObserver;
+	readonly #scenePass: ReturnType<typeof pass>;
 	readonly #withBloom: Node;
 	readonly #withoutBloom: Node;
 
@@ -64,12 +65,22 @@ export class SceneStage {
 		this.#canvas = canvas;
 		this.renderer = renderer;
 		this.backend = 'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL 2';
-		const sceneColor = pass(this.scene, this.camera).getTextureNode('output');
+		this.#scenePass = pass(this.scene, this.camera);
+		const sceneColor = this.#scenePass.getTextureNode('output');
 		this.bloom = bloom(sceneColor, BLOOM_STRENGTH, 0.3, 1);
 		this.#withoutBloom = sceneColor;
 		this.#withBloom = sceneColor.add(this.bloom);
 		this.#pipeline = new RenderPipeline(renderer, this.#withBloom);
 		this.#resize = new ResizeObserver(onResize);
+	}
+
+	/**
+	 * Compiles the pipelines of every object the scene draws without blocking: three builds them asynchronously and yields on a time budget,
+	 * where a first `render` compiles them all in one task (seconds for a star system). Call it after one `draw`, whose pass setup picks the
+	 * reversed float depth the pipelines are keyed on, and before the loop runs, since the pass keeps its render target set while it yields.
+	 */
+	compile() {
+		return this.#scenePass.compileAsync(this.renderer);
 	}
 
 	dispose() {

@@ -130,11 +130,17 @@ export class WorldBaker {
 		this.#scene.add(this.#mesh);
 	}
 
-	/** Bakes each archetype once at 16x8 and awaits a 1x1 readback, so a later bake never waits on a shader and each compile is its own task. */
+	/**
+	 * Compiles each archetype's bake asynchronously (three yields on a time budget), so neither the compile nor a later bake blocks a frame.
+	 * Only the compile's first synchronous step reads the render target, so it is never left set while the scene draws a frame meanwhile.
+	 */
 	async compile(archetypes: Iterable<WorldArchetype>) {
 		for (const archetype of archetypes) {
-			const target = this.#render(archetype, worldParams(archetype, 0), 16);
-			await this.#renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1);
+			const target = this.#prepare(archetype, worldParams(archetype, 0), 16);
+			this.#renderer.setRenderTarget(target);
+			const compiled = this.#renderer.compileAsync(this.#scene, this.#camera);
+			this.#renderer.setRenderTarget(null);
+			await compiled;
 			target.dispose();
 		}
 	}
@@ -142,12 +148,16 @@ export class WorldBaker {
 	/** The caller owns the target. Mipmaps keep a noisy map from shimmering on a spinning small planet, for a third more memory. */
 	bake(archetype: WorldArchetype, params: WorldParams, width: number) {
 		const start = performance.now();
-		const target = this.#render(archetype, params, width);
+		const target = this.#prepare(archetype, params, width);
+		this.#renderer.setRenderTarget(target);
+		this.#renderer.render(this.#scene, this.#camera);
+		this.#renderer.setRenderTarget(null);
 		perfTracker.track('cosmos:system-bake', start);
 		return target;
 	}
 
-	#render(archetype: WorldArchetype, { colors: [c0, c1, c2], knobs: [a, b, c, d], offset: [x, y, z] }: WorldParams, width: number) {
+	/** A target for the bake, with the archetype's material and uniforms set. */
+	#prepare(archetype: WorldArchetype, { colors: [c0, c1, c2], knobs: [a, b, c, d], offset: [x, y, z] }: WorldParams, width: number) {
 		const target = new RenderTarget(width, width / 2, { depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
 		target.texture.colorSpace = SRGBColorSpace;
 		target.texture.wrapS = RepeatWrapping;
@@ -163,9 +173,6 @@ export class WorldBaker {
 		uniforms.offset.value.set(x, y, z);
 		grainStrength.value = MathUtils.clamp(width / WORLD_WIDTH.low - 1, 0, 1);
 		this.#mesh.material = this.#materialOf(archetype);
-		this.#renderer.setRenderTarget(target);
-		this.#renderer.render(this.#scene, this.#camera);
-		this.#renderer.setRenderTarget(null);
 		return target;
 	}
 

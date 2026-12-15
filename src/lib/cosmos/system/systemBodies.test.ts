@@ -11,7 +11,7 @@ import { BakeQueue } from './bakeQueue.js';
 import { SystemBodies } from './systemBodies.js';
 
 const system = generateSystem(STARS_BY_ID.tau_ceti);
-const renderer = { readRenderTargetPixelsAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
+const renderer = { compileAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
 const rect = { height: 600, left: 0, top: 0, width: 800 };
 const SIGNAL = system.bodies.findIndex(({ index, kind }) => index !== system.colony && kind === 'planet');
 

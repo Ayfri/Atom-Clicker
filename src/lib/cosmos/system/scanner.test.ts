@@ -12,7 +12,7 @@ import { parkingSpot, type RouteClock } from './shipRoute.js';
 import { SystemBodies } from './systemBodies.js';
 
 const system = generateSystem(STARS_BY_ID.tau_ceti);
-const renderer = { readRenderTargetPixelsAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
+const renderer = { compileAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
 const START = Date.UTC(2026, 10, 24, 9, 30);
 const camera = new PerspectiveCamera(50, 1, 0.05, 1e5);
 camera.position.set(0, 100, 100);

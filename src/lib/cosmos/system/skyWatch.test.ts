@@ -7,7 +7,7 @@ import { BakeQueue } from './bakeQueue.js';
 import { SkyWatch } from './skyWatch.js';
 import { SystemBodies } from './systemBodies.js';
 
-const renderer = { readRenderTargetPixelsAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
+const renderer = { compileAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
 
 /** Directions all over the sphere, golden-angle spaced. */
 const directions = Array.from({ length: 60 }, (_, i) => {

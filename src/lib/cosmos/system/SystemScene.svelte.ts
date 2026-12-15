@@ -228,8 +228,8 @@ export class SystemScene {
 	}
 
 	/**
-	 * The first bake of every archetype starts at once and is not awaited: it runs while the arrival run covers the scene, and the bake
-	 * queue waits for it (a cold compile takes about four seconds per system on a desktop). A build that throws frees what it holds.
+	 * The first bake of every archetype starts once the scene compiled and is not awaited: it runs while the arrival run covers the scene, and
+	 * the bake queue waits for it (a cold compile takes about four seconds per system on a desktop). A build that throws frees what it holds.
 	 */
 	static async create(canvas: HTMLCanvasElement, options: SystemOptions) {
 		const renderer = createRenderer(canvas, { forceWebGL: options.webgl });
@@ -238,6 +238,10 @@ export class SystemScene {
 			const [sunMasks, milkyWay] = await Promise.all([loadSurface('sun').catch(() => null), loadSurface('sky').catch(() => null), renderer.init()]);
 			const built = new SystemScene(canvas, renderer, options, sunMasks, milkyWay);
 			scene = built;
+			/** Splits the build and the first render into two tasks, queueing the render behind the timers that came due. */
+			await new Promise<void>(resolve => setTimeout(resolve, 1));
+			await built.#compileHidden();
+			/** Only now: a tab shown again during the compile would start the loop, which draws into the pass target the compile holds. */
 			built.stage.listen({
 				down: built.#onPointerDown,
 				frame: built.#frame,
@@ -246,10 +250,8 @@ export class SystemScene {
 				visibility: built.#onVisibility,
 				wheel: built.#onWheel,
 			});
+			/** After the scene's compile, which keeps its pass's render target set while it yields: a bake compiled meanwhile would draw into it. */
 			built.#bakes.compile();
-			/** Splits the build and the first render into two tasks, queueing the render behind the timers that came due. */
-			await new Promise<void>(resolve => setTimeout(resolve, 1));
-			built.#compileHidden();
 			built.stage.run(true);
 			return built;
 		} catch (error) {
@@ -548,8 +550,12 @@ export class SystemScene {
 		perfTracker.track('canvas:system', start);
 	};
 
-	/** Renders one frame with every hidden body, orbit line, signal and the trip line drawn and never culled, so a survey or a trip never stalls on a shader compile. */
-	#compileHidden() {
+	/**
+	 * Compiles every hidden body, orbit line, signal and the trip line, never culled, so a survey or a trip never stalls on a shader compile.
+	 * It runs while the map's arrival run plays: a first frame with the scene hidden only compiles the bloom and output passes, then the
+	 * scene's own pipelines compile asynchronously and the warp keeps moving.
+	 */
+	async #compileHidden() {
 		const hidden: Object3D[] = [...this.#system.bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#system.signalSprites, this.#signal, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#drive.group, this.#emitter.group, this.#scanner.group, ...(this.#companion ? [this.#companion.sprite] : [])];
 		const states: [Object3D, boolean, boolean][] = [];
 		/** The ship is fully built, so its wireframe stays out: it would compile a shader that is never drawn. */
@@ -559,7 +565,11 @@ export class SystemScene {
 				if (hidden.includes(root)) object.visible = true;
 				object.frustumCulled = false;
 			});
+		const { scene } = this.stage;
+		scene.visible = false;
 		this.#render();
+		scene.visible = true;
+		await this.stage.compile();
 		/** The drive hangs on the ship, which recorded it again already shown: the first record is restored last. */
 		for (const [object, visible, culled] of states.reverse()) {
 			object.visible = visible;

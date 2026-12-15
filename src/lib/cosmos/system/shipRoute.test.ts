@@ -244,7 +244,7 @@ describe('trips in a generated system, whose orbits are inclined', () => {
 	const generated = Object.values(STARS_BY_ID)
 		.map(star => generateSystem(star))
 		.find(({ bodies }) => bodies.some(({ parent }) => parent !== null))!;
-	const renderer = { readRenderTargetPixelsAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
+	const renderer = { compileAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
 
 	test('between any two bodies, the ship leaves from the departure spot and lands on the arrival spot, the arc ending on the preview', () => {
 		const system = new SystemBodies(new Scene(), generated, new BakeQueue(renderer, generated.bodies), 5, [], []);

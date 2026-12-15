@@ -176,6 +176,12 @@ export class CosmosScene {
 			const building = performance.now();
 			const built = new CosmosScene(canvas, renderer, options, maps);
 			scene = built;
+			const constructed = performance.now();
+			/** Build and first render are two tasks (one task blocked 1.3 s at 4x throttle), the 1 ms delay queues the render behind the due timers, 0 runs before them. */
+			await new Promise<void>(resolve => setTimeout(resolve, 1));
+			const compiling = performance.now();
+			await built.#compileHidden();
+			/** Only now: a tab shown again during the compile would start the loop, which draws into the pass target the compile holds. */
 			built.stage.listen({
 				down: built.#onPointerDown,
 				frame: built.#frame,
@@ -184,11 +190,6 @@ export class CosmosScene {
 				visibility: built.#onVisibility,
 				wheel: built.#onWheel,
 			});
-			const constructed = performance.now();
-			/** Build and first render are two tasks (one task blocked 1.3 s at 4x throttle), the 1 ms delay queues the render behind the due timers, 0 runs before them. */
-			await new Promise<void>(resolve => setTimeout(resolve, 1));
-			const compiling = performance.now();
-			built.#compileHidden();
 			performance.measure('cosmos:build', { end: constructed, start: building });
 			performance.measure('cosmos:compile', { start: compiling });
 			performance.measure('cosmos:ready', { start });
@@ -435,14 +436,21 @@ export class CosmosScene {
 		this.stage.setBloom(high && this.#tuning.bloom > 0, observing ? OBSERVE_BLOOM_STRENGTH : BLOOM_STRENGTH);
 	}
 
-	/** One frame with every hidden body (near-zero scale) and the sky depth drawn, so a discovery never stalls on a shader compile. */
-	#compileHidden() {
+	/**
+	 * Compiles every hidden body (near-zero scale) and the sky depth, so a discovery never stalls on a shader compile. A first frame with the
+	 * scene hidden only compiles the bloom and output passes, the scene's own pipelines then compile without blocking a frame (`SceneStage.compile`).
+	 */
+	async #compileHidden() {
 		const flare = this.#flare.visible;
 		const restoreShip = this.#dock.compileAll();
 		const restoreSolar = this.#solar.showHidden();
 		this.#flare.sprite.visible = true;
 		this.#sky.showDepth(true);
+		const { scene } = this.stage;
+		scene.visible = false;
 		this.stage.draw();
+		scene.visible = true;
+		await this.stage.compile();
 		this.#flare.sprite.visible = flare;
 		restoreShip();
 		restoreSolar();

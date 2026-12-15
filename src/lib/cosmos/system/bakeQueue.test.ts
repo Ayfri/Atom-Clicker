@@ -6,7 +6,7 @@ import { BakeQueue } from './bakeQueue.js';
 import { SHARP_WIDTH, WORLD_WIDTH } from './worlds.js';
 
 const { bodies } = generateSystem(STARS_BY_ID.sirius);
-const renderer = { readRenderTargetPixelsAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
+const renderer = { compileAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
 
 let queue: BakeQueue;
 

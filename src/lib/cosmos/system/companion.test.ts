@@ -10,7 +10,7 @@ import { Companion, companionLook } from './companion.js';
 import { extentOf, starLook } from './looks.js';
 import { SystemBodies } from './systemBodies.js';
 
-const renderer = { readRenderTargetPixelsAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
+const renderer = { compileAsync: async () => {}, render: () => {}, setRenderTarget: () => {} } as unknown as WebGPURenderer;
 const binary = (id: string, radius: number, mass: number, temperature: number): NearbyStar => ({ ...STARS_BY_ID.tau_ceti, id, kind: 'binary', mass, planets: [], radius, temperature });
 const BINARIES = [
 	...NEARBY_STARS.filter(star => star.kind === 'binary'),
