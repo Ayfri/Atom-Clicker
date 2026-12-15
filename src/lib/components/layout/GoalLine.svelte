@@ -43,11 +43,14 @@
 
 	/**
 	 * Once per game tick: the 50 Hz atom commits never reach it, and a hidden tab, a covered line or a fullscreen modal skips the work. The
-	 * Cosmos and the Table cover the realms themselves (`ui.cover()`), so only the realms' line reads that cover.
+	 * Cosmos and the Table cover the realms themselves (`ui.cover()`), so only the realms' line reads that cover. On phones that line is also
+	 * the Cosmos one, so over the Cosmos only a modal pauses it.
 	 */
+	const paused = $derived(placement === 'page' && (mobile.current && realmManager.view === 'cosmos' ? ui.activeModal !== null : ui.covered));
+
 	$effect(() => {
 		void gameManager.tickTime;
-		if (covered || (placement === 'page' && ui.covered) || document.hidden) return;
+		if (covered || paused || document.hidden) return;
 		shown = untrack(() => {
 			const start = performance.now();
 			const goal = currentGoal();
