@@ -94,11 +94,11 @@ const ORION_MS_PER_LY = FIRST_FLIGHT_MS / STARS_BY_ID.tau_ceti.distance;
 /**
  * In the order they are bought, the best one owned flies the ship. The leaderboard audit reads these: once released a reach never goes
  * down, a flight time never goes up and a price never goes up. `msPerLy` makes Tau Ceti exactly `FIRST_FLIGHT_MS` with Orion before any
- * speed-up. Daedalus burns helium 3, so it waits for a gas giant surveyed (`hasGasGiant`).
+ * speed-up. Daedalus burns helium 3, so it waits for a gas giant surveyed (`hasGasGiant`), and costs about 2.5 fully surveyed systems.
  */
 export const DRIVES = {
 	orion: { msPerLy: ORION_MS_PER_LY, name: 'Orion', price: null, reach: 12, title: 'Nuclear pulse drive' },
-	daedalus: { msPerLy: ORION_MS_PER_LY / 10, name: 'Daedalus', price: 600, reach: 25, title: 'Helium 3 fusion drive' },
+	daedalus: { msPerLy: ORION_MS_PER_LY / 10, name: 'Daedalus', price: 1000, reach: 25, title: 'Helium 3 fusion drive' },
 } as const satisfies Record<string, Drive>;
 export type DriveId = keyof typeof DRIVES;
 export const DRIVE_IDS = Object.keys(DRIVES) as DriveId[];

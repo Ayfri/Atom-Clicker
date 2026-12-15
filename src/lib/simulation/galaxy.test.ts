@@ -83,10 +83,10 @@ const readyElement = (withLines: boolean) => {
 	return ELEMENTS[CHAINS[id].steps[0] - 1];
 };
 
-describe('the path to two colonies', () => {
+describe('the path to three colonies', () => {
 	test('the bot fills the ship, measures the charts, flies, builds and surveys each colony in order', () => {
 		for (const id of PAID_PART_IDS) grant(id);
-		currenciesManager.add(STARLIGHT, 5.2e16);
+		currenciesManager.add(STARLIGHT, 1e17);
 		const bot = new GalaxyBot();
 		const landings: { at: number; star: string }[] = [];
 		const flights: GalaxyFlight[] = [];
@@ -98,19 +98,20 @@ describe('the path to two colonies', () => {
 			if (galaxyManager.flight && flights.at(-1)?.departedAt !== galaxyManager.flight.departedAt) flights.push(galaxyManager.flight);
 			if (galaxyManager.landed && landings.at(-1)?.at !== galaxyManager.landed.at) landings.push(galaxyManager.landed);
 		};
+		/** Three systems: the two the hull reaches from the ship's charts pay 762 Colonists, short of Daedalus. */
 		const surveyedAll = () =>
-			galaxyManager.colonies.length === 2 &&
+			galaxyManager.colonies.length === 3 &&
 			galaxyManager.colonies.every(({ star }) => galaxyManager.surveyed[star]?.length === generateSystem(STARS_BY_ID[star]).bodies.length) &&
-			galaxyManager.systems === 2;
+			galaxyManager.systems === 3;
 
 		/** The ship stays at a colony until its mast is built and the deep bodies are surveyed, then the bot measures the stars around and goes on. */
-		play(bot, surveyedAll, 200_000, watch);
+		play(bot, surveyedAll, 400_000, watch);
 
 		expect(PAID_PART_IDS.every(id => galaxyManager.progress[id] === 1)).toBe(true);
 		expect(sixthChartAt - telescopeAt).toBeGreaterThanOrEqual(STAR_CHART_TARGETS.length * CHART_OBSERVE_MS);
 		expect(flights[0]).toMatchObject({ from: 'sol', to: 'epsilon_indi' });
 		expect(flights[0].arrivesAt - flights[0].departedAt).toBe(flightMs('sol', 'epsilon_indi', ['sol']));
-		expect(landings.map(({ star }) => star)).toEqual(['epsilon_indi', 'tau_ceti']);
+		expect(landings.map(({ star }) => star).slice(0, 2)).toEqual(['epsilon_indi', 'tau_ceti']);
 		expect(landings[0].at).toBe(flights[0].arrivesAt);
 		for (const { deepScanAt, pieces } of galaxyManager.colonies) {
 			pieces.forEach((piece, index) => expect(index === 0 || piece.at >= pieces[index - 1].at + pieces[index - 1].ms).toBe(true));
@@ -118,9 +119,9 @@ describe('the path to two colonies', () => {
 			expect(deepScanAt).toBeGreaterThanOrEqual(pieces.at(-1)!.at + pieces.at(-1)!.ms);
 		}
 		const bodies = galaxyManager.colonies.flatMap(({ star }) => generateSystem(STARS_BY_ID[star]).bodies);
-		/** Both colonies hold gas giants, so the bot fits Daedalus once their Colonists cover it, and the audit below accepts that purchase. */
+		/** The colonies hold gas giants, so the bot fits Daedalus once their Colonists cover it, and the audit below accepts that purchase. */
 		expect(galaxyManager.drives).toEqual(['daedalus']);
-		expect(held(COLONISTS)).toBe(2 * COLONY_COLONISTS + bodies.reduce((sum, body) => sum + body.colonists, 0) - DRIVES.daedalus.price);
+		expect(held(COLONISTS)).toBe(galaxyManager.colonies.length * COLONY_COLONISTS + bodies.reduce((sum, body) => sum + body.colonists, 0) - DRIVES.daedalus.price);
 
 		const now = gameManager.clock();
 		const state = JSON.parse(JSON.stringify(gameManager.getCurrentState())) as GameState;
