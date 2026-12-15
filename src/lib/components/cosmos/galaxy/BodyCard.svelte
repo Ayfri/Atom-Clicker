@@ -61,7 +61,7 @@
 			<p class="text-[10px] font-semibold uppercase tracking-widest text-white/40">{kind}{body.index === system.colony ? ' · Your colony' : ''}</p>
 			<h2
 				class="text-xl font-bold"
-				style:color={tintOf(body)}
+				style:color="color-mix(in oklab, {tintOf(body)}, white 40%)"
 			>
 				{body.name}
 			</h2>
