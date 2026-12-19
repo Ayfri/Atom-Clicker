@@ -101,8 +101,8 @@ Point the three Supabase variables of your `.env` at the values printed by `bun 
 ### ✅ Checks
 
 ```bash
-bun check   # svelte-kit sync + svelte-check, the type and Svelte correctness gate
-bun test    # unit tests, *.test.ts files next to the code they cover
+bun check      # svelte-kit sync + svelte-check, the type and Svelte correctness gate
+bun run test   # unit tests, *.test.ts files next to the code they cover
 ```
 
 ## 🛠️ Built With
@@ -146,4 +146,4 @@ The build output goes to `.svelte-kit/cloudflare`, ready to be deployed with [Wr
 This project is open source and available under the [GNU GPLv3 License](LICENSE).
 
 ## 🤝 Contributing
-Contributions, issues, and feature requests are welcome! Feel free to check the [issues page](https://github.com/Ayfri/Atom-Clicker/issues). Before opening a pull request, run `bun check` and `bun test`.
+Contributions, issues, and feature requests are welcome! Feel free to check the [issues page](https://github.com/Ayfri/Atom-Clicker/issues). Before opening a pull request, run `bun check` and `bun run test`.

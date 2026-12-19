@@ -9,6 +9,7 @@
 		"preview": "vite preview",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"test": "bun test --parallel",
 		"benchmark": "vite dev --open /benchmark",
 		"bench": "bun run scripts/benchmark.ts",
 		"db:start": "supabase start",
