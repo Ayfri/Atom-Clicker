@@ -19,7 +19,7 @@ const initialState: TooltipState = {
 	visible: false,
 };
 
-let state = $state<TooltipState>({ ...initialState });
+let state = $state.deep<TooltipState>({ ...initialState });
 
 export const tooltip = {
 	get content() {

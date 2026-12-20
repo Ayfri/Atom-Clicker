@@ -31,7 +31,7 @@
 
 	type SortId = (typeof SORT_OPTIONS)[number]['id'];
 
-	let reports = $state<BenchmarkReportSummary[]>([]);
+	let reports = $state.raw<BenchmarkReportSummary[]>([]);
 	let loading = $state(true);
 	let searchQuery = $state('');
 	let sortBy = $state<SortId>('date');

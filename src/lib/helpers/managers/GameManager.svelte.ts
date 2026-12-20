@@ -89,7 +89,7 @@ export class GameManager {
 	/** Pushed in by ColliderManager, it stays at 0 in the simulation, which has no server to read the shared counter from. */
 	colliderBonus = $state(0);
 	currencyBoosts = $state.raw<CurrencyBoosts>({});
-	dailyStats = $state<DailyStats>(structuredClone(statsConfig.dailyStats.defaultValue));
+	dailyStats = $state.deep<DailyStats>(structuredClone(statsConfig.dailyStats.defaultValue));
 	generators = $state.raw<Partial<Record<GeneratorType, Generator>>>({});
 	highestAPS = $state(0);
 	/** Best rate since the last Electronize, which sets the daily atoms quest: the all-time best can sit 60+ orders above a fresh run. */
@@ -103,7 +103,7 @@ export class GameManager {
 	keptGenerators = $state.raw<Partial<Record<GeneratorType, number>>>({});
 	lastInteractionTime = $state(Date.now());
 	lastSave = $state(Date.now());
-	offlineProgressSummary = $state<OfflineProgressSummary | null>(null);
+	offlineProgressSummary = $state.raw<OfflineProgressSummary | null>(null);
 	overdrive = $state.raw<Partial<Record<GeneratorType, OverdriveSlot>>>({});
 	photonUpgrades = $state.raw<Record<string, number>>({});
 	powerUpsCollected = $state(0);
@@ -111,11 +111,11 @@ export class GameManager {
 	quarkBoostSources = $state.raw<EffectSource[]>([]);
 	/** Owned Quark shop item ids, gating prestige-persistence behaviors the effect pipeline can't express. */
 	quarkEntitlements = $state.raw<string[]>([]);
-	realms = $state<Record<string, RealmState>>(structuredClone(statsConfig.realms.defaultValue));
+	realms = $state.deep<Record<string, RealmState>>(structuredClone(statsConfig.realms.defaultValue));
 	runStartedAt = $state(Date.now());
-	saveIntegrityWarnings = $state<string[]>([]);
+	saveIntegrityWarnings = $state.raw<string[]>([]);
 	selectedRealmId = $state<RealmType>(RealmTypes.ATOMS);
-	settings = $state<Settings>(structuredClone(statsConfig.settings.defaultValue));
+	settings = $state.deep<Settings>(structuredClone(statsConfig.settings.defaultValue));
 	skillUpgrades = $state.raw<string[]>([]);
 	startDate = $state(Date.now());
 	/** Clock of the last tick: stability reads this, not the live clock, which every click would move by a few ms and rerun the whole production chain. */

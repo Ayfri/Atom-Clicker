@@ -99,7 +99,7 @@
 	/** The part a hold or a short press is paying right now, for the pressed row and its glowing gauge edge. */
 	let building = $state<PaidPartId | null>(null);
 	/** Why a part took no more payment, shown in its row for a moment. */
-	let notice = $state<{ id: PaidPartId; text: string } | null>(null);
+	let notice = $state.raw<{ id: PaidPartId; text: string } | null>(null);
 	/** The part that just reached 100 %: its built row plays the completion pop once. */
 	let popped = $state<PartId | null>(null);
 

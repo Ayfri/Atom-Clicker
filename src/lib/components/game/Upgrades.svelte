@@ -30,9 +30,9 @@
 
 	let selectedCurrency: CurrencyName = $state(CurrenciesTypes.ATOMS);
 	/** A currency's list is built the first time its tab opens, then kept so switching back never remounts it. */
-	let visited: CurrencyName[] = $state([CurrenciesTypes.ATOMS]);
+	let visited: CurrencyName[] = $state.deep([CurrenciesTypes.ATOMS]);
 	/** Keyed `currency:category`, a section the player folded. */
-	let collapsed: Record<string, boolean> = $state({});
+	let collapsed: Record<string, boolean> = $state.deep({});
 
 	const hasProtonUpgrades = $derived(gameManager.upgrades.some(id => id.startsWith('proton')));
 	const showProtons = $derived(gameManager.protons > 0 || gameManager.totalProtonisesAllTime > 0 || hasProtonUpgrades);

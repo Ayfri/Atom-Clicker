@@ -56,7 +56,7 @@
 
 	let query = $state('');
 	const keys = $derived(Object.keys(statsConfig).filter(key => key.toLowerCase().includes(query.trim().toLowerCase())));
-	let editing = $state<{ key: string; text: string } | null>(null);
+	let editing = $state.deep<{ key: string; text: string } | null>(null);
 	const editError = $derived(jsonError(editing?.text));
 
 	/** `loadSaveData` already knows how to route the odd keys (settings merge, radiation, tutorial, selected realm). */

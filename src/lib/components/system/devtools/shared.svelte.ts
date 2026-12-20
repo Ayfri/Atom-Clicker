@@ -65,7 +65,7 @@ const SNAPSHOTS_KEY = 'atomic-clicker-devtools-snapshots';
 
 /** Named copies of the stored save, to jump back to a given game state while testing. */
 class Snapshots {
-	list = $state<Snapshot[]>(getJSON<Snapshot[]>(SNAPSHOTS_KEY, []));
+	list = $state.raw<Snapshot[]>(getJSON<Snapshot[]>(SNAPSHOTS_KEY, []));
 
 	capture(name: string) {
 		gameManager.save();

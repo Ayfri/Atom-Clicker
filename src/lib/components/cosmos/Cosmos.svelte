@@ -209,7 +209,7 @@
 		return () => clearInterval(timer);
 	});
 
-	let pointer = $state({ x: 0, y: 0 });
+	let pointer = $state.raw({ x: 0, y: 0 });
 	const hovered = $derived(scene?.hovered ? COSMOS_OBJECTS_BY_ID[scene.hovered] : null);
 	const view = $derived(scene ?? system);
 	const chartLabel = $derived(view?.charts.label ? { star: STARS_BY_ID[view.charts.label.id], x: view.charts.label.x, y: view.charts.label.y } : null);
@@ -221,7 +221,7 @@
 	const research = $derived(cosmosManager.research);
 	const selected = $derived(mode === 'overview' ? scene?.selected : null);
 	const mapOpen = $derived(realmManager.cosmosPanel === 'map');
-	let mapPanel = $state<ReturnType<typeof MapPanel>>();
+	let mapPanel = $state.raw<ReturnType<typeof MapPanel>>();
 	const shipOpen = $derived(realmManager.cosmosPanel === 'ship');
 	/** Zooming out of the widest view leaves for the stars, once the map has a measured star to show. */
 	function zoomToMap() {

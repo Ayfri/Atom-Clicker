@@ -24,7 +24,7 @@ export const isNewAccount = (user: User | null | undefined) => !!user && Date.no
 
 class SupabaseAuth {
 	isAuthenticated = $state(false);
-	user = $state<User | null>(null);
+	user = $state.raw<User | null>(null);
 	profile = $state.raw<AccountProfile | null>(null);
 	/** The profile row wins over the OAuth provider metadata, which only seeds it. */
 	avatarUrl = $derived<string | null>(this.profile?.picture || this.user?.user_metadata?.avatar_url || this.user?.user_metadata?.picture || null);

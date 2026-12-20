@@ -47,7 +47,7 @@
 	const starlight = $derived(formatNumber(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)));
 
 	/** One-shot overlay of a player-triggered switch, a new `id` remounts it so back-to-back switches restart it. */
-	let warp = $state<{ color: string; direction: 1 | -1; id: number } | null>(null);
+	let warp = $state.raw<{ color: string; direction: 1 | -1; id: number } | null>(null);
 	let lastSwitchTime = -SWITCH_COOLDOWN_MS;
 
 	/** Pill offset from the selected tab while dragging, in tabs. */

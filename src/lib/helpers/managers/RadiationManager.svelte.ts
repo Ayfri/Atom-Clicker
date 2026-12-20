@@ -37,7 +37,7 @@ class RadiationManager {
 	rods = $state(0);
 	unlocked = $state(false);
 	/** Last fuel insertion, not saved: the reactor visual watches it to play the intake burst. */
-	lastBombard = $state({ mass: 0, seq: 0 });
+	lastBombard = $state.raw({ mass: 0, seq: 0 });
 
 	upgradeLevels = $state.raw<Record<string, number>>({});
 

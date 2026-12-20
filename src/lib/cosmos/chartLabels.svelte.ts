@@ -14,7 +14,7 @@ export const CHART_LABEL_SECONDS = 3;
  */
 export class ChartLabels {
 	/** The chart star whose name is up, with its screen position in client px: hovered by a mouse or tapped on a touch screen. */
-	label = $state<ChartSpot | null>(null);
+	label = $state.raw<ChartSpot | null>(null);
 
 	readonly #byId: ReadonlyMap<string, ChartStar>;
 	readonly #camera: PerspectiveCamera;

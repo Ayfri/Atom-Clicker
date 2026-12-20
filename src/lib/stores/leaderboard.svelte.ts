@@ -33,7 +33,7 @@ class LeaderboardStore {
 	entries = $state.raw<LeaderboardEntry[]>([]);
 	/** Bumped on every successful fetch, restarts the header's refresh countdown. */
 	fetchedAt = $state(0);
-	stats = $state<LeaderboardStats>({ rankedPlayers: 0, totalUsers: 0 });
+	stats = $state.raw<LeaderboardStats>({ rankedPlayers: 0, totalUsers: 0 });
 	isUpdating = $state(false);
 	onlineCount = $derived(this.entries.reduce((count, entry) => count + (entry.is_online ? 1 : 0), 0));
 	playerIndex = $derived(this.entries.findIndex((entry) => entry.self));

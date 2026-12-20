@@ -24,7 +24,7 @@
 		| { payload: string; type: 'error' };
 
 	/** Daily quests roll once per in-game day and the layers past protons need several of them, so a meaningful run is measured in days. */
-	let form = $state<BenchmarkForm>(profileForm('balanced', 72));
+	let form = $state.deep<BenchmarkForm>(profileForm('balanced', 72));
 	const config = $derived(buildBenchmarkConfig(form));
 
 	let comparisonReport = $state.raw<BenchmarkReport | null>(null);

@@ -27,7 +27,7 @@
 	let { onClose }: Props = $props();
 
 	let intro = $state(true);
-	let list = $state<VListHandle>();
+	let list = $state.raw<VListHandle>();
 	let listOffset = 0;
 	let searchQuery = $state('');
 	let selectedId = $state<string | null>(null);

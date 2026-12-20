@@ -39,7 +39,7 @@ export function liveSurfaces(focus: string | undefined): string[] {
 }
 
 /** What the DevTools panel reaches in the open view: the scene or star system, and the view's chart observation, zoom out and hyperspace run. */
-export const cosmosDev = $state<{
+export const cosmosDev = $state.deep<{
 	chart: (() => void) | null;
 	hyperspace: ((kind: 'arrive' | 'depart') => void) | null;
 	scene: CosmosScene | null;

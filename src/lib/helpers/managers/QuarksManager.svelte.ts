@@ -47,22 +47,22 @@ class QuarksManager {
 	/** Only known once `claimAppReward()` ran, which only happens inside the installed app. */
 	appRewardClaimed = $state(false);
 	balance = $state(0);
-	claimedAchievementIds = $state<string[]>([]);
-	claimedQuestIds = $state<string[]>([]);
+	claimedAchievementIds = $state.raw<string[]>([]);
+	claimedQuestIds = $state.raw<string[]>([]);
 	dayKey = $state('');
 	/**
 	 * DevTools-only local mode: every method works in memory and skips the network. Never persisted (not in the save, not in localStorage),
 	 * and `setDevOverride` refuses outside `dev` as defence in depth, so it cannot survive into a production build.
 	 */
 	devOverride = $state(false);
-	entitlements = $state<string[]>([]);
+	entitlements = $state.raw<string[]>([]);
 	equippedBanner = $state<string | null>(null);
-	equippedThemes = $state<Partial<Record<RealmType, string>>>({});
+	equippedThemes = $state.raw<Partial<Record<RealmType, string>>>({});
 	hasSynced = $state(false);
 	lastSyncError = $state<string | null>(null);
 	loading = $state(false);
-	pendingActions = $state<string[]>([]);
-	quests = $state<DailyQuest[]>(QUEST_POOL.slice(0, DAILY_QUEST_COUNT));
+	pendingActions = $state.raw<string[]>([]);
+	quests = $state.raw<DailyQuest[]>(QUEST_POOL.slice(0, DAILY_QUEST_COUNT));
 	private syncPromise: Promise<void> | null = null;
 	/** Rewards the server can't verify stay claimable and every claim reports them again, so the notice shows once per page session. */
 	private unverifiedNoticeShown = false;

@@ -48,7 +48,7 @@
 	});
 
 	let filter = $state<'all' | 'off' | 'on'>('all');
-	let hovered = $state<Item | null>(null);
+	let hovered = $state.raw<Item | null>(null);
 	let query = $state('');
 
 	const ownedSet = $derived(new Set(owned));

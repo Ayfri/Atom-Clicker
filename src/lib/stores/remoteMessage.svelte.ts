@@ -4,8 +4,8 @@ import { supabaseAuth } from '#stores/supabaseAuth.svelte.js';
 import type { GameMessage } from '#lib/types/supabase.js';
 
 class RemoteMessageStore {
-	message = $state<GameMessage | null>(null);
-	dismissedIds = $state<string[]>([]);
+	message = $state.raw<GameMessage | null>(null);
+	dismissedIds = $state.raw<string[]>([]);
 	isVisible = $state(true);
 
 	/** Banner height in rem, one 1.5rem row per 100 visible characters, so a long message does not overflow the bar. Zero when nothing is shown. */

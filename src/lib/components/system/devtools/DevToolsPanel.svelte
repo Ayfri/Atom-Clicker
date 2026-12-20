@@ -34,7 +34,7 @@
 	}
 
 	const PREFS_KEY = 'atomic-clicker-devtools';
-	const prefs = $state<Prefs>({ open: false, tab: 'play', wide: false, ...getJSON<Partial<Prefs>>(PREFS_KEY, {}) });
+	const prefs = $state.deep<Prefs>({ open: false, tab: 'play', wide: false, ...getJSON<Partial<Prefs>>(PREFS_KEY, {}) });
 	const active = $derived(TABS.find(tab => tab.id === prefs.tab) ?? TABS[0]);
 
 	$effect(() => {
