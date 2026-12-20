@@ -9,7 +9,10 @@ class SaveRecovery {
 	backupKey = $state<string | null>(null);
 	errorDetails = $state<string | null>(null);
 	errorType = $state<SaveErrorType | null>(null);
-	hasError = $state(false);
+
+	get hasError() {
+		return this.errorType !== null;
+	}
 
 	/** The unreadable save is copied to a timestamped key first, the game overwrites the main one on its next save. */
 	setError(errorType: SaveErrorType, errorDetails: string, rawSaveData: string | null = null) {
@@ -17,14 +20,12 @@ class SaveRecovery {
 		if (this.backupKey && rawSaveData) setItem(this.backupKey, rawSaveData);
 		this.errorDetails = errorDetails;
 		this.errorType = errorType;
-		this.hasError = true;
 	}
 
 	clearError() {
 		this.backupKey = null;
 		this.errorDetails = null;
 		this.errorType = null;
-		this.hasError = false;
 	}
 
 	cleanOldBackups() {

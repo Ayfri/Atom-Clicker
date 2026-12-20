@@ -26,7 +26,7 @@ import { formatDuration } from '#lib/utils.js';
 import { installStore } from '#stores/install.svelte.js';
 import { neutrino } from '#stores/neutrino.svelte.js';
 import type { TooltipPosition } from '#stores/tooltip.svelte.js';
-import { photonUpgradesTab, ui } from '#stores/ui.svelte.js';
+import { ui } from '#stores/ui.svelte.js';
 
 type HintScope = RealmType | 'cosmos' | 'map' | 'ship' | 'system' | 'table';
 
@@ -277,7 +277,7 @@ export const HINTS: Hint[] = [
 		title: 'The Photon Realm',
 	},
 	{
-		done: () => photonUpgradesTab.selected === CurrenciesTypes.EXCITED_PHOTONS,
+		done: () => ui.photonTab === CurrenciesTypes.EXCITED_PHOTONS,
 		id: 'photons:excited-photons',
 		placement: 'bottom',
 		realm: RealmTypes.PHOTONS,

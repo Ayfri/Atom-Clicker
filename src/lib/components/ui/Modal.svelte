@@ -9,6 +9,7 @@
 	import { X } from '@lucide/svelte';
 	import { onMount, type Snippet } from 'svelte';
 	import type { ClassValue } from 'svelte/elements';
+	import { prefersReducedMotion } from 'svelte/motion';
 
 	interface Props {
 		children?: Snippet;
@@ -55,7 +56,7 @@
 	 */
 	function requestClose() {
 		if (closing) return;
-		if (!overlay || matchMedia('(prefers-reduced-motion: reduce)').matches) return onClose();
+		if (!overlay || prefersReducedMotion.current) return onClose();
 		closing = true;
 		const animation = overlay.animate([{ opacity: 0 }], { duration: 200, fill: 'forwards' });
 		animation.finished.then(() => {

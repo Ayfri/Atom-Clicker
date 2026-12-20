@@ -80,7 +80,7 @@
 {#if browser}
 	<PrestigeAnimation
 		animation={prestigeStore.animation}
-		onComplete={() => prestigeStore.reset()}
+		onComplete={() => (prestigeStore.animation = null)}
 	/>
 	{@render children?.()}
 	{#if !isStandalone}

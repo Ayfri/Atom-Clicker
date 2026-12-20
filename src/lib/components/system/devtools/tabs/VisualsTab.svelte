@@ -51,9 +51,9 @@
 		{/each}
 		<button class={btn} onclick={() => toast('warning', true)}>Sticky</button>
 		<button class={btn} onclick={() => toastStore.clearAll()}>Clear</button>
-		<button class="{btn} ml-auto" onclick={() => prestigeStore.trigger('protonise')}>Protonise anim</button>
-		<button class={btn} onclick={() => prestigeStore.trigger('electronize')}>Electronize anim</button>
-		<button class={btn} onclick={() => prestigeStore.trigger('ionize')}>Ionize anim</button>
+		<button class="{btn} ml-auto" onclick={() => (prestigeStore.animation = 'protonise')}>Protonise anim</button>
+		<button class={btn} onclick={() => (prestigeStore.animation = 'electronize')}>Electronize anim</button>
+		<button class={btn} onclick={() => (prestigeStore.animation = 'ionize')}>Ionize anim</button>
 		<button class={btn} onclick={() => supabaseAuth.showWelcome(true)}>Welcome: new account</button>
 		<button class={btn} onclick={() => supabaseAuth.showWelcome(false)}>Welcome: returning</button>
 		<button

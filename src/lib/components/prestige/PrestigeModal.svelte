@@ -98,7 +98,7 @@
 	]);
 
 	function handlePrestige() {
-		prestigeStore.trigger(animation);
+		prestigeStore.animation = animation;
 		/** The reset waits for the flash to cover the screen. */
 		setTimeout(onPrestige, 2000);
 		onClose();

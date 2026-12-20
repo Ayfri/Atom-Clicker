@@ -94,7 +94,7 @@
 	const flash = $derived(cosmosManager.flashFor(radiationManager.flashCpm, radiationManager.ionizeCpm, ionizes + 1));
 
 	function handleIonize() {
-		prestigeStore.trigger('ionize');
+		prestigeStore.animation = 'ionize';
 		/** The reset waits for the flash to cover the screen. */
 		setTimeout(() => gameManager.ionize(), 2000);
 		onClose();

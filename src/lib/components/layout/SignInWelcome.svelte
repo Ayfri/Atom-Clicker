@@ -1,5 +1,7 @@
 <script lang="ts" module>
+	import { untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
+	import { prefersReducedMotion } from 'svelte/motion';
 
 	const ORBIT = 52;
 
@@ -49,10 +51,11 @@
 	 * Plays keyframes with every value resolved to pixels and degrees: keyframes reading per-element `var()` run on the main thread in
 	 * Chrome, which held the prestige animation near 15 fps on phones. Reduced motion skips it, the element keeps its static style.
 	 * Anything opaque on its first frame passes `fill: 'forwards'`, a backwards fill would show that frame during the whole delay.
+	 * The preference is read untracked, an attachment is an effect and toggling it would restart the sequence halfway.
 	 */
 	function play(keyframes: Keyframe[], options: KeyframeAnimationOptions): Attachment<HTMLElement> {
 		return element => {
-			if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+			if (untrack(() => prefersReducedMotion.current)) return;
 			const animation = element.animate(keyframes, { fill: 'both', ...options });
 			return () => animation.cancel();
 		};

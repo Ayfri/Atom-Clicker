@@ -3,54 +3,24 @@ import type { Snippet } from 'svelte';
 export type TooltipPosition = 'bottom' | 'left' | 'right' | 'top';
 export type TooltipSize = 'lg' | 'md' | 'sm';
 
-interface TooltipState {
-	content: Snippet | null;
-	position: TooltipPosition;
-	size: TooltipSize;
-	triggerRect: DOMRect | null;
-	visible: boolean;
-}
-
-const initialState: TooltipState = {
-	content: null,
-	position: 'top',
-	size: 'md',
-	triggerRect: null,
-	visible: false,
-};
-
-let state = $state.deep<TooltipState>({ ...initialState });
-
-export const tooltip = {
-	get content() {
-		return state.content;
-	},
-	get position() {
-		return state.position;
-	},
-	get size() {
-		return state.size;
-	},
-	get triggerRect() {
-		return state.triggerRect;
-	},
-	get visible() {
-		return state.visible;
-	},
+class TooltipStore {
+	content = $state.raw<Snippet | null>(null);
+	position = $state<TooltipPosition>('top');
+	size = $state<TooltipSize>('md');
+	triggerRect = $state.raw<DOMRect | null>(null);
+	visible = $state(false);
 
 	hide() {
-		state.visible = false;
-	},
+		this.visible = false;
+	}
 
 	show(options: { content: Snippet; position?: TooltipPosition; size?: TooltipSize; triggerRect: DOMRect }) {
-		state.content = options.content;
-		state.position = options.position ?? 'top';
-		state.size = options.size ?? 'md';
-		state.triggerRect = options.triggerRect;
-		state.visible = true;
-	},
+		this.content = options.content;
+		this.position = options.position ?? 'top';
+		this.size = options.size ?? 'md';
+		this.triggerRect = options.triggerRect;
+		this.visible = true;
+	}
+}
 
-	updatePosition(triggerRect: DOMRect) {
-		state.triggerRect = triggerRect;
-	},
-};
+export const tooltip = new TooltipStore();
