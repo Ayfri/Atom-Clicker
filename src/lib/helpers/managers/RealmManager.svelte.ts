@@ -39,6 +39,8 @@ class RealmManager {
 	tableFocus = $state<number | null>(null);
 
 	#cosmosOpen = $state(false);
+	/** Bumped every 5th commit: reads through `slow` follow it, not the 50 Hz values they read. */
+	#pulse = $state(0);
 	#tableOpen = $state(false);
 
 	/** The Cosmos is a view above the realms, opened from any of them, the selected realm stays underneath. */
@@ -121,12 +123,23 @@ class RealmManager {
 		return this.view === 'cosmos' && galaxyManager.visiting !== null ? 'system' : this.view;
 	}
 
+	pulse() {
+		this.#pulse++;
+	}
+
+	/** For UI that may lag 100 ms: reruns on `pulse()` only, so a click handler recomputes from the game state instead of reading the result. */
+	slow<T>(read: () => T): T {
+		this.#pulse;
+		return untrack(read);
+	}
+
 	/**
 	 * An off-screen realm stays mounted, a value read through this freezes there instead of rerunning on every atom commit.
-	 * The opaque Cosmos and Periodic Table hide the selected realm too.
+	 * The opaque Cosmos and Periodic Table hide the selected realm too. On screen it goes through `slow`, `fast` is for counters.
 	 */
-	live<T>(realm: RealmType, read: () => T): T {
-		return this.selectedRealmId === realm && this.view !== 'cosmos' && !this.tableOpen ? read() : untrack(read);
+	live<T>(realm: RealmType, read: () => T, fast = false): T {
+		if (this.selectedRealmId !== realm || this.view === 'cosmos' || this.tableOpen) return untrack(read);
+		return fast ? read() : this.slow(read);
 	}
 
 	/** `objectId` is the Cosmos object the view flies to once it is up. */

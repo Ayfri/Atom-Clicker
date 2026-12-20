@@ -3,7 +3,10 @@
 	import { quarksManager } from '#helpers/managers/QuarksManager.svelte.js';
 	import { supabaseAuth } from '#stores/supabaseAuth.svelte.js';
 
-	/** The NavBar's quest dot, as a number on the app icon. Only read inside the app, so a browser tab never computes it. */
+	/**
+	 * The NavBar's quest dot, as a number on the app icon. Only read inside the app, so a browser tab never computes it.
+	 * Not through `realmManager.slow`: a hidden tab throttles the commit loop that pulses it, to minutes apart at worst.
+	 */
 	const badge = $derived(supabaseAuth.isAuthenticated && quarksManager.hasSynced ? quarksManager.claimableQuestCount : 0);
 
 	/**

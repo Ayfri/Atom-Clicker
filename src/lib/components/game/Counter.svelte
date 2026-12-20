@@ -27,7 +27,7 @@
 		return { base: multipliers.reduce((base, { value }) => base / value, gameManager.atomsPerSecond), multipliers };
 	}
 
-	const atoms = $derived(realmManager.live(RealmTypes.ATOMS, () => gameManager.atoms));
+	const atoms = $derived(realmManager.live(RealmTypes.ATOMS, () => gameManager.atoms, true));
 	const hasAutoClick = $derived(gameManager.effects.has('auto_click'));
 	const prestigeCurrencies = $derived([CurrenciesTypes.PROTONS, CurrenciesTypes.ELECTRONS].filter(type => gameManager.currencies[type].amount > 0));
 	const stabilityPaused = $derived(gameManager.activePowerUps.length > 0);

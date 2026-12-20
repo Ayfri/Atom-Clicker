@@ -21,7 +21,8 @@
 
 	const color = $derived(CURRENCIES[view.family.currency].color);
 	const Icon = $derived(ICONS[view.family.icon]);
-	const affordable = $derived(realmManager.live(RealmTypes.ATOMS, () => view.affordable));
+	/** Read together: a purchase raises the cost and lowers the balance at once, the row must not stay lit on the next level's price. */
+	const offer = $derived(realmManager.live(RealmTypes.ATOMS, () => ({ affordable: view.affordable, cost: view.nextCost })));
 	const affordableTiers = $derived(realmManager.live(RealmTypes.ATOMS, () => view.affordableTiers));
 	/** Live amounts follow clicks and Protonizes, so only a maxed row on screen reads them. */
 	const totals = $derived(view.maxed ? realmManager.live(RealmTypes.ATOMS, () => view.totals) : []);
@@ -54,7 +55,7 @@
 <div
 	class="relative rounded-lg border transition-[background-color] duration-200 {view.maxed
 		? 'border-transparent bg-white/3 px-2 py-1.5 text-white/45'
-		: affordable
+		: offer.affordable
 			? 'border-(--c)/40 bg-(--c)/10 p-2 hover:bg-(--c)/15'
 			: 'border-transparent bg-white/5 p-2 opacity-45'}"
 	data-family={view.family.id}
@@ -62,7 +63,7 @@
 >
 	<button
 		aria-label="Buy {view.family.name}"
-		class="absolute inset-0 rounded-lg {affordable ? 'cursor-pointer' : view.next ? 'cursor-not-allowed' : ''}"
+		class="absolute inset-0 rounded-lg {offer.affordable ?'cursor-pointer' : view.next ? 'cursor-not-allowed' : ''}"
 		data-hint="upgrade"
 		disabled={!view.next}
 		onclick={event => buyFamily(view, event, event.shiftKey)}
@@ -94,7 +95,7 @@
 						class="flex-1 {i < view.level
 							? 'bg-(--c) opacity-80'
 							: i === view.level && view.next !== null
-								? affordable
+								? offer.affordable
 									? 'bg-(--c)/30 inset-ring-1 inset-ring-(--c)'
 									: 'bg-white/10 inset-ring-1 inset-ring-white/25'
 								: 'bg-white/10'}"
@@ -103,7 +104,7 @@
 			</div>
 		{/if}
 		{#if view.next}
-			<div class="mt-1 flex h-4 items-center gap-1 text-xs" style:color>Cost: <Value currency={view.family.currency} value={view.nextCost} /></div>
+			<div class="mt-1 flex h-4 items-center gap-1 text-xs" style:color>Cost: <Value currency={view.family.currency} value={offer.cost} /></div>
 		{:else if view.lockReason && !view.maxed}
 			<div class="mt-1 flex h-4 items-center text-xs text-white/50">{view.lockReason}</div>
 		{/if}

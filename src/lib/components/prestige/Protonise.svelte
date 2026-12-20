@@ -3,6 +3,7 @@
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { boostTiersUnlockedByNextProtonise } from '#data/upgrades.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { LAYERS } from '#helpers/stats.js';
 	import { PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
 	import type { PrestigeListItem } from '#lib/types/game.js';
@@ -14,7 +15,8 @@
 
 	let { onClose }: Props = $props();
 
-	const base = $derived(gameManager.atoms < PROTONS_ATOMS_REQUIRED ? 0 : Math.floor(Math.sqrt(gameManager.atoms / PROTONS_ATOMS_REQUIRED)));
+	const atoms = $derived(realmManager.slow(() => gameManager.atoms));
+	const base = $derived(atoms < PROTONS_ATOMS_REQUIRED ? 0 : Math.floor(Math.sqrt(atoms / PROTONS_ATOMS_REQUIRED)));
 	/** The base gain is a square root, so four times the atoms of the current step doubles it. */
 	const next = $derived.by(() => {
 		if (base === 0) return undefined;
@@ -22,7 +24,7 @@
 		return {
 			at: 4 * step,
 			gain: gameManager.effects.value('proton_gain', 2 * base, gameManager) * gameManager.getCurrencyBoostMultiplier(CurrenciesTypes.PROTONS),
-			progress: Math.log(gameManager.atoms / step) / Math.log(4),
+			progress: Math.log(atoms / step) / Math.log(4),
 		};
 	});
 	const perks: PrestigeListItem[] = $derived.by(() => {

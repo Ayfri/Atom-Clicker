@@ -21,6 +21,7 @@
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { quarksManager } from '#helpers/managers/QuarksManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { formatDuration, formatNumber, formatNumberFull } from '#lib/utils.js';
 	import { clock } from '#stores/clock.svelte.js';
 	import { CalendarDays, CircleArrowUp, Clock, Factory, FlaskRound, MousePointerClick, Orbit, Radiation, Rainbow, RotateCcw, TrendingUp, Trophy } from '@lucide/svelte';
@@ -64,15 +65,17 @@
 		].filter(multiplier => ('pinned' in multiplier && multiplier.pinned) || multiplier.value > 1),
 	);
 
-	const today = $derived([
-		{ icon: AtomIcon, label: 'Atoms earned', value: formatNumber(gameManager.dailyStats.atomsEarned) },
-		{ icon: MousePointerClick, label: 'Clicks', value: formatNumber(gameManager.dailyStats.clicks, 0) },
-		{ icon: Factory, label: 'Generators bought', value: formatNumber(gameManager.dailyStats.generatorsPurchased, 0) },
-		{ icon: CircleArrowUp, label: 'Upgrades bought', value: formatNumber(gameManager.dailyStats.upgradesPurchased, 0) },
-		{ icon: HiggsBosonIcon, label: 'Higgs bosons', value: formatNumber(gameManager.dailyStats.higgsBosonsCollected, 0) },
-		{ icon: Trophy, label: 'Achievements', value: gameManager.dailyStats.achievementsUnlocked.toString() },
-		{ icon: RotateCcw, label: 'Prestiges', value: (gameManager.dailyStats.protonises + gameManager.dailyStats.electronizes).toString() },
-	]);
+	const today = $derived(
+		realmManager.slow(() => [
+			{ icon: AtomIcon, label: 'Atoms earned', value: formatNumber(gameManager.dailyStats.atomsEarned) },
+			{ icon: MousePointerClick, label: 'Clicks', value: formatNumber(gameManager.dailyStats.clicks, 0) },
+			{ icon: Factory, label: 'Generators bought', value: formatNumber(gameManager.dailyStats.generatorsPurchased, 0) },
+			{ icon: CircleArrowUp, label: 'Upgrades bought', value: formatNumber(gameManager.dailyStats.upgradesPurchased, 0) },
+			{ icon: HiggsBosonIcon, label: 'Higgs bosons', value: formatNumber(gameManager.dailyStats.higgsBosonsCollected, 0) },
+			{ icon: Trophy, label: 'Achievements', value: gameManager.dailyStats.achievementsUnlocked.toString() },
+			{ icon: RotateCcw, label: 'Prestiges', value: (gameManager.dailyStats.protonises + gameManager.dailyStats.electronizes).toString() },
+		]),
+	);
 </script>
 
 {#snippet title(Icon: TitleIcon, text: string, color?: string, help?: Snippet)}

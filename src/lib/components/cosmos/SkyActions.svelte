@@ -5,6 +5,7 @@
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
 	import { formatDuration } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
@@ -26,7 +27,8 @@
 	const NOTE = 'max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]';
 	const TABLE_LINK = 'max-w-md justify-center text-center [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]';
 
-	const atoms = $derived(currenciesManager.getAmount(CurrenciesTypes.ATOMS));
+	/** Only tells whether the sky can be observed, so it follows the 10 Hz pulse. */
+	const atoms = $derived(realmManager.slow(() => currenciesManager.getAmount(CurrenciesTypes.ATOMS)));
 	const instrument = $derived(cosmosManager.nextInstrument);
 	const next = $derived(cosmosManager.nextDiscovery);
 	const research = $derived(cosmosManager.research);

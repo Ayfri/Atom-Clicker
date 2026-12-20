@@ -74,6 +74,9 @@
 	 * frame at the display rate (179 per second on a 179 Hz screen), while the counters only change at 50 Hz.
 	 */
 	const COMMIT_INTERVAL_MS = 20;
+	/** Everything but the counters reads through `realmManager.slow`, refreshed at 10 Hz. */
+	const COMMITS_PER_PULSE = 5;
+	let commits = 0;
 	let hasCheckedCloudSaveOnLoad = false;
 	let accountBootstrapped = $state(false);
 	let lastUpdateTime = 0;
@@ -96,6 +99,7 @@
 		pendingAtoms += ((gameManager.atomsPerSecond + gameManager.clickPower * gameManager.autoClicksPerSecond) * paidMs) / 1000;
 		lastUpdateTime = now;
 		commitPendingAtoms();
+		if (++commits % COMMITS_PER_PULSE === 0) realmManager.pulse();
 		perfTracker.track('loop:commit', now);
 		perfTracker.flushAfter();
 
@@ -187,6 +191,8 @@
 
 	onMount(() => {
 		gameManager.initialize();
+		/** The `slow` readers rendered before the save was loaded. */
+		realmManager.pulse();
 		if (lastView.ship === true && realmManager.cosmosOpen && galaxyManager.unlocked && galaxyManager.introSeen) realmManager.cosmosPanel = 'ship';
 		else if (lastView.map === true && realmManager.cosmosOpen && galaxyManager.charts.length > 0) realmManager.cosmosPanel = 'map';
 		if (lastView.table === true && periodicManager.unlocked && periodicManager.introSeen) realmManager.tableOpen = true;

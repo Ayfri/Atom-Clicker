@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { watch } from '../../../../tests/watch.svelte.js';
+import { RealmTypes } from '#data/realms.js';
 import { SHIPYARD_ELEMENTS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -129,6 +131,22 @@ describe('hintScope', () => {
 		expect(realmManager.hintScope).toBe('cosmos');
 		galaxyManager.loadState(saved);
 		expect(realmManager.hintScope).toBe('cosmos');
+	});
+});
+
+describe('live', () => {
+	test('follows the pulse on screen, the value itself when fast, and nothing off screen', () => {
+		const slow = watch(() => realmManager.live(RealmTypes.ATOMS, () => gameManager.atoms));
+		const fast = watch(() => realmManager.live(RealmTypes.ATOMS, () => gameManager.atoms, true));
+		const hidden = watch(() => realmManager.live(RealmTypes.PHOTONS, () => gameManager.atoms, true));
+		const reads = () => [slow.value, fast.value, hidden.value];
+
+		gameManager.addAtoms(5);
+		expect(reads()).toEqual([0, 5, 0]);
+		realmManager.pulse();
+		expect(reads()).toEqual([5, 5, 0]);
+
+		for (const watched of [slow, fast, hidden]) watched.stop();
 	});
 });
 

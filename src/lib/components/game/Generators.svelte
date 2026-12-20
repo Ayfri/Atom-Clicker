@@ -48,7 +48,7 @@
 
 	let selectedPurchaseMode: PurchaseMode = $state('x1');
 
-	/** The rows re-render on every atom commit, so the automation lookup is folded once instead of scanning every upgrade per row. */
+	/** Folded once, `targets()` builds its list on each call. */
 	const automatedByUpgrade = $derived(new Set(gameManager.effects.targets('auto_buy')));
 
 	const hiddenGenerators = $derived(
@@ -61,30 +61,24 @@
 	/** The first hidden generator is teased rather than fully hidden, so the player always sees the next thing to unlock. */
 	const fullyHiddenGenerators = $derived(new Set(hiddenGenerators.slice(1)));
 
-	const purchaseAmounts = $derived(
-		realmManager.live(
-			RealmTypes.ATOMS,
-			() =>
-				Object.fromEntries(
-					GENERATOR_TYPES.map(type => [
-						type,
-						selectedPurchaseMode === 'max' ? gameManager.getMaxAffordableGenerator(type) : PurchaseModes[selectedPurchaseMode],
-					]),
-				) as Record<GeneratorType, number>,
-		),
-	);
+	function amountFor(type: GeneratorType) {
+		return selectedPurchaseMode === 'max' ? gameManager.getMaxAffordableGenerator(type) : PurchaseModes[selectedPurchaseMode];
+	}
 
-	const affordableGenerators = $derived(
+	/** What a click on the row would buy. A Max purchase moves the count and the balance at once, so everything here is read together. */
+	function offerFor(type: GeneratorType) {
+		const amount = amountFor(type);
+		const cost = gameManager.getGeneratorCost(type, amount || 1);
+		const affordable = amount > 0 && gameManager.canAfford({ amount: cost, currency: GENERATORS[type].cost.currency });
+		const progress = (gameManager.generators[type]?.count ?? 0) % GENERATOR_LEVEL_UP_COST;
+		const previewProgress = affordable ? Math.min(GENERATOR_LEVEL_UP_COST, progress + amount) : progress;
+		return { affordable, amount, cost, previewProgress };
+	}
+
+	const offers = $derived(
 		realmManager.live(
 			RealmTypes.ATOMS,
-			() =>
-				new Set(
-					GENERATOR_TYPES.filter(type => {
-						const amount = purchaseAmounts[type];
-						if (amount <= 0) return false;
-						return gameManager.canAfford({ amount: gameManager.getGeneratorCost(type, amount), currency: GENERATORS[type].cost.currency });
-					}),
-				),
+			() => Object.fromEntries(GENERATOR_TYPES.map(type => [type, offerFor(type)])) as Record<GeneratorType, ReturnType<typeof offerFor>>,
 		),
 	);
 
@@ -126,9 +120,8 @@
 	}
 
 	function handlePurchase(type: GeneratorType, event: MouseEvent) {
-		const amount = purchaseAmounts[type];
-		if (!affordableGenerators.has(type) || amount <= 0) return;
-
+		/** `offers` lags the balance, `purchaseGenerator` refuses what it can't pay. */
+		const amount = amountFor(type);
 		const { count = 0, level = 0 } = gameManager.generators[type] ?? {};
 		if (gameManager.purchaseGenerator(type, amount)) playPurchase(type, amount, count, level, event);
 	}
@@ -208,7 +201,7 @@
 			{const generator = $derived(GENERATORS[type])}
 			{const saveData = $derived(gameManager.generators[type])}
 			{const count = $derived(saveData?.count ?? 0)}
-			{const affordable = $derived(affordableGenerators.has(type))}
+			{const offer = $derived(offers[type])}
 			{const obfuscated = $derived(obfuscatedGenerators.has(type))}
 			{const affinities = $derived(periodicManager.unlocked && !obfuscated ? GENERATOR_ELEMENTS[type] : undefined)}
 			{const worlds = $derived(galaxyManager.generatorBoosts.get(type))}
@@ -216,15 +209,13 @@
 			{const color = $derived(getGeneratorColor(level))}
 			{const nextColor = $derived(getGeneratorColor(level + 1))}
 			{const levelProgress = $derived(count % GENERATOR_LEVEL_UP_COST)}
-			{const purchaseAmount = $derived(purchaseAmounts[type])}
-			{const previewProgress = $derived(affordable ? Math.min(GENERATOR_LEVEL_UP_COST, levelProgress + purchaseAmount) : levelProgress)}
 			{const production = $derived(gameManager.generatorProductions[type])}
 			{const isAutomated = $derived(gameManager.settings.automation.generators.includes(type))}
 			{const autoPurchasedCount = $derived(autoBuyManager.recentlyAutoPurchasedGenerators.get(type) ?? 0)}
 			{const Icon = $derived(ICONS[GENERATOR_ICON_NAMES[type]])}
 
 			<button
-				class="relative text-start rounded-lg border p-2 transition-all duration-200 {affordable ?
+				class="relative text-start rounded-lg border p-2 transition-all duration-200 {offer.affordable ?
 					'bg-white/5 border-white/10 hover:bg-white/10 cursor-pointer'
 				:	'bg-white/5 border-transparent opacity-50 cursor-not-allowed'}"
 				data-generator={type}
@@ -303,10 +294,10 @@
 					</div>
 				</div>
 				<div class="mt-1.5 flex items-center justify-between gap-2 text-xs">
-					<span class="flex min-w-0 items-center gap-1 whitespace-nowrap {affordable ? 'text-white' : 'text-white/70'}">
-						<Value currency={generator.cost.currency} value={gameManager.getGeneratorCost(type, purchaseAmount || 1)} />
-						{#if selectedPurchaseMode !== 'x1' && purchaseAmount > 0}
-							<span class="text-[10px] text-white/50">×{purchaseAmount}</span>
+					<span class="flex min-w-0 items-center gap-1 whitespace-nowrap {offer.affordable ? 'text-white' : 'text-white/70'}">
+						<Value currency={generator.cost.currency} value={offer.cost} />
+						{#if selectedPurchaseMode !== 'x1' && offer.amount > 0}
+							<span class="text-[10px] text-white/50">×{offer.amount}</span>
 						{/if}
 					</span>
 					<span class="flex shrink-0 items-center gap-2">
@@ -338,7 +329,7 @@
 					<div class="absolute bottom-0 inset-x-2 h-0.5 overflow-hidden rounded-full bg-white/5 pointer-events-none">
 						<div
 							class="absolute inset-0 origin-left opacity-30 transition-transform duration-300"
-							style="background: {nextColor}; transform: scaleX({previewProgress / GENERATOR_LEVEL_UP_COST});"
+							style="background: {nextColor}; transform: scaleX({offer.previewProgress / GENERATOR_LEVEL_UP_COST});"
 						></div>
 						<div
 							class="absolute inset-0 origin-left bg-(--color) opacity-70 transition-transform duration-300"
