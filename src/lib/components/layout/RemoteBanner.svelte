@@ -4,13 +4,9 @@
 	import { Megaphone, X } from '@lucide/svelte';
 	import { fade, slide } from 'svelte/transition';
 
-	onMount(() => {
-		remoteMessage.startPolling();
-		return () => {
-			remoteMessage.stopPolling();
-			document.documentElement.style.removeProperty('--banner-height');
-		};
-	});
+	remoteMessage.init();
+
+	onMount(() => () => document.documentElement.style.removeProperty('--banner-height'));
 
 	/** Single source of truth for the offset: everything sitting under the banner reads --banner-height in plain CSS. */
 	$effect(() => {

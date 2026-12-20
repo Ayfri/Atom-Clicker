@@ -60,7 +60,9 @@
 	});
 
 	autoBuyManager.init();
+	autoSave.init();
 	autoUpgradeManager.init();
+	leaderboard.init();
 
 	const SAVE_INTERVAL = 1000;
 	const CLOUD_PULL_WARNING_THRESHOLD_MS = 5_000;

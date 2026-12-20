@@ -14,33 +14,29 @@ class AutoSaveStore {
 
 	shouldAutoSave = $derived(this.enabled && supabaseAuth.isAuthenticated);
 
-	constructor() {
-		if (browser) {
-			$effect.root(() => {
-				$effect(() => {
-					setItem('cloudAutoSaveEnabled', String(this.enabled));
-				});
+	init() {
+		$effect(() => {
+			setItem('cloudAutoSaveEnabled', String(this.enabled));
+		});
 
-				$effect(() => {
-					if (!this.shouldAutoSave) return;
-					const timer = setInterval(() => this.performAutoSave(), 30_000);
-					return () => clearInterval(timer);
-				});
-			});
-		}
+		$effect(() => {
+			if (!this.shouldAutoSave) return;
+			const timer = setInterval(() => this.performAutoSave(), 30_000);
+			return () => clearInterval(timer);
+		});
 	}
 
 	performAutoSave() {
-		return this.upload(() => supabaseAuth.saveGameToCloud(gameManager.getCurrentState(), true));
+		return this.#upload(() => supabaseAuth.saveGameToCloud(gameManager.getCurrentState(), true));
 	}
 
 	/** Called as the tab hides, which on phones is often the last moment the page runs before it is closed or discarded. */
 	flush() {
-		if (this.shouldAutoSave) this.upload(() => supabaseAuth.flushSaveToCloud(gameManager.getCurrentState()));
+		if (this.shouldAutoSave) this.#upload(() => supabaseAuth.flushSaveToCloud(gameManager.getCurrentState()));
 	}
 
 	/** Never overwrites a cloud save another device wrote in the meantime, the player picks which progress to keep. */
-	private async upload(send: () => Promise<CloudSaveInfo | null>) {
+	async #upload(send: () => Promise<CloudSaveInfo | null>) {
 		if (this.isSaving || supabaseAuth.cloudConflict) return;
 		this.isSaving = true;
 

@@ -1,15 +1,15 @@
-import { browser } from '$app/env';
+import { createSubscriber } from 'svelte/reactivity';
 
-/** Shared 1 s clock behind reactive countdowns (the "next auto-buy in Xs" tooltips), so no consumer runs its own setInterval. */
+/** Shared 1 s clock behind reactive countdowns (the "next auto-buy in Xs" tooltips), its interval only runs while an effect reads it. */
 class Clock {
-	now = $state(Date.now());
+	#subscribe = createSubscriber((update) => {
+		const timer = setInterval(update, 1000);
+		return () => clearInterval(timer);
+	});
 
-	constructor() {
-		if (browser) {
-			setInterval(() => {
-				this.now = Date.now();
-			}, 1000);
-		}
+	get now() {
+		this.#subscribe();
+		return Date.now();
 	}
 }
 
