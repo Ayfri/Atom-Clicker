@@ -62,7 +62,7 @@
 	{:else if status.kind === 'waiting'}
 		{@render needs(table, status)}
 	{:else if status.kind === 'idle'}
-		{@const unread = periodicManager.unreadOf(id)}
+		{const unread = $derived(periodicManager.unreadOf(id))}
 		<p class="text-sm text-white/60">Idle, next is {ELEMENTS[status.z - 1].name}</p>
 		{#if unread.length >= MAX_UNREAD}
 			<p class="text-sm text-amber-200/90">Full: {fullText(unread)}</p>
@@ -97,8 +97,8 @@
 {/if}
 <div class="mt-3 flex flex-wrap gap-0.5">
 	{#each steps as z (z)}
-		{@const kind = chipKind(z)}
-		{@const member = ELEMENTS[z - 1]}
+		{const kind = $derived(chipKind(z))}
+		{const member = $derived(ELEMENTS[z - 1])}
 		<button
 			class={[
 				'flex h-6 min-w-6 items-center justify-center gap-0.5 rounded px-1 text-[11px] font-black transition-colors',

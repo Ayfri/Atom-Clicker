@@ -110,8 +110,8 @@
 {/snippet}
 
 {#snippet row(goal: Goal, step: GoalStep, tappable: boolean)}
-	{@const progress = step.progress}
-	{@const color = progress && 'currency' in progress && progress.currency ? CURRENCIES[progress.currency].color : undefined}
+	{const progress = $derived(step.progress)}
+	{const color = $derived(progress && 'currency' in progress && progress.currency ? CURRENCIES[progress.currency].color : undefined)}
 	{#if progress}
 		<span
 			class={['pointer-events-none absolute inset-x-0 overflow-hidden bg-white/10', placement === 'page' && mobile.current ? 'top-0 h-px' : 'bottom-0 h-0.5']}
@@ -149,10 +149,10 @@
 	<!-- The key below remounts the row on every goal change, a live region that remounts with it announces nothing. -->
 	<span class="sr-only" aria-live="polite">{shown.goal.title}</span>
 	{#key shown.goal.id}
-		{@const { goal, step } = shown}
-		{@const tappable = step.place !== undefined && !here(step.place)}
-		{@const levels = gameManager.features[FeatureTypes.LEVELS]}
-		{@const classes = [
+		{const { goal, step } = $derived(shown)}
+		{const tappable = $derived(step.place !== undefined && !here(step.place))}
+		{const levels = $derived(gameManager.features[FeatureTypes.LEVELS])}
+		{const classes = $derived([
 			'flex h-8 items-center gap-2 text-left text-xs lg:h-6',
 			tappable && 'cursor-pointer hover:bg-white/5',
 			placement === 'page' ?
@@ -161,13 +161,14 @@
 				:	'fixed left-1/2 z-10 w-[calc(60%-1.5rem)] -translate-x-1/2 rounded-md px-2'
 			: placement === 'table' ? 'relative mx-3 mt-1 w-[calc(100%-1.5rem)] sm:mx-4 sm:w-[calc(100%-2rem)]'
 			: 'pointer-events-auto absolute top-[4.25rem] right-4 z-0 w-96 max-w-[calc(50%-10rem)] rounded-md px-2 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]',
-		]}
-		{@const inline =
+		])}
+		{const inline = $derived(
 			placement !== 'page' ? undefined
 			: mobile.current ? 'bottom: calc(var(--mobile-dock-height) + var(--realm-bar-height, 0rem))'
-			: `top: calc(var(--banner-height) + ${levels ? '2.5rem' : '0.5rem'})`}
+			: `top: calc(var(--banner-height) + ${levels ? '2.5rem' : '0.5rem'})`
+		)}
 		{#if tappable && step.place}
-			{@const place = step.place}
+			{const place = $derived(step.place)}
 			<button
 				id={placement === 'page' ? 'goal-line' : undefined}
 				class={classes}

@@ -26,7 +26,7 @@
 	style:width
 >
 	{#each familyBonuses as { count, family, size } (family)}
-		{@const info = FAMILIES[family]}
+		{const info = $derived(FAMILIES[family])}
 		<div
 			class="flex flex-col gap-1 text-xs"
 			title="{info.name}: {count}/{size} identified, a full family ×{SET_BONUS}"

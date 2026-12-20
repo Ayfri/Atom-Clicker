@@ -66,7 +66,7 @@
 			<p class="text-xs text-white/50">{subline}</p>
 		</div>
 		{#if galaxyManager.measurable(starId)}
-			{@const price = galaxyManager.chartPrice(starId)}
+			{const price = $derived(galaxyManager.chartPrice(starId))}
 			<button
 				class="-mt-1.5 flex min-h-11 flex-col items-center justify-center rounded-lg bg-cosmos-reticle px-4 leading-tight font-semibold text-cosmos-sky transition-colors hover:bg-cosmos-reticle/80 disabled:cursor-not-allowed disabled:opacity-40"
 				data-hint="map-measure"

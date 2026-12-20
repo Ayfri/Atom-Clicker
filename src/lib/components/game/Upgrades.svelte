@@ -175,10 +175,10 @@
 		{#each visited as currency (currency)}
 			<div class={['flex flex-col gap-3', currency !== selectedCurrency && 'hidden']}>
 				{#each upgradeFamilies.categories(currency, hidden) as group (group.category)}
-					{@const key = `${currency}:${group.category}`}
-					{@const open = !collapsed[key]}
-					{@const Icon = CATEGORY_ICONS[group.category]}
-					{@const buyable = realmManager.live(RealmTypes.ATOMS, () => group.views.filter(view => view.affordable).length)}
+					{const key = $derived(`${currency}:${group.category}`)}
+					{const open = $derived(!collapsed[key])}
+					{const Icon = $derived(CATEGORY_ICONS[group.category])}
+					{const buyable = $derived(realmManager.live(RealmTypes.ATOMS, () => group.views.filter(view => view.affordable).length))}
 					<section class="flex flex-col gap-1.5" data-hint={group.category === 'Starship' ? 'starship-upgrades' : undefined}>
 						<button
 							aria-expanded={open}

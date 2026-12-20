@@ -202,7 +202,7 @@
 			{@attach mountAtoms}
 		></canvas>
 		{#each ELEMENTS as cell (cell.z)}
-			{@const look = tableState.looks.get(cell.z)}
+			{const look = $derived(tableState.looks.get(cell.z))}
 			<!-- Every slot is the same button so the atoms canvas measures it once. -->
 			<button
 				class={[
@@ -255,8 +255,10 @@
 
 		{#each [[6, '57-71', 57], [7, '89-103', 89]] as const as [row, range, first] (row)}
 			<span
-				class:invisible={!ELEMENTS.slice(first - 1, first + 14).some(other => tableState.looks.has(other.z))}
-				class="flex items-center justify-center text-[8px] text-white/20"
+				class={[
+					'flex items-center justify-center text-[8px] text-white/20',
+					{ invisible: !ELEMENTS.slice(first - 1, first + 14).some(other => tableState.looks.has(other.z)) },
+				]}
 				style:grid-column={3}
 				style:grid-row={row}
 			>
@@ -269,7 +271,7 @@
 {#snippet goal()}
 	<ol class="mb-3 grid grid-cols-3 gap-2 text-[10px] leading-tight">
 		{#each GOAL_STEPS as label, i (label)}
-			{@const step = i + 1}
+			{const step = $derived(i + 1)}
 			<li class={['flex items-start gap-1', step === goalStep ? 'font-bold text-white' : step < goalStep ? 'text-white/55' : 'text-white/30']}>
 				<span class={['grid size-3.5 shrink-0 place-items-center rounded-full text-[9px] font-black', step === goalStep ? 'bg-amber-300 text-[#05070f]' : 'bg-white/10']}>{step}</span>
 				{label}

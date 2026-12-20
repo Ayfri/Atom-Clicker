@@ -92,7 +92,7 @@
 			<dd class="font-semibold text-white">+{boost}% {STAT_LABELS[body.boost.stat] ?? body.boost.stat}</dd>
 		</div>
 		{#if feeds}
-			{@const Icon = ICONS[GENERATOR_ICON_NAMES[feeds.tier]]}
+			{const Icon = $derived(ICONS[GENERATOR_ICON_NAMES[feeds.tier]])}
 			<div title={feeds.flavor}>
 				<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Generator</dt>
 				<dd class="flex items-center gap-1 font-semibold text-white">

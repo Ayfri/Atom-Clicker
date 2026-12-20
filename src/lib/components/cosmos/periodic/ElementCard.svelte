@@ -60,7 +60,7 @@
 </script>
 
 {#snippet lightPill(name: CurrencyName, amount: number, need: number, small = false)}
-	{@const shown = Math.ceil(need - 1e-6)}
+	{const shown = $derived(Math.ceil(need - 1e-6))}
 	<span
 		class={[
 			'flex items-center rounded-full font-semibold tabular-nums',
@@ -77,8 +77,8 @@
 {/snippet}
 
 {#snippet costPills(small: boolean)}
-	{@const cost = periodicManager.costOf(element.z).light}
-	{@const left = 1 - paid}
+	{const cost = $derived(periodicManager.costOf(element.z).light)}
+	{const left = $derived(1 - paid)}
 	{#each LIGHTS as [color, name] (color)}
 		{#if cost[color] > 0}
 			{@render lightPill(name, table.lights[color], cost[color] * left, small)}
@@ -148,7 +148,7 @@
 					{site.glyph} Forged by {site.short} · {Math.floor((fill && fill.status.kind === 'forging' ? fill.status.progress / element.need : 0) * 100)}% ·
 					{eta(periodicManager.etaOf(siteId))}
 				{:else}
-					{@const sourceKind = periodicManager.statuses[siteId].kind}
+					{const sourceKind = $derived(periodicManager.statuses[siteId].kind)}
 					{sourceKind === 'idle' ? 'Its source is idle' : sourceKind === 'full' ? 'Its source is full' : "Can't start yet"}
 				{/if}
 			</p>
@@ -175,7 +175,7 @@
 			</div>
 		</div>
 	{:else if stageKind === 'waiting'}
-		{@const status = periodicManager.statuses[siteId]}
+		{const status = $derived(periodicManager.statuses[siteId])}
 		{#if status.kind === 'full'}
 			<div class={['mt-3 flex flex-col gap-1.5', stacked ? 'items-center' : 'items-start']}>
 				<p class="text-xs text-amber-200/90">{fullText(status.unread)}</p>
@@ -222,7 +222,7 @@
 			</span>
 		{/if}
 		{#each elementGenerators(element.z) as type (type)}
-			{@const Icon = ICONS[GENERATOR_ICON_NAMES[type]]}
+			{const Icon = $derived(ICONS[GENERATOR_ICON_NAMES[type]])}
 			<span class={['flex items-center gap-1', stageKind === 'identified' ? 'text-white/80' : 'text-white/40']}>
 				<Icon
 					color="currentColor"

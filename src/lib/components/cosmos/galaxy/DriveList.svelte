@@ -25,8 +25,8 @@
 	</div>
 
 	{#each DRIVE_IDS as id (id)}
-		{@const drive = DRIVES[id]}
-		{@const owned = drive.price === null || galaxyManager.drives.includes(id)}
+		{const drive = $derived(DRIVES[id])}
+		{const owned = $derived(drive.price === null || galaxyManager.drives.includes(id))}
 		<div class="flex min-h-11 items-center gap-3 px-3">
 			<span class="flex min-w-0 flex-1 flex-col">
 				<span class="flex items-center gap-1.5 truncate text-sm text-white/80">
@@ -49,8 +49,8 @@
 				</span>
 			{:else if !fuelled}
 				<span class="text-right text-xs text-white/70">Survey a gas giant<br /><span class="text-[11px] text-white/50">for its helium 3</span></span>
-			{:else}
-				{@const affordable = currenciesManager.getAmount(CurrenciesTypes.COLONISTS) >= drive.price}
+			{:else if drive.price !== null}
+				{const affordable = $derived(currenciesManager.getAmount(CurrenciesTypes.COLONISTS) >= drive.price)}
 				<button
 					class="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-accent-500 px-3 text-sm font-semibold text-white ring-1 ring-accent-400/45 enabled:hover:bg-accent-400 disabled:cursor-not-allowed disabled:bg-white/8 disabled:text-white/50 disabled:ring-white/10 motion-safe:enabled:active:scale-[0.98]"
 					data-hint="ship-drive"

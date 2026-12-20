@@ -62,12 +62,12 @@
 	{/each}
 
 	{#each shown as id (id)}
-		{@const shield = SHIELDS[id]}
-		{@const element = ELEMENTS[shield.element - 1]}
-		{@const fitted = galaxyManager.shields.includes(id)}
-		{@const identified = periodicManager.identifiedSet.has(shield.element)}
-		{@const tested = galaxyManager.tested.includes(id)}
-		{@const affordable = currenciesManager.getAmount(CurrenciesTypes.COLONISTS) >= shield.colonists}
+		{const shield = $derived(SHIELDS[id])}
+		{const element = $derived(ELEMENTS[shield.element - 1])}
+		{const fitted = $derived(galaxyManager.shields.includes(id))}
+		{const identified = $derived(periodicManager.identifiedSet.has(shield.element))}
+		{const tested = $derived(galaxyManager.tested.includes(id))}
+		{const affordable = $derived(currenciesManager.getAmount(CurrenciesTypes.COLONISTS) >= shield.colonists)}
 		<div class="flex min-h-11 items-center gap-3 px-3">
 			{@render kind(shield.kind)}
 			<span class="flex shrink-0 flex-col items-end gap-0.5">

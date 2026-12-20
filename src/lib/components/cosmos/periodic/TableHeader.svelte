@@ -27,7 +27,7 @@
 </script>
 
 {#snippet counter(light: LightColor | 'decay', name: CurrencyName, amount: number, rate: number)}
-	{@const { color, name: label } = CURRENCIES[name]}
+	{const { color, name: label } = $derived(CURRENCIES[name])}
 	<div
 		class="flex flex-col items-center leading-tight"
 		data-hint={light === 'decay' ? 'table-decay' : undefined}

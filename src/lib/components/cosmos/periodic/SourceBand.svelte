@@ -111,7 +111,7 @@
 	<div class="overflow-x-auto pt-3 [scrollbar-width:none]">
 		<div class="mx-auto flex w-max gap-1 px-2 lg:gap-3">
 			{#each table.sites.filter(({ status }) => status.kind !== 'locked') as { id, site, status } (id)}
-				{@const level = periodicManager.forge(id).level}
+				{const level = $derived(periodicManager.forge(id).level)}
 				<div
 					class="flex w-24 shrink-0 flex-col items-center gap-0.5 text-center lg:w-26"
 					in:revealIn
@@ -142,11 +142,11 @@
 							/>
 						</span>
 						{#if status.kind === 'forging'}
-							{@const fraction = status.progress / ELEMENTS[status.z - 1].need}
+							{const fraction = $derived(status.progress / ELEMENTS[status.z - 1].need)}
 							{@render progressRing(site.color, fraction, status.z)}
-							{@const shown = shownNucleons(status.z, fraction)}
-							<!-- `site` is rebuilt every forge tick, a plain const keeps the attachment from repainting with each one. -->
-							{@const nucleusColor = site.color}
+							{const shown = $derived(shownNucleons(status.z, fraction))}
+							<!-- `site` is rebuilt every forge tick, deriving the color alone keeps the attachment from repainting with each one. -->
+							{const nucleusColor = $derived(site.color)}
 							{#if shown > 0}
 								<span class="absolute -right-1 -bottom-1 size-7 rounded-full bg-[#05070f] ring-1 ring-white/15">
 									<canvas
@@ -197,12 +197,12 @@
 						{#if status.kind === 'forging'}
 							{@render caption('text-white/55 tabular-nums', `${ELEMENTS[status.z - 1].symbol} · ${eta(periodicManager.etaOf(id))}`)}
 						{:else if status.kind === 'waiting'}
-							{@const need = status.missing.length ? `Needs ${status.missing.map(z => ELEMENTS[z - 1].symbol).join(', ')}` : `Needs ${COSMOS_OBJECTS_BY_ID[status.object ?? '']?.name ?? 'a discovery'}`}
+							{const need = $derived(status.missing.length ? `Needs ${status.missing.map(z => ELEMENTS[z - 1].symbol).join(', ')}` : `Needs ${COSMOS_OBJECTS_BY_ID[status.object ?? '']?.name ?? 'a discovery'}`)}
 							{@render caption('text-amber-200/80', need, CHAINS[id].seeds[status.z]?.why ?? need)}
 						{:else if status.kind === 'full'}
 							{@render caption('text-amber-200/80', `Full · ${status.unread.slice(0, 3).map(z => ELEMENTS[z - 1].symbol).join(' ')}`, fullText(status.unread))}
 						{:else if status.kind === 'idle'}
-							{@const unread = periodicManager.unreadOf(id)}
+							{const unread = $derived(periodicManager.unreadOf(id))}
 							{#if unread.length >= MAX_UNREAD}
 								{@render caption('text-amber-200/80', 'Full', fullText(unread))}
 							{:else}

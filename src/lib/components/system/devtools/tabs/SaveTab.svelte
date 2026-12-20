@@ -127,7 +127,7 @@
 		{:else if report?.status === 'malformed'}
 			<span class="text-red-400">malformed</span>
 		{:else if checked}
-			{@const time = new Date(integrityCheck.checkedAt).toLocaleTimeString()}
+			{const time = $derived(new Date(integrityCheck.checkedAt).toLocaleTimeString())}
 			{#if checked.issues.length === 0}
 				<span class="text-green-400">checked {time}, passes</span>
 			{:else}

@@ -60,8 +60,8 @@
 		</article>
 	</div>
 {:else if chartedStar}
-	{@const kind = STAR_KINDS[chartedStar.kind]}
-	{@const supported = SUPPORTED_BY_HULL.includes(chartedStar.kind)}
+	{const kind = $derived(STAR_KINDS[chartedStar.kind])}
+	{const supported = $derived(SUPPORTED_BY_HULL.includes(chartedStar.kind))}
 	<div class="absolute inset-x-0 bottom-(--cosmos-dock-height) flex justify-center p-3 sm:p-4">
 		<article
 			class="discovery-card flex w-full max-w-sm flex-col gap-3 rounded-xl bg-cosmos-hud/95 p-5 shadow-2xl ring-1 ring-white/10 [--card-delay:0.3s]"

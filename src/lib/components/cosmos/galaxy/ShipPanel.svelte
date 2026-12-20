@@ -274,7 +274,7 @@
 <!-- An element wears its family's color, as in the Periodic Table, so a symbol reads as an element and not as a word. -->
 {#snippet chips(zs: readonly number[])}
 	{#each zs as z (z)}
-		{@const element = ELEMENTS[z - 1]}
+		{const element = $derived(ELEMENTS[z - 1])}
 		<span
 			class="shrink-0 rounded border border-current/40 px-1 font-mono text-[11px] font-bold"
 			style:color={FAMILIES[element.family].color}
@@ -325,7 +325,7 @@
 			<ShieldList />
 		{/if}
 		{#each lines as line (line.id)}
-			{@const Icon = ICONS[line.id]}
+			{const Icon = $derived(ICONS[line.id])}
 			{#if line.state === 'built'}
 				<div class="relative flex min-h-9 shrink-0 items-center gap-2 overflow-hidden rounded-lg px-3">
 					{#if popped === line.id}
@@ -395,7 +395,7 @@
 					</span>
 				</button>
 			{:else}
-				{@const id = line.id}
+				{const id = $derived(line.id)}
 				<button
 					class="group relative isolate flex min-h-14 w-full shrink-0 cursor-pointer touch-pan-y items-center gap-3 overflow-hidden rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-left select-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-safe:active:scale-[0.98] motion-safe:data-building:scale-[0.98]"
 					data-building={building === id ? '' : undefined}

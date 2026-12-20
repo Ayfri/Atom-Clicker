@@ -18,7 +18,7 @@
 </script>
 
 {#snippet studyButton(table: TableState, id: SiteId)}
-	{@const cost = siteStudyCost(periodicManager.forge(id).level)}
+	{const cost = $derived(siteStudyCost(periodicManager.forge(id).level))}
 	<button
 		class="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-full bg-accent-600/80 text-center text-xs font-bold whitespace-nowrap transition-colors enabled:hover:bg-accent-500 disabled:opacity-35"
 		disabled={table.starlight < cost}
@@ -78,7 +78,7 @@
 {#snippet needs(table: TableState, status: Pick<Extract<SiteStatus, { kind: 'waiting' }>, 'missing' | 'object'>)}
 	<div class="flex flex-col items-start gap-1.5 text-xs">
 		{#each status.missing as z (z)}
-			{@const from = SITES[FORGED_BY[z]]}
+			{const from = $derived(SITES[FORGED_BY[z]])}
 			<button
 				class="inline-flex min-h-8 max-w-full items-center justify-center gap-1.5 rounded-full bg-white/6 px-3 text-center whitespace-nowrap text-amber-200/90 transition-colors hover:bg-white/12"
 				onclick={() => table.pick(z)}

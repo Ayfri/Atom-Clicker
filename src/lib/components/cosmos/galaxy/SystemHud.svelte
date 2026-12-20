@@ -435,7 +435,7 @@
 				<span class="shrink-0 font-mono text-sm tabular-nums text-cosmos-workshop">{formatDuration(building.at + building.ms - now)}</span>
 			</div>
 		{:else if nextPiece}
-			{@const affordable = currenciesManager.getAmount(nextPiece.price.currency) >= nextPiece.price.amount}
+			{const affordable = $derived(currenciesManager.getAmount(nextPiece.price.currency) >= nextPiece.price.amount)}
 			<ActionButton
 				class="shrink-0"
 				cost={{ affordable, amount: nextPiece.price.amount, currency: nextPiece.price.currency }}

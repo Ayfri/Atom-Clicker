@@ -14,8 +14,8 @@
 </script>
 
 {#if reveal}
-	{@const target = reveal.element}
-	{@const color = FAMILIES[target.family].color}
+	{const target = $derived(reveal.element)}
+	{const color = $derived(FAMILIES[target.family].color)}
 	{#key reveal.id}
 		<!-- Global transitions: the card sits in a key block inside the if, so local ones would never play when the reveal opens or closes. -->
 		<div

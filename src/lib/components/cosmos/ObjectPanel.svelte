@@ -90,7 +90,7 @@
 					{formatNumber(cosmosManager.starlightOf(id))}/s
 				</span>
 				{#each CHROMATIC_COLORS as color (color)}
-					{@const rate = skyLight[color] ?? 0}
+					{const rate = $derived(skyLight[color] ?? 0)}
 					{#if rate > 0}
 						<span
 							class="flex items-center gap-1"

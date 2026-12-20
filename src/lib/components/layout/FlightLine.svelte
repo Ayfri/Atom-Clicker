@@ -13,9 +13,9 @@
 <!-- The line sits on the top edge of the realm area, above the level bar's padding, so it covers nothing. The label only shows on
      desktop, where the corner is free: on a phone it would sit on the level bar's text, so the line stands alone there. -->
 {#if galaxyManager.flight && realmManager.view !== 'cosmos' && !realmManager.tableOpen}
-	{@const flight = galaxyManager.flight}
-	{@const name = STARS_BY_ID[flight.to].name}
-	{@const left = formatDuration(flightLeft(flight, gameManager.tickTime))}
+	{const flight = $derived(galaxyManager.flight)}
+	{const name = $derived(STARS_BY_ID[flight.to].name)}
+	{const left = $derived(formatDuration(flightLeft(flight, gameManager.tickTime)))}
 	<div
 		class="pointer-events-none fixed inset-x-0 z-20 lg:left-18"
 		style:top="var(--banner-height)"
