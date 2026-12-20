@@ -9,6 +9,7 @@
 	import { ui } from '#stores/ui.svelte.js';
 	import { X } from '@lucide/svelte';
 	import { untrack } from 'svelte';
+	import { on } from 'svelte/events';
 	import { innerHeight, innerWidth } from 'svelte/reactivity/window';
 	import { fly } from 'svelte/transition';
 
@@ -102,10 +103,10 @@
 			pick();
 			perfTracker.track('hints:poll', start);
 		}, POLL_MS);
-		window.addEventListener('scroll', pick, { capture: true, passive: true });
+		const offScroll = on(window, 'scroll', pick, { capture: true, passive: true });
 		return () => {
 			clearInterval(interval);
-			window.removeEventListener('scroll', pick, { capture: true });
+			offScroll();
 		};
 	});
 

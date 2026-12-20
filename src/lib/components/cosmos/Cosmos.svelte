@@ -318,11 +318,6 @@
 		if (view) setItem(VIEW_KEY, JSON.stringify({ orbits: view.orbits, quality, realistic: view.realistic } satisfies CosmosView));
 	});
 
-	$effect(() => {
-		cosmosManager.guestStarShown = scene?.guestStar ?? false;
-		return () => (cosmosManager.guestStarShown = false);
-	});
-
 	function catchGuestStar(clientX: number, clientY: number) {
 		const amount = gameManager.catchGuestStar();
 		const { left, top } = canvas!.getBoundingClientRect();

@@ -5,6 +5,7 @@ import { clamp } from '#helpers/math.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { ROCK_SHAPES } from '#lib/cosmos/rockShapes.js';
 import { ui } from '#stores/ui.svelte.js';
+import { on } from 'svelte/events';
 import { prefersReducedMotion } from 'svelte/motion';
 
 type ThumbKind = 'flat' | 'globe';
@@ -166,23 +167,20 @@ class SkyThumbnails {
 		this.#update();
 	};
 
-	#onVisibility = () => this.#update();
-
 	#start() {
 		this.#observer = new IntersectionObserver(this.#onIntersect);
-		document.addEventListener('visibilitychange', this.#onVisibility);
 		this.#stopTracking = $effect.root(() => {
 			$effect(() => {
 				this.#active = ui.activeModal === null && !realmManager.tableOpen && !realmManager.introPlaying && !realmManager.shipIntroPlaying;
 				this.#update();
 			});
+			return on(document, 'visibilitychange', () => this.#update());
 		});
 	}
 
 	#stop() {
 		this.#observer?.disconnect();
 		this.#observer = null;
-		document.removeEventListener('visibilitychange', this.#onVisibility);
 		this.#stopTracking?.();
 		this.#stopTracking = null;
 		clearInterval(this.#timer);

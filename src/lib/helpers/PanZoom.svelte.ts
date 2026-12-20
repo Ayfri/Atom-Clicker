@@ -1,4 +1,5 @@
 import { clamp } from '#helpers/math.js';
+import { on } from 'svelte/events';
 
 interface Point {
 	x: number;
@@ -65,20 +66,17 @@ export class PanZoom {
 			this.measured = true;
 		});
 		observer.observe(element);
-		element.addEventListener('click', this.#onClickCapture, true);
-		element.addEventListener('pointerdown', this.#onPointerDown);
-		element.addEventListener('wheel', this.#onWheel, { passive: false });
-		window.addEventListener('pointermove', this.#onPointerMove);
-		window.addEventListener('pointerup', this.#onPointerUp);
-		window.addEventListener('pointercancel', this.#onPointerUp);
+		const removers = [
+			on(element, 'click', this.#onClickCapture, { capture: true }),
+			on(element, 'pointerdown', this.#onPointerDown),
+			on(element, 'wheel', this.#onWheel, { passive: false }),
+			on(window, 'pointermove', this.#onPointerMove),
+			on(window, 'pointerup', this.#onPointerUp),
+			on(window, 'pointercancel', this.#onPointerUp),
+		];
 		return () => {
 			observer.disconnect();
-			element.removeEventListener('click', this.#onClickCapture, true);
-			element.removeEventListener('pointerdown', this.#onPointerDown);
-			element.removeEventListener('wheel', this.#onWheel);
-			window.removeEventListener('pointermove', this.#onPointerMove);
-			window.removeEventListener('pointerup', this.#onPointerUp);
-			window.removeEventListener('pointercancel', this.#onPointerUp);
+			for (const remove of removers) remove();
 			clearTimeout(this.#wheelEnd);
 			this.#stopSlide();
 			this.#element = undefined;

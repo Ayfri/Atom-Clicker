@@ -5,6 +5,7 @@ import { CLICKABLE_OBJECTS } from '#data/cosmos.js';
 import { guestStarSpot } from '#data/guestStars.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import { STAR_CHART_TARGETS } from '#data/starship.js';
+import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { BENCH_TIME, frameBenchView, saveCamera } from './benchViews.js';
 import { BODY_LOOKS } from './bodies.js';
@@ -256,6 +257,8 @@ export class CosmosScene {
 	}
 
 	dispose() {
+		/** Only a flare of its own: a scene disposed as it finishes building must not clear the flag of the one on screen. */
+		if (this.guestStar) this.#hideFlare();
 		this.#rig.dispose();
 		this.#maps.dispose();
 		this.stage.dispose();
@@ -401,7 +404,7 @@ export class CosmosScene {
 		const spot = guestStarSpot(width, height, GUEST_MARGIN, (x, y) => document.elementFromPoint(left + x, top + y) === this.#canvas);
 		if (!spot) return false;
 		this.#flare.show(this.#flare.aim(spot.x, spot.y, width, height, this.stage.camera), prefersReducedMotion.current);
-		this.guestStar = true;
+		this.guestStar = cosmosManager.guestStarShown = true;
 		perfTracker.action('cosmos:guest-star');
 		return true;
 	}
@@ -531,7 +534,7 @@ export class CosmosScene {
 
 	#hideFlare() {
 		this.#flare.hide();
-		this.guestStar = false;
+		this.guestStar = cosmosManager.guestStarShown = false;
 	}
 
 	#hideSignal() {

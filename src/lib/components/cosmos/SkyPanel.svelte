@@ -74,14 +74,16 @@
 	const shown = $derived(new Set(cosmosManager.objects.map(object => object.id)));
 
 	const sections = $derived(
-		SKY_SECTIONS.map(ids =>
-			ids
+		SKY_SECTIONS.map(ids => ({
+			groups: ids
 				.filter(id => shown.has(id) && !COSMOS_OBJECTS_BY_ID[id].orbits)
 				.map(id => ({
 					children: ids.filter(child => shown.has(child) && COSMOS_OBJECTS_BY_ID[child].orbits === id).map(child => COSMOS_OBJECTS_BY_ID[child]),
 					object: COSMOS_OBJECTS_BY_ID[id],
 				})),
-		).filter(section => section.length),
+			/** Its first listed object, shown or not: sections appear and fill as objects are discovered. */
+			key: ids[0],
+		})).filter(section => section.groups.length),
 	);
 </script>
 
@@ -180,7 +182,7 @@
 
 	<ul class="custom-scrollbar flex min-h-0 flex-col overflow-y-auto overscroll-contain px-2 pb-2">
 		{#if tab === 'objects'}
-			{#each sections as groups, i (i)}
+			{#each sections as { groups, key }, i (key)}
 				{#if i}
 					<li
 						class="mx-2 my-1.5 border-t border-white/10"

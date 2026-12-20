@@ -1,5 +1,6 @@
 import type { RealmType } from '#data/realms.js';
 import { REALM_SWITCH_MS, realmManager } from '#helpers/managers/RealmManager.svelte.js';
+import { on } from 'svelte/events';
 
 /**
  * Bounding rect of an element of a realm, for the hot paths (auto-clicks, pointer moves): `getBoundingClientRect` forces a
@@ -17,11 +18,11 @@ export class CachedRect {
 		this.#realm = realm;
 		$effect(() => {
 			const invalidate = () => this.invalidate();
-			window.addEventListener('resize', invalidate, { passive: true });
-			window.addEventListener('scroll', invalidate, { capture: true, passive: true });
+			const offResize = on(window, 'resize', invalidate, { passive: true });
+			const offScroll = on(window, 'scroll', invalidate, { capture: true, passive: true });
 			return () => {
-				window.removeEventListener('resize', invalidate);
-				window.removeEventListener('scroll', invalidate, { capture: true });
+				offResize();
+				offScroll();
 				this.invalidate();
 			};
 		});
