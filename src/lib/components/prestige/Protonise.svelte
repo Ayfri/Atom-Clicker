@@ -15,8 +15,9 @@
 
 	let { onClose }: Props = $props();
 
+	/** Read live like the gain, the modal divides one by the other. */
+	const base = $derived(gameManager.atoms < PROTONS_ATOMS_REQUIRED ? 0 : Math.floor(Math.sqrt(gameManager.atoms / PROTONS_ATOMS_REQUIRED)));
 	const atoms = $derived(realmManager.slow(() => gameManager.atoms));
-	const base = $derived(atoms < PROTONS_ATOMS_REQUIRED ? 0 : Math.floor(Math.sqrt(atoms / PROTONS_ATOMS_REQUIRED)));
 	/** The base gain is a square root, so four times the atoms of the current step doubles it. */
 	const next = $derived.by(() => {
 		if (base === 0) return undefined;

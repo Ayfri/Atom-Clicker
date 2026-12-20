@@ -16,6 +16,7 @@
 	import BodyCard from '#components/cosmos/galaxy/BodyCard.svelte';
 	import Scanner from '#components/cosmos/Scanner.svelte';
 	import Currency from '#components/ui/Currency.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { Crosshair, Flag, Hammer, Orbit, Radar, Rocket, Telescope, X } from '@lucide/svelte';
 	import { untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
@@ -244,13 +245,11 @@
 		{galaxyManager.systems}
 		{galaxyManager.systems === 1 ? 'System' : 'Systems'}
 	</p>
-	<p class="flex items-center gap-1.5 font-mono text-xs text-[#ff9e7a] tabular-nums">
-		<Currency
-			name={CurrenciesTypes.COLONISTS}
-			size={13}
-		/>
-		{formatNumber(currenciesManager.getAmount(CurrenciesTypes.COLONISTS))} Colonists
-	</p>
+	<Value
+		class="gap-1.5 font-mono text-xs text-[#ff9e7a] tabular-nums"
+		currency={CurrenciesTypes.COLONISTS}
+		currencyClass="size-[13px]"
+	/>
 	{#if views}
 		<!-- On a phone they stay here only while a panel hides the bottom stack. -->
 		<div class={['pointer-events-auto mt-1 flex gap-2', !stackHidden && 'max-sm:hidden']}>

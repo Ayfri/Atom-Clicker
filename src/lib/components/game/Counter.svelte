@@ -3,6 +3,7 @@
 	import Currency from '#components/ui/Currency.svelte';
 	import HelpIcon from '#components/ui/HelpIcon.svelte';
 	import Tooltip from '#components/ui/Tooltip.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 	import { FeatureTypes } from '#data/features.js';
 	import { RealmTypes } from '#data/realms.js';
@@ -51,10 +52,7 @@
 	{#if prestigeCurrencies.length > 0}
 		<div class="mb-1 flex items-center gap-4 text-lg font-bold tabular-nums">
 			{#each prestigeCurrencies as type (type)}
-				<span class="flex items-center gap-1.5" style:color={CURRENCIES[type].color} title={type}>
-					<Currency name={type} size={20} />
-					{formatNumber(gameManager.currencies[type].amount)}
-				</span>
+				<Value class="gap-1.5" currency={type} currencyClass="size-5" style="color: {CURRENCIES[type].color}" />
 			{/each}
 		</div>
 	{/if}

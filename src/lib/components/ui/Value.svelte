@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Currency from '#components/ui/Currency.svelte';
 	import { CURRENCIES, type CurrencyName } from '#data/currencies.js';
+	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { formatNumber } from '#lib/utils.js';
 	import type { SvelteHTMLElements } from 'svelte/elements';
 
@@ -13,7 +14,8 @@
 		postfix?: string;
 		precision?: number;
 		prefix?: string;
-		value: number;
+		/** Left out with a `currency`, the live balance is shown. */
+		value?: number;
 	}
 
 	let {
@@ -31,7 +33,7 @@
 </script>
 
 <span title={currencyObject?.name} class="inline-flex items-center gap-1 {className}" {...rest}>
-	{prefix}{formatNumber(value, precision)}
+	{prefix}{formatNumber(value ?? (currency ? currenciesManager.getAmount(currency) : 0), precision)}
 	{#if currency}
 		<Currency name={currency} class={currencyClass} size={18}/>
 		<!-- The icon has no accessible name, so a screen reader would hear a bare number. -->

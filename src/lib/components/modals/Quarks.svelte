@@ -270,7 +270,7 @@
 
 				{#each quarksManager.quests as quest (quest.id)}
 					{const target = $derived(quarksManager.getTarget(quest))}
-					{const progress = $derived(realmManager.slow(() => quarksManager.getProgress(quest)))}
+					{const progress = $derived(quarksManager.getProgress(quest))}
 					{const claimed = $derived(quarksManager.claimedQuestIds.includes(quest.id))}
 					{const complete = $derived(progress >= target)}
 					{const QuestIcon = $derived(QUEST_ICONS[quest.id] ?? Target)}

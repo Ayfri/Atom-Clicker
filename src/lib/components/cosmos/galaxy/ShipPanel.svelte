@@ -440,7 +440,6 @@
 								currency={price.currency}
 								currencyClass="size-3"
 								prefix="have "
-								value={currenciesManager.getAmount(price.currency)}
 							/>
 						</span>
 					</span>
