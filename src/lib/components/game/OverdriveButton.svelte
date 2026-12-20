@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Value from '#components/ui/Value.svelte';
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { ICONS } from '#data/icons.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -33,8 +34,9 @@
 {#snippet content()}
 	<div class="flex flex-col gap-1">
 		<p class="text-xs text-white/80">
-			{OVERDRIVE_MULTIPLIER}x production. Costs {OVERDRIVE_COST} Higgs Boson every {OVERDRIVE_PERIOD_MS / 60_000} minutes, turns off when you run
-			out.
+			{OVERDRIVE_MULTIPLIER}x production. Costs
+			<Value currency={CurrenciesTypes.HIGGS_BOSON} currencyClass="size-3" value={OVERDRIVE_COST} />
+			every {OVERDRIVE_PERIOD_MS / 60_000} minutes, turns off when you run out.
 		</p>
 		{#if paidSeconds > 0}
 			<p class="text-xs text-white/60">Paid for {Math.floor(paidSeconds / 60)}:{String(paidSeconds % 60).padStart(2, '0')} more</p>

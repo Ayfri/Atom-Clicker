@@ -6,6 +6,7 @@
 	import Currency from '#components/ui/Currency.svelte';
 	import Modal from '#components/ui/Modal.svelte';
 	import Tooltip from '#components/ui/Tooltip.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { CURRENCIES, CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 	import { FeatureTypes } from '#data/features.js';
 	import { RealmTypes } from '#data/realms.js';
@@ -227,7 +228,7 @@
 				</span>
 				<p class="text-xs text-white/50">
 					{#if !ready}
-						Reach <span class="text-white/80">{formatNumber(required, 0)} {CURRENCIES[source].name}</span> to {title}, {formatNumber(
+						Reach <Value class="text-white/80" currency={source} currencyClass="size-3" precision={0} value={required} /> to {title}, {formatNumber(
 							Math.min(sourceAmount / required, 1) * 100,
 							0,
 						)}% there.
@@ -242,8 +243,8 @@
 				</p>
 				{#if ready && next}
 					<p class="text-xs text-white/50">
-						<span class="font-semibold text-white/85">+{formatNumber(next.gain)}</span> at {formatNumber(next.at)}
-						{CURRENCIES[source].name}
+						<span class="font-semibold text-white/85">+{formatNumber(next.gain)}</span> at
+						<Value currency={source} currencyClass="size-3" value={next.at} />
 					</p>
 				{/if}
 			</div>

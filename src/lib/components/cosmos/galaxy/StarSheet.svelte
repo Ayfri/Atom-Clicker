@@ -30,7 +30,7 @@
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
-	import { formatNumber } from '#lib/utils.js';
+	import Value from '#components/ui/Value.svelte';
 	import { X } from '@lucide/svelte';
 
 	interface Props {
@@ -75,7 +75,13 @@
 				type="button"
 			>
 				Measure
-				<span class="text-[10px] font-medium">{formatNumber(price)} Starlight</span>
+				<!-- The pale Starlight icon vanishes on the reticle cyan, black matches the label. -->
+				<Value
+					class="text-[10px] font-medium"
+					currency={CurrenciesTypes.STARLIGHT}
+					currencyClass="size-3 brightness-0"
+					value={price}
+				/>
 			</button>
 		{:else if galaxyManager.canLaunch(starId)}
 			<button

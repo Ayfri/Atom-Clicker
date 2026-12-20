@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { highlightCurrencies } from '#components/tutorial/highlightCurrencies.js';
+	import Value from '#components/ui/Value.svelte';
 	import { CURRENCIES } from '#data/currencies.js';
 	import { FeatureTypes } from '#data/features.js';
 	import type { GoalPlace, GoalProgress, GoalStep } from '#data/goalSteps.js';
@@ -92,21 +93,34 @@
 		return progress.target > 0 ? progress.current / progress.target : 0;
 	}
 
-	function progressText(progress: GoalProgress) {
-		if ('share' in progress) return `${Math.round(Math.min(1, progress.share) * 100)}%`;
-		if ('leftMs' in progress) return formatDuration(Math.max(0, progress.leftMs));
-		const unit = progress.unit ?? (progress.currency ? CURRENCIES[progress.currency].name : '');
-		return `${formatNumber(Math.floor(Math.min(progress.current, progress.target)))} / ${formatNumber(progress.target)} ${unit}`.trim();
-	}
-
 	function showFull() {
 		if (mobile.current || !label || label.scrollWidth <= label.clientWidth) return;
 		tooltip.show({ content: full, position: 'bottom', triggerRect: label.getBoundingClientRect() });
 	}
 </script>
 
+{#snippet progressText(progress: GoalProgress)}
+	{#if 'share' in progress}
+		{Math.round(Math.min(1, progress.share) * 100)}%
+	{:else if 'leftMs' in progress}
+		{formatDuration(Math.max(0, progress.leftMs))}
+	{:else}
+		{const current = $derived(formatNumber(Math.floor(Math.min(progress.current, progress.target))))}
+		{#if progress.currency && !progress.unit}
+			<Value
+				currency={progress.currency}
+				currencyClass="size-3"
+				prefix="{current} / "
+				value={progress.target}
+			/>
+		{:else}
+			{current} / {formatNumber(progress.target)} {progress.unit}
+		{/if}
+	{/if}
+{/snippet}
+
 {#snippet full()}
-	{shown?.goal.title}: {shown?.step.label}{shown?.step.progress ? ` · ${progressText(shown.step.progress)}` : ''}
+	{shown?.goal.title}: {shown?.step.label} {#if shown?.step.progress}· {@render progressText(shown.step.progress)}{/if}
 {/snippet}
 
 {#snippet row(goal: Goal, step: GoalStep, tappable: boolean)}
@@ -133,7 +147,7 @@
 	<span class="shrink-0 font-semibold text-white/85">{goal.title}</span>
 	<span bind:this={label} class="min-w-0 flex-1 truncate text-white/55">{@html highlightCurrencies(step.label)}</span>
 	{#if progress}
-		<span class="shrink-0 tabular-nums text-accent-300" style:color>{progressText(progress)}</span>
+		<span class="shrink-0 tabular-nums text-accent-300" style:color>{@render progressText(progress)}</span>
 	{/if}
 	{#if tappable}
 		<ChevronRight class="shrink-0 text-white/40" aria-hidden="true" size={14} />

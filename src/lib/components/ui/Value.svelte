@@ -34,6 +34,8 @@
 	{prefix}{formatNumber(value, precision)}
 	{#if currency}
 		<Currency name={currency} class={currencyClass} size={18}/>
+		<!-- The icon has no accessible name, so a screen reader would hear a bare number. -->
+		<span class="sr-only">{currencyObject?.name}</span>
 	{/if}
 	{postfix}
 </span>

@@ -24,6 +24,7 @@
 	import DriveList from '#components/cosmos/galaxy/DriveList.svelte';
 	import { flightBar } from '#components/cosmos/galaxy/flightBar.js';
 	import ShieldList from '#components/cosmos/galaxy/ShieldList.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { Antenna, Atom, BatteryCharging, BedDouble, Check, Clock, Cpu, Crosshair, Disc, Flame, Hammer, HeartPulse, Lock, Map as MapIcon, Network, Radiation, Shield, ShieldHalf, Telescope, Thermometer, X, Zap } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
@@ -32,8 +33,6 @@
 	interface Line {
 		elements: readonly number[];
 		fraction: number;
-		/** What the player holds of the price's currency, empty for the charts. */
-		have: string;
 		id: PartId;
 		missing: readonly number[];
 		name: string;
@@ -115,16 +114,14 @@
 					state === 'locked' ? `needs the ${PAID_PARTS[CHARTS_PART].name}`
 					: abroad ? 'Measured from the Solar System'
 					: `${galaxyManager.shipCharts} / ${CHARTS_NEEDED} nearby stars measured`;
-				return { elements: [], fraction, have: '', id, missing: [], name: CHARTS_NAME, short: false, state, status };
+				return { elements: [], fraction, id, missing: [], name: CHARTS_NAME, short: false, state, status };
 			}
 			const { elements, name, price } = PAID_PARTS[id];
 			const missing = elements.filter(z => !periodicManager.identifiedSet.has(z));
-			if (built) return { elements, fraction, have: '', id, missing, name, short: false, state: 'built', status: '' };
-			if (missing.length) return { elements, fraction, have: '', id, missing, name, short: false, state: 'locked', status: 'needs' };
-			const held = currenciesManager.getAmount(price.currency);
-			const paid = galaxyManager.parts[id] ?? 0;
-			const status = `${formatNumber(paid)} / ${formatNumber(price.amount)} ${CURRENCIES[price.currency].name}`;
-			return { elements, fraction, have: formatNumber(held), id, missing, name, short: held < price.amount - paid, state: 'open', status };
+			if (built) return { elements, fraction, id, missing, name, short: false, state: 'built', status: '' };
+			if (missing.length) return { elements, fraction, id, missing, name, short: false, state: 'locked', status: 'needs' };
+			const short = currenciesManager.getAmount(price.currency) < price.amount - (galaxyManager.parts[id] ?? 0);
+			return { elements, fraction, id, missing, name, short, state: 'open', status: '' };
 		}),
 	);
 	const builtCount = $derived(lines.filter(line => line.state === 'built').length);
@@ -396,6 +393,7 @@
 				</button>
 			{:else}
 				{const id = $derived(line.id)}
+				{const price = $derived(PAID_PARTS[id].price)}
 				<button
 					class="group relative isolate flex min-h-14 w-full shrink-0 cursor-pointer touch-pan-y items-center gap-3 overflow-hidden rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-left select-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-safe:active:scale-[0.98] motion-safe:data-building:scale-[0.98]"
 					data-building={building === id ? '' : undefined}
@@ -426,8 +424,24 @@
 							<span class="shrink-0 text-xs tabular-nums text-white/70">{percent(line.fraction)}%</span>
 						</span>
 						<span class="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
-							<span class={['min-w-0 truncate', notice?.id === id ? 'text-red-300' : 'text-white/60']}>{notice?.id === id ? notice.text : line.status}</span>
-							<span class={['shrink-0', line.short ? 'text-amber-300' : 'text-white/50']}>have {line.have}</span>
+							{#if notice?.id === id}
+								<span class="min-w-0 truncate text-red-300">{notice.text}</span>
+							{:else}
+								<Value
+									class="min-w-0 overflow-hidden whitespace-nowrap text-white/60"
+									currency={price.currency}
+									currencyClass="size-3"
+									prefix="{formatNumber(galaxyManager.parts[id] ?? 0)} / "
+									value={price.amount}
+								/>
+							{/if}
+							<Value
+								class="shrink-0 {line.short ? 'text-amber-300' : 'text-white/50'}"
+								currency={price.currency}
+								currencyClass="size-3"
+								prefix="have "
+								value={currenciesManager.getAmount(price.currency)}
+							/>
 						</span>
 					</span>
 					<span class="flex w-11 shrink-0 flex-col items-center gap-0.5 text-cosmos-workshop">

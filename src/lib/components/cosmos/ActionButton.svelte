@@ -1,8 +1,7 @@
 <script lang="ts">
 	import type { CurrencyName } from '#data/currencies.js';
-	import { formatNumber } from '#lib/utils.js';
 	import FillLine from '#components/cosmos/FillLine.svelte';
-	import Currency from '#components/ui/Currency.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import type { Telescope } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
 	import type { ClassValue } from 'svelte/elements';
@@ -65,13 +64,14 @@
 			<span class="flex items-center gap-1.5 font-mono text-xs tabular-nums text-white/55">
 				{sub}
 				{#if cost}
-					<span class={['flex items-center gap-1', muted ? 'text-white/50' : cost.affordable ? 'text-white' : 'text-red-300']}>
-						<Currency
-							name={cost.currency}
-							size={13}
-						/>
-						{formatNumber(cost.amount)}
-					</span>
+					<!-- No title of its own, the button's has to show over the cost too. -->
+					<Value
+						class={muted ? 'text-white/50' : cost.affordable ? 'text-white' : 'text-red-300'}
+						currency={cost.currency}
+						currencyClass="size-3.25"
+						title={undefined}
+						value={cost.amount}
+					/>
 				{/if}
 			</span>
 		{/if}

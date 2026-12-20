@@ -3,7 +3,7 @@
 	import SourceArt from '#components/cosmos/periodic/SourceArt.svelte';
 	import type { TableState } from '#components/cosmos/periodic/tableState.svelte.js';
 	import { eta, fullText } from '#components/cosmos/periodic/tableText.js';
-	import Currency from '#components/ui/Currency.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { COSMOS_OBJECTS_BY_ID } from '#data/cosmos.js';
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { ELEMENTS } from '#data/elements.js';
@@ -11,7 +11,6 @@
 	import { pixelRatio } from '#helpers/canvas/CanvasLoop.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { reveal as revealIn } from '#helpers/reveals.svelte.js';
-	import { formatNumber } from '#lib/utils.js';
 	import { Lock } from '@lucide/svelte';
 
 	interface Props {
@@ -98,11 +97,11 @@
 					in:revealIn
 				>
 					New forge
-					<Currency
-						name={CurrenciesTypes.STARLIGHT}
-						size={12}
+					<Value
+						currency={CurrenciesTypes.STARLIGHT}
+						currencyClass="size-3"
+						value={periodicManager.forgeCost}
 					/>
-					{formatNumber(periodicManager.forgeCost)}
 				</button>
 			{/if}
 		</div>

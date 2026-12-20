@@ -1,11 +1,10 @@
 <script lang="ts">
-	import Currency from '#components/ui/Currency.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { ELEMENTS } from '#data/elements.js';
 	import { ROD_MATERIALS, type RodMaterial } from '#data/rods.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
-	import { formatNumber } from '#lib/utils.js';
 
 	/** The rod sprite's gradient (dark side, sheen, mid, far edge) laid along the swatch. */
 	const swatch = ({ colors: { stops } }: RodMaterial) => `linear-gradient(90deg, ${stops[0]}, ${stops[1]} 35%, ${stops[2]} 55%, ${stops[3]})`;
@@ -57,13 +56,12 @@
 				type="button"
 			>
 				Fit
-				<span class={['flex items-center gap-1 font-mono tabular-nums', ready && !affordable ? 'text-red-300' : '']}>
-					<Currency
-						name={next.price.currency}
-						size={13}
-					/>
-					{formatNumber(next.price.amount)}
-				</span>
+				<Value
+					class="font-mono tabular-nums {ready && !affordable ? 'text-red-300' : ''}"
+					currency={next.price.currency}
+					currencyClass="size-3.25"
+					value={next.price.amount}
+				/>
 			</button>
 		</div>
 	{/if}

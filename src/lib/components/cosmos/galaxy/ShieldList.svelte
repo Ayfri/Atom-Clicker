@@ -10,7 +10,7 @@
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { formatNumber } from '#lib/utils.js';
-	import Currency from '#components/ui/Currency.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { Check, Flame } from '@lucide/svelte';
 	import { untrack } from 'svelte';
 
@@ -107,13 +107,12 @@
 						type="button"
 					>
 						Fit
-						<span class={['flex items-center gap-1 font-mono text-xs tabular-nums', affordable ? 'text-white' : 'text-red-300']}>
-							<Currency
-								name={CurrenciesTypes.COLONISTS}
-								size={13}
-							/>
-							{formatNumber(shield.colonists)}
-						</span>
+						<Value
+							class="font-mono text-xs tabular-nums {affordable ? 'text-white' : 'text-red-300'}"
+							currency={CurrenciesTypes.COLONISTS}
+							currencyClass="size-3.25"
+							value={shield.colonists}
+						/>
 					</button>
 				{/if}
 			</span>

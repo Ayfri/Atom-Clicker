@@ -5,7 +5,7 @@
 	import { LIGHT_HEX, LIGHTS, type TableState } from '#components/cosmos/periodic/tableState.svelte.js';
 	import { bonusText, eta, fullText, rateText, speedUp } from '#components/cosmos/periodic/tableText.js';
 	import TuningStrip from '#components/cosmos/periodic/TuningStrip.svelte';
-	import Currency from '#components/ui/Currency.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 	import {
 		decayCost,
@@ -28,7 +28,6 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { reveal as revealIn } from '#helpers/reveals.svelte.js';
-	import { formatNumber } from '#lib/utils.js';
 	import { mobile } from '#stores/ui.svelte.js';
 	import { ChevronDown } from '@lucide/svelte';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -61,19 +60,14 @@
 
 {#snippet lightPill(name: CurrencyName, amount: number, need: number, small = false)}
 	{const shown = $derived(Math.ceil(need - 1e-6))}
-	<span
-		class={[
-			'flex items-center rounded-full font-semibold tabular-nums',
-			small ? 'gap-1 px-2 py-0.5 text-xs' : 'gap-1.5 px-2.5 py-1 text-sm',
-			amount >= shown ? 'bg-white/10 text-white' : 'bg-red-500/15 text-red-300',
-		]}
-	>
-		<Currency
-			{name}
-			size={small ? 13 : 16}
-		/>
-		{formatNumber(shown)}
-	</span>
+	<Value
+		class="rounded-full font-semibold tabular-nums {small ? 'px-2 py-0.5 text-xs' : 'gap-1.5 px-2.5 py-1 text-sm'} {amount >= shown ?
+			'bg-white/10 text-white'
+		:	'bg-red-500/15 text-red-300'}"
+		currency={name}
+		currencyClass={small ? 'size-3.25' : 'size-4'}
+		value={shown}
+	/>
 {/snippet}
 
 {#snippet costPills(small: boolean)}

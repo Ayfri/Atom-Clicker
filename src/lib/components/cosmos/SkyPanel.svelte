@@ -24,6 +24,7 @@
 	import TableLink from '#components/cosmos/TableLink.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import Tabs from '#components/ui/Tabs.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { Aperture, Check, ChevronsUp, Cog, Factory, Lock, MousePointerClick, Orbit, Shield, ShieldHalf, ShieldPlus, Telescope, Timer, X, Zap } from '@lucide/svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
@@ -85,13 +86,14 @@
 </script>
 
 {#snippet starlightAmount(amount: number, affordable: boolean)}
-	<span class={['flex items-center gap-1 font-mono text-xs tabular-nums', !affordable && 'text-red-300']}>
-		<Currency
-			name={CurrenciesTypes.STARLIGHT}
-			size={12}
-		/>
-		{formatNumber(amount)}
-	</span>
+	<!-- No title of its own, the button's has to show over the cost too. -->
+	<Value
+		class="font-mono text-xs tabular-nums {affordable ? '' : 'text-red-300'}"
+		currency={CurrenciesTypes.STARLIGHT}
+		currencyClass="size-3"
+		title={undefined}
+		value={amount}
+	/>
 {/snippet}
 
 {#snippet row(object: CosmosObject)}

@@ -3,8 +3,7 @@
 	import { DRIVE_IDS, DRIVES, hasGasGiant } from '#data/starship.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
-	import { formatNumber } from '#lib/utils.js';
-	import Currency from '#components/ui/Currency.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { Check, Rocket } from '@lucide/svelte';
 
 	const fuelled = $derived(hasGasGiant(galaxyManager.surveyed));
@@ -59,13 +58,12 @@
 					type="button"
 				>
 					Fit
-					<span class={['flex items-center gap-1 font-mono text-xs tabular-nums', affordable ? 'text-white' : 'text-red-300']}>
-						<Currency
-							name={CurrenciesTypes.COLONISTS}
-							size={13}
-						/>
-						{formatNumber(drive.price)}
-					</span>
+					<Value
+						class="font-mono text-xs tabular-nums {affordable ? 'text-white' : 'text-red-300'}"
+						currency={CurrenciesTypes.COLONISTS}
+						currencyClass="size-3.25"
+						value={drive.price}
+					/>
 				</button>
 			{/if}
 		</div>

@@ -1,14 +1,13 @@
 <script lang="ts" module>
 	import type { TableState } from '#components/cosmos/periodic/tableState.svelte.js';
 	import { studyGains } from '#components/cosmos/periodic/tableText.js';
-	import Currency from '#components/ui/Currency.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { COSMOS_OBJECTS_BY_ID } from '#data/cosmos.js';
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { ELEMENTS } from '#data/elements.js';
 	import { FORGED_BY, siteStudyCost, SITES, type SiteId } from '#data/sites.js';
 	import { periodicManager, type SiteStatus } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { reveal as revealIn } from '#helpers/reveals.svelte.js';
-	import { formatNumber } from '#lib/utils.js';
 	import { ChevronRight } from '@lucide/svelte';
 
 	/** Whether a forge can go to this source now: a free one, or the only one there is. */
@@ -26,11 +25,14 @@
 		title="Study it: {studyGains(id, periodicManager.statuses[id].kind)}"
 		in:revealIn
 	>
-		<Currency
-			name={CurrenciesTypes.STARLIGHT}
-			size={14}
+		<!-- No title of its own, the button's has to show over the cost too. -->
+		<Value
+			class="gap-1.5"
+			currency={CurrenciesTypes.STARLIGHT}
+			currencyClass="size-3.5"
+			title={undefined}
+			value={cost}
 		/>
-		{formatNumber(cost)}
 	</button>
 {/snippet}
 
