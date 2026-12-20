@@ -134,7 +134,7 @@ export class GameManager {
 	tutorialManager = new TutorialManager();
 	upgrades = $state.raw<string[]>([]);
 
-	private gameInterval: ReturnType<typeof setInterval> | null = null;
+	#gameInterval: ReturnType<typeof setInterval> | null = null;
 
 	get atoms() {
 		return currenciesManager.getAmount(CurrenciesTypes.ATOMS);
@@ -508,13 +508,13 @@ export class GameManager {
 	}
 
 	cleanup() {
-		if (this.gameInterval) clearInterval(this.gameInterval);
+		if (this.#gameInterval) clearInterval(this.#gameInterval);
 	}
 
 	/** Pays away time at the offline rates, since the last save on load or `awayMs` of a frozen tab, and returns whether any was paid. */
 	catchUpOffline(awayMs?: number): boolean {
 		/** A power-up still live now ran through the whole absence, an expired one must not multiply it. */
-		this.dropExpiredPowerUps();
+		this.#dropExpiredPowerUps();
 		this.applyingOfflineProgress = true;
 		const summary = applyOfflineProgress(this, awayMs);
 		this.applyingOfflineProgress = false;
@@ -582,7 +582,7 @@ export class GameManager {
 	}
 
 	/** Reassigning unconditionally would invalidate the whole production chain on every tick a power-up is live. */
-	private dropExpiredPowerUps() {
+	#dropExpiredPowerUps() {
 		if (this.activePowerUps.length === 0) return;
 		const now = this.clock();
 		const remaining = this.activePowerUps.filter(p => now - (p.startTime ?? 0) < p.duration);
@@ -596,7 +596,7 @@ export class GameManager {
 		this.totalElectronizesRun++;
 		this.dailyStats.electronizes = (this.dailyStats.electronizes ?? 0) + 1;
 		const gain = this.electronizeElectronsGain;
-		this.prestige(LAYERS.ELECTRONIZE, { amount: gain, currency: CurrenciesTypes.ELECTRONS });
+		this.#prestige(LAYERS.ELECTRONIZE, { amount: gain, currency: CurrenciesTypes.ELECTRONS });
 		this.autoPrestige.electronized(gain);
 		this.save();
 		return true;
@@ -614,7 +614,7 @@ export class GameManager {
 		const flash = cosmosManager.flashFor(flashCpm, ionizeCpm, this.totalIonizesAllTime);
 		currenciesManager.add(CurrenciesTypes.STARLIGHT, flash);
 		this.dailyStats.starlightEarned = (this.dailyStats.starlightEarned ?? 0) + flash;
-		this.prestige(LAYERS.RADIATION_REALM);
+		this.#prestige(LAYERS.RADIATION_REALM);
 		currenciesManager.remove(CurrenciesTypes.ELECTRONS, this.electrons);
 		this.totalElectronizesRun = 0;
 		radiationManager.reset();
@@ -739,7 +739,7 @@ export class GameManager {
 		this.loadSaveData(result.state);
 		this.syncUnlocks();
 		if (result.integrityTampered && !dev) this.integrityFlagged = true;
-		this.reportIntegrity(result.integrityWarnings ?? []);
+		this.#reportIntegrity(result.integrityWarnings ?? []);
 		this.catchUpOffline();
 		this.save();
 	}
@@ -750,7 +750,7 @@ export class GameManager {
 		this.loadSaveData(state);
 		this.integrityFlagged ||= flagged;
 		this.syncUnlocks();
-		this.reportIntegrity(checkStatePlausibility(state));
+		this.#reportIntegrity(checkStatePlausibility(state));
 		this.save();
 	}
 
@@ -758,7 +758,7 @@ export class GameManager {
 	 * Cuts the atoms of a run carried over from an older, more generous balance to what it could earn today (the bound the server checks),
 	 * which the leaderboard would otherwise refuse until the next Protonize. The untouched save is kept aside.
 	 */
-	private rebaseRun() {
+	#rebaseRun() {
 		const now = this.clock();
 		const atoms = this.currencies[CurrenciesTypes.ATOMS];
 		const backup = serializeSaveState(this.getCurrentState());
@@ -790,7 +790,7 @@ export class GameManager {
 	}
 
 	/** Dev saves are edited through the DevTools on purpose, and leaderboard submissions are off in dev. */
-	private reportIntegrity(warnings: string[]) {
+	#reportIntegrity(warnings: string[]) {
 		if (dev) return;
 		this.saveIntegrityWarnings = warnings;
 		if (!this.integrityFlagged && warnings.length === 0) return;
@@ -845,7 +845,7 @@ export class GameManager {
 			}
 		}
 		if (data.lastInteractionTime) this.lastInteractionTime = data.lastInteractionTime;
-		if (this.balanceVersion < BALANCE_VERSION) this.rebaseRun();
+		if (this.balanceVersion < BALANCE_VERSION) this.#rebaseRun();
 		this.autoPrestige.loaded();
 
 		if (this.activePowerUps.length === 0) return;
@@ -862,7 +862,7 @@ export class GameManager {
 	}
 
 	/** Upgrades paid in protons or electrons survive every prestige, like photon upgrades and skills which never reset. */
-	private prestige(layer: LayerType, gain?: Price) {
+	#prestige(layer: LayerType, gain?: Price) {
 		const upgrades = this.upgrades.filter(id => {
 			const currency = UPGRADES[id]?.cost.currency;
 			return currency === CurrenciesTypes.PROTONS || currency === CurrenciesTypes.ELECTRONS;
@@ -888,7 +888,7 @@ export class GameManager {
 		this.totalProtonisesRun++;
 		this.dailyStats.protonises++;
 		const gain = this.protoniseProtonsGain;
-		this.prestige(LAYERS.PROTONIZER, { amount: gain, currency: CurrenciesTypes.PROTONS });
+		this.#prestige(LAYERS.PROTONIZER, { amount: gain, currency: CurrenciesTypes.PROTONS });
 		this.autoPrestige.protonized(gain);
 		currenciesManager.add(CurrenciesTypes.ATOMS, this.effects.value('start_atoms', 0, this));
 		this.save();
@@ -1000,7 +1000,7 @@ export class GameManager {
 	}
 
 	resetAll() {
-		for (const [key, config] of Object.entries(statsConfig)) this.resetStat(key, config.defaultValue);
+		for (const [key, config] of Object.entries(statsConfig)) this.#resetStat(key, config.defaultValue);
 		this.autoPrestige.loaded();
 	}
 
@@ -1012,12 +1012,12 @@ export class GameManager {
 		const keepBoosts = this.quarkEntitlements.includes('convenience_keep_currency_boosts');
 		for (const [key, config] of Object.entries(statsConfig)) {
 			if (config.layer <= 0 || config.layer > layer || (key === 'currencyBoosts' && keepBoosts)) continue;
-			this.resetStat(key, config.defaultValue);
+			this.#resetStat(key, config.defaultValue);
 		}
 		currenciesManager.reset(layer);
 	}
 
-	private resetStat(key: string, defaultValue: unknown) {
+	#resetStat(key: string, defaultValue: unknown) {
 		switch (key) {
 			/** Its default of 0 is what a save from before it existed reads as, a reset state is already current. */
 			case 'balanceVersion':
@@ -1044,7 +1044,7 @@ export class GameManager {
 
 	setupInterval() {
 		this.cleanup();
-		this.gameInterval = setInterval(() => {
+		this.#gameInterval = setInterval(() => {
 			const start = performance.now();
 			this.tick(1000, false, true);
 			perfTracker.track('game:tick', start);
@@ -1114,7 +1114,7 @@ export class GameManager {
 			}
 		}
 
-		this.dropExpiredPowerUps();
+		this.#dropExpiredPowerUps();
 		for (const type of this.overdriveActive) this.renewOverdrive(type, this.tickTime);
 		this.autoPrestige.tick(this);
 	}
