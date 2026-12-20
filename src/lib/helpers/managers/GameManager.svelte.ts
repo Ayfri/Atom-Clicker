@@ -44,16 +44,12 @@ import {
 	XP_PER_ATOM,
 } from '#lib/constants.js';
 import type {
-	ChromaticState,
-	CosmosState,
 	CurrencyBoosts,
 	EffectSource,
-	GalaxyState,
 	GameState,
 	Generator,
 	OfflineProgressSummary,
 	OverdriveSlot,
-	PeriodicState,
 	PowerUp,
 	Price,
 	RealmState,
@@ -68,6 +64,15 @@ const AUTO_PURCHASE_BASE_INTERVAL = 30_000;
 const LEGACY_BACKUP_KEY = 'atomic-clicker-save-legacy-backup';
 const AUTO_PURCHASE_MIN_INTERVAL = 1000;
 const STABILITY_BASE_TIME_MS = 600_000;
+
+/** Managers that own a whole save key: loads and resets go to them instead of a `GameManager` field. */
+export const SAVE_OWNERS: Partial<Record<keyof typeof statsConfig, { getState(): unknown; loadState(state: unknown): void }>> = {
+	chromatic: chromaticManager,
+	cosmos: cosmosManager,
+	galaxy: galaxyManager,
+	periodic: periodicManager,
+	radiation: radiationManager,
+};
 
 /** `tick` already drops expired power-ups on `clock`, so this timer only adds sub-second precision and must never hold a headless runtime open. */
 function scheduleExpiry(callback: () => void, delay: number) {
@@ -140,43 +145,12 @@ export class GameManager {
 		return currenciesManager.getAmount(CurrenciesTypes.ATOMS);
 	}
 
-	/** ChromaticManager owns the colored photon state, these accessors only expose it to the save and reset loops. */
-	get chromatic(): ChromaticState {
-		return chromaticManager.getState();
-	}
-	set chromatic(state: ChromaticState) {
-		chromaticManager.loadState(state);
-	}
-
+	/** ChromaticManager owns the levels, this accessor only exposes them to the save and reset loops. */
 	get chromaticUpgrades() {
 		return chromaticManager.upgradeLevels;
 	}
 	set chromaticUpgrades(levels: Record<string, number>) {
 		chromaticManager.upgradeLevels = levels;
-	}
-
-	/** CosmosManager owns the discoveries, this accessor only exposes them to the save and reset loops. */
-	get cosmos(): CosmosState {
-		return cosmosManager.getState();
-	}
-	set cosmos(state: CosmosState) {
-		cosmosManager.loadState(state);
-	}
-
-	/** GalaxyManager owns the shipyard, this accessor only exposes it to the save and reset loops. */
-	get galaxy(): GalaxyState {
-		return galaxyManager.getState();
-	}
-	set galaxy(state: GalaxyState) {
-		galaxyManager.loadState(state);
-	}
-
-	/** PeriodicManager owns the Table, this accessor only exposes it to the save and reset loops. */
-	get periodic(): PeriodicState {
-		return periodicManager.getState();
-	}
-	set periodic(state: PeriodicState) {
-		periodicManager.loadState(state);
 	}
 
 	get currencies() {
@@ -638,13 +612,13 @@ export class GameManager {
 			achievements: this.achievements,
 			activePowerUps: this.activePowerUps,
 			balanceVersion: this.balanceVersion,
-			chromatic: this.chromatic,
+			chromatic: chromaticManager.getState(),
 			chromaticUpgrades: this.chromaticUpgrades,
-			cosmos: this.cosmos,
+			cosmos: cosmosManager.getState(),
 			currencies: this.currencies,
 			currencyBoosts: this.currencyBoosts,
 			dailyStats: this.dailyStats,
-			galaxy: this.galaxy,
+			galaxy: galaxyManager.getState(),
 			generators: this.generators,
 			highestAPS: this.highestAPS,
 			highestAPSRun: this.highestAPSRun,
@@ -654,7 +628,7 @@ export class GameManager {
 			lastInteractionTime: this.lastInteractionTime,
 			lastSave: this.lastSave,
 			overdrive: this.overdrive,
-			periodic: this.periodic,
+			periodic: periodicManager.getState(),
 			photonUpgrades: this.photonUpgrades,
 			powerUpsCollected: this.powerUpsCollected,
 			radiation: radiationManager.getState(),
@@ -813,9 +787,6 @@ export class GameManager {
 				case 'currencyBoosts':
 					this.currencyBoosts = data.currencyBoosts ?? {};
 					break;
-				case 'radiation':
-					if (data.radiation) radiationManager.loadState(data.radiation);
-					break;
 				case 'radiationUpgrades':
 					this.radiationUpgrades = data.radiationUpgrades ?? {};
 					break;
@@ -840,8 +811,12 @@ export class GameManager {
 				case 'tutorial':
 					this.tutorialManager.state = { ...statsConfig.tutorial.defaultValue, ...data.tutorial };
 					break;
-				default:
-					Reflect.set(this, key, data[key as keyof GameState]);
+				default: {
+					const owner = SAVE_OWNERS[key as keyof typeof statsConfig];
+					const value = data[key as keyof GameState];
+					if (!owner) Reflect.set(this, key, value);
+					else if (value) owner.loadState(value);
+				}
 			}
 		}
 		if (data.lastInteractionTime) this.lastInteractionTime = data.lastInteractionTime;
@@ -1026,14 +1001,15 @@ export class GameManager {
 			case 'currencies':
 				currenciesManager.hardReset();
 				break;
-			case 'radiation':
-				radiationManager.loadState({ ...statsConfig.radiation.defaultValue });
-				break;
 			case 'tutorial':
 				this.tutorialManager.reset();
 				break;
-			default:
-				Reflect.set(this, key, structuredClone(defaultValue));
+			default: {
+				const owner = SAVE_OWNERS[key as keyof typeof statsConfig];
+				const value = structuredClone(defaultValue);
+				if (owner) owner.loadState(value);
+				else Reflect.set(this, key, value);
+			}
 		}
 	}
 

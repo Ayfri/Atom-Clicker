@@ -665,7 +665,7 @@ describe('Cherenkov Blue Light', () => {
 		setCpm(radiationManager.maxCpm);
 		expect(gameManager.cherenkovLight).toBe(CHERENKOV_MIN);
 		gameManager.chromaticUpgrades = { blue_yield: 20, white_spectrum: 10 };
-		gameManager.chromatic = { kills: { blue: 40 * KILLS_PER_SPECTRUM_LEVEL, green: 0, red: 0 } };
+		chromaticManager.loadState({ kills: { blue: 40 * KILLS_PER_SPECTRUM_LEVEL, green: 0, red: 0 } });
 		gameManager.totalIonizesAllTime = 50;
 		expect(gameManager.cherenkovLight).toBeGreaterThan(CHERENKOV_MIN);
 		expect(gameManager.cherenkovLight).toBeCloseTo(chromaticManager.lightFor('blue', CHERENKOV_DROP, gameManager), 12);

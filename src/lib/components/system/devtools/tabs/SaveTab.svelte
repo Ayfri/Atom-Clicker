@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
-	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+	import { gameManager, SAVE_OWNERS } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { getItem } from '#helpers/safeLocalStorage.js';
 	import { SAVE_KEY, SAVE_VERSION } from '#helpers/save/saves.js';
@@ -48,7 +47,8 @@
 
 	/** Reads one field instead of `getCurrentState()`, so each row only re-renders when its own value changes and not on every tick. */
 	function read(key: string): unknown {
-		if (key === 'radiation') return radiationManager.getState();
+		const owner = SAVE_OWNERS[key as keyof typeof statsConfig];
+		if (owner) return owner.getState();
 		if (key === 'selectedRealmId') return realmManager.selectedRealmId;
 		if (key === 'tutorial') return gameManager.tutorialManager.state;
 		return (gameManager as unknown as Record<string, unknown>)[key];

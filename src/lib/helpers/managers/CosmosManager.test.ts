@@ -406,14 +406,14 @@ describe('sky', () => {
 		gameManager.resetLayer(4);
 		expect(cosmosManager.discovered).toEqual(['moon']);
 
-		gameManager.cosmos = {
+		cosmosManager.loadState({
 			aperture: -3,
 			clicks: { moon: 5 },
 			discovered: ['moon', 'death_star'],
 			instruments: ['warp'],
 			research: { id: 'refractor', leftMs: 1e12 },
 			studies: { moon: 2, sun: Number.NaN, tatooine: 9 },
-		};
+		});
 		expect(cosmosManager.getState()).toEqual({
 			aperture: 0,
 			clicks: {},

@@ -102,10 +102,10 @@ test('Decay events, lamp and sky Light are paid once for the time away and liste
 	gameManager.totalIonizesAllTime = 1;
 	cosmosManager.instruments = [SPECTROSCOPE_ID];
 	cosmosManager.discovered = ['mira'];
-	gameManager.periodic = {
+	periodicManager.loadState({
 		identified: zs('H U Th'),
 		sites: { bigbang: { index: 2, level: 0, progress: 0 }, decay: { index: 0, level: 1, progress: 0 }, neutron: { index: CHAINS.neutron.steps.length, level: 0, progress: 0 } },
-	};
+	});
 	const rate = periodicManager.decayEventsPerSecond;
 	expect(rate).toBe(2 * DECAY_EVENTS_PER_SECOND);
 	const passive = { ...gameManager.passiveLight };
@@ -163,7 +163,7 @@ test('the summary lists the elements forged while away, and a source stops at th
 	gameManager.totalIonizesAllTime = 1;
 	cosmosManager.instruments = [SPECTROSCOPE_ID];
 	cosmosManager.discovered = ['cmb'];
-	gameManager.periodic = { active: ['bigbang'], identified: [], sites: { bigbang: { index: 0, level: 999, progress: 0 } } };
+	periodicManager.loadState({ active: ['bigbang'], identified: [], sites: { bigbang: { index: 0, level: 999, progress: 0 } } });
 
 	expect(gameManager.catchUpOffline(HOUR)).toBe(true);
 	expect(gameManager.offlineProgressSummary?.forged).toEqual(zs('H He'));
@@ -173,11 +173,11 @@ test('the summary lists the elements forged while away, and a source stops at th
 test('the Reactor source forges at the reactor power of the whole gap, not the one the gap ends on', () => {
 	gameManager.totalIonizesAllTime = 1;
 	cosmosManager.instruments = [SPECTROSCOPE_ID];
-	gameManager.periodic = {
+	periodicManager.loadState({
 		active: ['reactor'],
 		identified: zs('U'),
 		sites: { neutron: { index: CHAINS.neutron.steps.length, level: 0, progress: 0 }, reactor: { index: 0, level: 0, progress: 0 } },
-	};
+	});
 	radiationManager.unlock();
 	radiationManager.upgradeLevels = { coolant_pumps: 20 };
 	radiationManager.setControlRodLevel(1);

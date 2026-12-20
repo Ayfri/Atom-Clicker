@@ -76,7 +76,7 @@ describe('table', () => {
 
 	test('an element nobody measured costs Decay events and no Light', () => {
 		const [md] = zs('Md');
-		gameManager.periodic = { identified: [], sites: { accelerator: { index: 1, level: 0, progress: 0 } } };
+		periodicManager.loadState({ identified: [], sites: { accelerator: { index: 1, level: 0, progress: 0 } } });
 		expect(periodicManager.ready).toEqual([md]);
 		expect(lightCost(ELEMENTS[md - 1])).toEqual({ blue: 0, green: 0, red: 0 });
 		const cost = decayCost(ELEMENTS[md - 1]);
@@ -97,10 +97,10 @@ describe('table', () => {
 		expect(periodicManager.decayEventsPerSecond).toBe(0);
 
 		const chain = (id: SiteId, level = 0) => ({ index: CHAINS[id].steps.length, level, progress: 0 });
-		gameManager.periodic = { identified: zs('U Th'), sites: { decay: { index: 0, level: 2, progress: 0 }, neutron: chain('neutron') } };
+		periodicManager.loadState({ identified: zs('U Th'), sites: { decay: { index: 0, level: 2, progress: 0 }, neutron: chain('neutron') } });
 		expect(periodicManager.decayEventsPerSecond).toBe(3 * DECAY_EVENTS_PER_SECOND);
 
-		gameManager.periodic = { identified: zs('U Th Fm'), sites: { decay: chain('decay', 2), neutron: chain('neutron'), reactor: chain('reactor') } };
+		periodicManager.loadState({ identified: zs('U Th Fm'), sites: { decay: chain('decay', 2), neutron: chain('neutron'), reactor: chain('reactor') } });
 		expect(periodicManager.open.has('accelerator')).toBe(true);
 		expect(periodicManager.decayEventsPerSecond).toBe(4 * DECAY_EVENTS_PER_SECOND);
 
@@ -117,7 +117,7 @@ describe('table', () => {
 	test('an identified element glows with its own Light, and the browser tick still pays it', () => {
 		const [h] = zs('H');
 		const [md] = zs('Md');
-		gameManager.periodic = { identified: [h], sites: { bigbang: { index: 2, level: 0, progress: 0 } } };
+		periodicManager.loadState({ identified: [h], sites: { bigbang: { index: 2, level: 0, progress: 0 } } });
 		const cost = lightCost(ELEMENTS[h - 1]);
 		for (const color of ['blue', 'green', 'red'] as const) expect(periodicManager.lampLight[color]).toBeCloseTo(cost[color] / LAMP_PAYBACK_SECONDS, 12);
 		expect(Object.values(periodicManager.lampLight).some(rate => rate > 0)).toBe(true);
@@ -130,7 +130,7 @@ describe('table', () => {
 			expect(currenciesManager.getAmount(lights[color])).toBeCloseTo(gameManager.passiveLight[color], 12);
 		}
 
-		gameManager.periodic = { identified: [md], sites: { accelerator: { index: 1, level: 0, progress: 0 } } };
+		periodicManager.loadState({ identified: [md], sites: { accelerator: { index: 1, level: 0, progress: 0 } } });
 		expect(Object.values(periodicManager.lampLight)).toEqual([0, 0, 0]);
 	});
 
@@ -151,7 +151,7 @@ describe('table', () => {
 		expect(periodicManager.costOf(at.z).light).toEqual(lightCost(at));
 
 		periodicManager.setTuning(bestTuning(fe.lines));
-		gameManager.periodic = { identified: [], sites: { whitedwarf: { index: 5, level: 0, progress: 0 } }, tuning: periodicManager.tuning };
+		periodicManager.loadState({ identified: [], sites: { whitedwarf: { index: 5, level: 0, progress: 0 } }, tuning: periodicManager.tuning });
 		const price = periodicManager.costOf(fe.z).light;
 		currenciesManager.add(CurrenciesTypes.BLUE_LIGHT, price.blue - 1);
 		expect(periodicManager.identify(fe.z)).toBe(false);
@@ -186,27 +186,27 @@ describe('table', () => {
 		expect(periodicManager.tuning).toBe(600);
 
 		for (const tuning of ['x', 9999, undefined] as never[]) {
-			gameManager.periodic = { identified: [], sites: {}, tuning };
+			periodicManager.loadState({ identified: [], sites: {}, tuning });
 			expect(periodicManager.tuning).toBe(TUNING_DEFAULT);
 			periodicManager.setTuning(600);
 		}
-		gameManager.periodic = { identified: [], sites: {}, tuning: 640 };
+		periodicManager.loadState({ identified: [], sites: {}, tuning: 640 });
 		expect(periodicManager.getState().tuning).toBe(640);
 	});
 
 	test('the introduction counts as unseen in saves without the field and survives a round trip', () => {
-		gameManager.periodic = { identified: [], sites: {} };
+		periodicManager.loadState({ identified: [], sites: {} });
 		expect(periodicManager.introSeen).toBe(false);
-		gameManager.periodic = { identified: [], introSeen: 'yes' as never, sites: {} };
+		periodicManager.loadState({ identified: [], introSeen: 'yes' as never, sites: {} });
 		expect(periodicManager.introSeen).toBe(false);
 		periodicManager.introSeen = true;
-		gameManager.periodic = JSON.parse(JSON.stringify(periodicManager.getState()));
+		periodicManager.loadState(JSON.parse(JSON.stringify(periodicManager.getState())));
 		expect(periodicManager.introSeen).toBe(true);
 	});
 
 	test('a full family multiplies its bonus once more', () => {
 		const nonmetals = zs('H C N O P S Se');
-		gameManager.periodic = { identified: nonmetals, sites: { bigbang: { index: 2, level: 0, progress: 0 }, lowmass: { index: 2, level: 0, progress: 0 }, massive: { index: 18, level: 0, progress: 0 } } };
+		periodicManager.loadState({ identified: nonmetals, sites: { bigbang: { index: 2, level: 0, progress: 0 }, lowmass: { index: 2, level: 0, progress: 0 }, massive: { index: 18, level: 0, progress: 0 } } });
 		expect(periodicManager.identified).toEqual(nonmetals.toSorted((a, b) => a - b));
 		expect(xp()).toBeCloseTo((1 + 0.02 * nonmetals.length) * SET_BONUS);
 	});
@@ -215,7 +215,7 @@ describe('table', () => {
 		const output = () => Object.fromEntries(GENERATOR_TYPES.map(type => [type, gameManager.effects.value('generator', 1, gameManager, type)]));
 		const boosts = (identified: number[]) => {
 			const sites = Object.fromEntries(SITE_IDS.map(id => [id, { index: CHAINS[id].steps.length, level: 0, progress: 0 }]));
-			gameManager.periodic = { identified, sites };
+			periodicManager.loadState({ identified, sites });
 			return output();
 		};
 
@@ -264,10 +264,10 @@ describe('table', () => {
 		gameManager.resetLayer(4);
 		expect(periodicManager.identified).toEqual([1]);
 
-		gameManager.periodic = {
+		periodicManager.loadState({
 			identified: [1, 2, 3, 92, 1, 999],
 			sites: { bigbang: { index: 99, level: -2, progress: Number.NaN }, nowhere: { index: 1, level: 1, progress: 0 } } as never,
-		};
+		});
 		expect(periodicManager.sites).toEqual({ bigbang: { index: 3, level: 0, progress: 0 } });
 		expect(periodicManager.identified).toEqual([1, 2, 3]);
 	});
@@ -276,7 +276,7 @@ describe('table', () => {
 		/** He is forged, so the red giants (C) and the supernovae (O) can both start, Big Bang waits for the microwave background. */
 		beforeEach(() => {
 			cosmosManager.discovered = ['mira', 'crab_nebula'];
-			gameManager.periodic = { identified: [], sites: { bigbang: { index: 2, level: 0, progress: 0 } } };
+			periodicManager.loadState({ identified: [], sites: { bigbang: { index: 2, level: 0, progress: 0 } } });
 		});
 
 		const count = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
@@ -324,10 +324,10 @@ describe('table', () => {
 
 		test('a finished chain frees its forge and cannot take another', () => {
 			cosmosManager.discovered = ['cosmic_rays'];
-			gameManager.periodic = {
+			periodicManager.loadState({
 				identified: [],
 				sites: { bigbang: { index: 2, level: 0, progress: 0 }, cosmic: { index: 1, level: 0, progress: 0 }, lowmass: { index: 2, level: 0, progress: 0 }, massive: { index: 1, level: 0, progress: 0 } },
-			};
+			});
 
 			expect(periodicManager.assign('cosmic')).toBe(true);
 			expect(periodicManager.tick(12 * DAY_MS)).toEqual(zs('B'));
@@ -343,7 +343,7 @@ describe('table', () => {
 			periodicManager.forges = 2;
 
 			const run = (active: SiteId[], deltaMs: number) => {
-				gameManager.periodic = { identified: [], sites: {} };
+				periodicManager.loadState({ identified: [], sites: {} });
 				periodicManager.active = active;
 				periodicManager.tick(deltaMs);
 				return { forged: [...periodicManager.forged].toSorted((a, b) => a - b), lowmass: periodicManager.forge('lowmass') };
@@ -400,7 +400,7 @@ describe('table', () => {
 
 		test('a save keeps a whole number of forges within the cap, and only open, unfinished, distinct sources up to that many', () => {
 			const load = (state: { active?: string[]; forges?: unknown }, sites: Partial<Record<SiteId, { index: number; level: number; progress: number }>> = {}) => {
-				gameManager.periodic = { identified: [], sites, ...state } as never;
+				periodicManager.loadState({ identified: [], sites, ...state } as never);
 				return { active: periodicManager.active, forges: periodicManager.forges };
 			};
 			cosmosManager.discovered = ['mira'];
@@ -426,7 +426,7 @@ describe('table', () => {
 	describe('unread cap', () => {
 		const forging = (massive: { index: number; level: number }) => {
 			cosmosManager.discovered = ['crab_nebula'];
-			gameManager.periodic = { identified: [], sites: { bigbang: { index: 2, level: 0, progress: 0 }, massive: { ...massive, progress: 0 } } };
+			periodicManager.loadState({ identified: [], sites: { bigbang: { index: 2, level: 0, progress: 0 }, massive: { ...massive, progress: 0 } } });
 		};
 
 		test('a source stops at the cap however long the gap, keeps its forge and resumes after a read without banking time', () => {
@@ -480,7 +480,7 @@ describe('table', () => {
 		const held = () => lights.map(light => currenciesManager.getAmount(light));
 
 		beforeEach(() => {
-			gameManager.periodic = { identified: [], sites: { bigbang: { index: 2, level: 0, progress: 0 } } };
+			periodicManager.loadState({ identified: [], sites: { bigbang: { index: 2, level: 0, progress: 0 } } });
 		});
 
 		test('a pour keeps what it paid, stops at what is held, and identify only pays the remainder', () => {
@@ -518,7 +518,7 @@ describe('table', () => {
 		});
 
 		test('a partial Decay pour is completed by exactly the remainder, whatever the float rounding', () => {
-			gameManager.periodic = { identified: [], sites: { accelerator: { index: 1, level: 0, progress: 0 } } };
+			periodicManager.loadState({ identified: [], sites: { accelerator: { index: 1, level: 0, progress: 0 } } });
 			const cost = decayCost(ELEMENTS[md - 1]);
 			currenciesManager.add(CurrenciesTypes.DECAY_EVENTS, 1000);
 			expect(periodicManager.pour(md, 1)).toBeCloseTo(1000 / cost, 12);
@@ -548,11 +548,11 @@ describe('table', () => {
 		test('the paid shares survive a save, and a save only keeps a share of a ready element', () => {
 			payLight(h, 0.5);
 			periodicManager.pour(h, 1);
-			gameManager.periodic = JSON.parse(JSON.stringify(periodicManager.getState()));
+			periodicManager.loadState(JSON.parse(JSON.stringify(periodicManager.getState())));
 			expect(periodicManager.paid).toEqual({ [h]: 0.5 });
 
 			const load = (paid: unknown) => {
-				gameManager.periodic = { identified: [he], paid, sites: { bigbang: { index: 2, level: 0, progress: 0 } } } as never;
+				periodicManager.loadState({ identified: [he], paid, sites: { bigbang: { index: 2, level: 0, progress: 0 } } } as never);
 				return periodicManager.paid;
 			};
 			expect(load({ [h]: 0.4 })).toEqual({ [h]: 0.4 });
@@ -574,7 +574,7 @@ describe('table', () => {
 
 		/** The Table's own state after `act` and what it paid in Decay events then Light, starting from `snapshot`. */
 		function measure(snapshot: PeriodicState, act: () => void) {
-			gameManager.periodic = snapshot;
+			periodicManager.loadState(snapshot);
 			const before = held();
 			act();
 			return { forge: forge(), paid: held().map((amount, i) => amount - before[i]) };
@@ -582,12 +582,12 @@ describe('table', () => {
 
 		function setUpTable() {
 			cosmosManager.discovered = ['cmb'];
-			gameManager.periodic = {
+			periodicManager.loadState({
 				active: ['bigbang', 'decay'],
 				forges: 2,
 				identified: zs('H He U Th'),
 				sites: { bigbang: { index: 2, level: 0, progress: 0 }, decay: { index: 0, level: 2, progress: 0 }, neutron: chain('neutron') },
-			};
+			});
 			return JSON.parse(JSON.stringify(periodicManager.getState())) as PeriodicState;
 		}
 
@@ -624,7 +624,7 @@ describe('table', () => {
 		});
 
 		test('the forges run at the reactor power of the moment', () => {
-			gameManager.periodic = { active: ['reactor'], identified: zs('U'), sites: { neutron: chain('neutron'), reactor: { index: 0, level: 0, progress: 0 } } };
+			periodicManager.loadState({ active: ['reactor'], identified: zs('U'), sites: { neutron: chain('neutron'), reactor: { index: 0, level: 0, progress: 0 } } });
 			const snapshot = JSON.parse(JSON.stringify(periodicManager.getState())) as PeriodicState;
 			radiationManager.unlock();
 			radiationManager.upgradeLevels = { coolant_pumps: 20 };
@@ -653,7 +653,7 @@ describe('table', () => {
 			periodicManager.release('bigbang');
 			expect(periodicManager.skippable).toBe(false);
 
-			gameManager.periodic = { identified: zs('U Th'), sites: { decay: { index: 0, level: 0, progress: 0 }, neutron: chain('neutron') } };
+			periodicManager.loadState({ identified: zs('U Th'), sites: { decay: { index: 0, level: 0, progress: 0 }, neutron: chain('neutron') } });
 			expect(periodicManager.active).toEqual([]);
 			expect(periodicManager.skippable).toBe(true);
 		});
@@ -671,10 +671,10 @@ describe('table', () => {
 
 		test('the count survives a save, and a save with a missing, negative, fractional or text count loads as none', () => {
 			periodicManager.neutrinos = 7;
-			gameManager.periodic = JSON.parse(JSON.stringify(periodicManager.getState()));
+			periodicManager.loadState(JSON.parse(JSON.stringify(periodicManager.getState())));
 			expect(periodicManager.neutrinos).toBe(7);
 			for (const neutrinos of [undefined, -1, 1.5, '3', Number.NaN, null] as never[]) {
-				gameManager.periodic = { identified: [], neutrinos, sites: {} };
+				periodicManager.loadState({ identified: [], neutrinos, sites: {} });
 				expect(periodicManager.neutrinos).toBe(0);
 				periodicManager.neutrinos = 7;
 			}
