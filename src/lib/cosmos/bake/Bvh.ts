@@ -8,10 +8,7 @@ export interface Hit {
 	distance: number;
 }
 
-/**
- * Bounding volume hierarchy over triangles for the baker's rays, split at the median of the longest axis of the centroids. `triangles` holds
- * three corners per triangle (9 numbers), in the winding that makes the front face.
- */
+/** BVH over triangles, split at the median of the longest centroid axis. `triangles` holds 9 numbers each, in front-face winding. */
 export class Bvh {
 	/** Per node: the box (min x, y, z then max x, y, z). */
 	readonly #boxes: Float64Array;

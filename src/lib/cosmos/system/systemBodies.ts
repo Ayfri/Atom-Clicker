@@ -13,10 +13,7 @@ const MINOR_DOT = 0.6;
 export const SIGNAL_SIZE = 44;
 export const OVERVIEW_FOV = 50;
 const OVERVIEW_VIEW = new Vector3(0, 0.3, 0.55);
-/**
- * Closest the camera gets to a body, in its radii. The colony world gets nearer, its base stands on the surface. A gas giant stays further:
- * its band edges are a few texels wide, and the sharp bake (`SHARP_WIDTH`) magnified 2.5 to 3 px per texel at 1.6 radii steps visibly, 1.2 at 2.2.
- */
+/** Closest zoom in body radii: colony world 1.15 (base on it), gas giant 2.2 (sharp bake texels show at 1.6), the rest 1.6. */
 const COLONY_CLOSEST = 1.15;
 const BODY_CLOSEST = 1.6;
 const GAS_CLOSEST = 2.2;
@@ -65,10 +62,7 @@ export class SystemBodies {
 		this.planets = this.bodies.filter((_, index) => system.bodies[index].kind === 'planet');
 		const aphelion = (look: BodyLook) => look.distance * (1 + (look.eccentricity ?? 0));
 		this.reach = Math.max(...this.planets.map(({ look }) => aphelion(look))) * 1.8;
-		/**
-		 * The camera gets at most `2 × extent + reach` from the star (zoomed out on a body at the edge, see `widest`), so the far plane clears
-		 * the other side of every orbit from there, and a binary's companion up to `extent + reach` out.
-		 */
+		/** The camera gets at most `2 × extent + reach` from the star, so the far plane clears the other side of every orbit and a binary's companion. */
 		this.far = 3 * extentOf(system) + 2 * this.reach + SKY_DISTANCE;
 		this.signalSprites = system.bodies.map(() => signalSprite());
 	}

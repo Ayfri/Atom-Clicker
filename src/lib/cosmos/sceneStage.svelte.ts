@@ -74,11 +74,7 @@ export class SceneStage {
 		this.#resize = new ResizeObserver(onResize);
 	}
 
-	/**
-	 * Compiles the pipelines of every object the scene draws without blocking: three builds them asynchronously and yields on a time budget,
-	 * where a first `render` compiles them all in one task (seconds for a star system). Call it after one `draw`, whose pass setup picks the
-	 * reversed float depth the pipelines are keyed on, and before the loop runs, since the pass keeps its render target set while it yields.
-	 */
+	/** `compileAsync` yields on a budget: call after one `draw` (sets the reversed depth pipelines key on) and before the loop (target held). */
 	compile() {
 		return this.#scenePass.compileAsync(this.renderer);
 	}
@@ -124,7 +120,7 @@ export class SceneStage {
 
 	/**
 	 * Counts a frame for the FPS readout and returns true once if the first seconds after the intro ran slow (the scene then drops to low).
-	 * It reads the frame interval, not CPU time: WebGPU queues work without waiting, so a GPU-bound phone would look fast. Idle frames never feed it.
+	 * The probe reads the frame interval, not CPU time (WebGPU queues work), and idle frames never feed it.
 	 */
 	measure(dt: number, probing: boolean) {
 		this.#fpsFrames++;

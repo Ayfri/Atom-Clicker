@@ -64,10 +64,7 @@
 
 	/** The map gives way to the flight screen for the whole flight, and for the arrival run that follows it. */
 	const showFlight = $derived(galaxyManager.flight !== null || phase !== null);
-	/**
-	 * The drop out of warp waits for the destination's scene, which builds behind the panel once the ship lands: the warp cruises meanwhile,
-	 * so the panel never opens on a scene still compiling. A boolean, so a scene rebuilt during the departure run never restarts it.
-	 */
+	/** The warp cruises until the destination's scene is built. A boolean, so a rebuild during the departure run never restarts it. */
 	const holding = $derived(phase === 'arrive' && builtStar !== (arrival ?? galaxyManager.location));
 
 	function lookOf(star: NearbyStar): MapStar['look'] {
@@ -121,10 +118,7 @@
 		};
 	};
 
-	/**
-	 * The panel fades in while the scene behind moves away (see `SCENE_MOVE`): the scene is paused, so only its last frame moves, on the
-	 * compositor. A panel removed without `close` (the Cosmos closing) still brings the scene back.
-	 */
+	/** The panel fades in while the paused scene's last frame moves away on the compositor. A removal without `close` still brings the scene back. */
 	const openOverScene: Attachment<HTMLElement> = node =>
 		untrack(() => {
 			panel = node;

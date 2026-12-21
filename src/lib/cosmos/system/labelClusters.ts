@@ -6,8 +6,8 @@ export interface Insets {
 }
 
 /**
- * Greedy grouping in index order: a point joins the first group whose first point lies within `radius` and has the same kind, else it starts
- * one. Fills `groupOf` (per point) and `firsts` (per group, the first point), both preallocated by the caller, and returns the group count.
+ * Greedy grouping: a point joins the first group whose first point is within `radius` and of the same kind.
+ * Fills the caller's `groupOf` and `firsts`, returns the group count.
  */
 export function groupPoints(xs: ArrayLike<number>, ys: ArrayLike<number>, kinds: ArrayLike<number>, count: number, radius: number, groupOf: Int32Array, firsts: Int32Array) {
 	let groups = 0;
@@ -29,10 +29,7 @@ const DEGREES = Math.PI / 180;
 const FULL_MARGIN = 15 * DEGREES;
 const GONE = 75 * DEGREES;
 
-/**
- * Opacity of an edge marker from the angle (radians) between the view direction and the signal. The corner of the field of view is at
- * `halfDiagonal`. Behind the camera the angle is past a right angle, so the marker is gone.
- */
+/** Edge marker opacity from the angle (radians) past the view corner at `halfDiagonal`, gone behind the camera. */
 export function edgeOpacity(angle: number, halfDiagonal: number) {
 	const full = halfDiagonal + FULL_MARGIN;
 	const gone = Math.max(GONE, full + DEGREES);

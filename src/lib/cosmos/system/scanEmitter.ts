@@ -27,10 +27,7 @@ const LIGHT_DISH = 0.6;
 /** Sizes in ship radii, from the point the emitter stands on. */
 const MAST = 0.45;
 const DISH = 0.2;
-/**
- * Where it stands in the ship's own space: on top of the pulse unit, between its control rods and behind the shadow shield, a solid hull
- * clear of the truss, the radiators and the RTG boom, and the dish turns above the shield's rim.
- */
+/** On the pulse unit behind the shadow shield, clear of the truss, radiators and RTG boom, in the ship's own space. */
 export const EMITTER_MOUNT = new Vector3(-0.2, 0.11, 0);
 
 /** Dark gunmetal shaded by the star at the origin, with a faint rim so its outline holds against black space. */
@@ -42,8 +39,7 @@ function gunmetal(shadow: string, lit: string) {
 }
 
 /**
- * What the ship carries while it scans: a short mast with a dish that turns around the vertical axis with the beam, and a light at its tip
- * that pulses and flares when the beam detects a body. Its own object on the ship's group, it shares nothing with the baked hull.
+ * A mast with a dish turning with the beam and a tip light that pulses and flares on detection. Its own object, not baked into the hull.
  * @see Scanner
  */
 export class ScanEmitter {

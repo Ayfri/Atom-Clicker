@@ -18,10 +18,7 @@ export interface CompanionLook {
 	tint: string;
 }
 
-/**
- * A binary's second star, drawn from the star's id alone: smaller and cooler than the primary, on a circular orbit 1.2 to 1.4 times past the
- * farthest orbit point of the system, its period from Kepler's third law on the outermost body so it is the slowest thing in the sky.
- */
+/** A binary's second star from the star id alone, 1.2 to 1.4 times past the system's extent, period by Kepler on the outermost body. */
 export function companionLook(system: GeneratedSystem): CompanionLook {
 	const random = createRandom(fnv1a(`${system.star.id}:companion`));
 	const outer = system.bodies

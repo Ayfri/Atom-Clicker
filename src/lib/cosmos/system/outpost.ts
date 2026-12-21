@@ -114,10 +114,7 @@ const STATION_LAMPS: readonly Lamp[] = [
 	{ at: new Vector3(0.135, 0, -0.08), color: '#ffffff', owner: 0, size: 0.005 },
 ];
 
-/**
- * The orbital station of a colony, about as long as the ship: spin axis along X, origin at the center of the ring (nothing is farther
- * than 0.4 from it). The spine builds first, then the ring (`rotor`), the wings and the radiators. The lamps light once it is done.
- */
+/** A colony's orbital station, as long as the ship, spinning on X. Builds spine, ring (`rotor`), wings, radiators, lamps light when done. */
 export class Station {
 	readonly group = new Group();
 	readonly lamps = new Lamps(STATION_LAMPS);

@@ -53,10 +53,8 @@ interface Shield {
 }
 
 /**
- * The CPM must be held `SHIELD_HOLD_MS` in a row, since a peak can be touched for a second by pushing the control rods. 300,000 CPM is 2.4
- * times the 126,000 CPM wall of a core with steel rods, and the `reactorCeiling` of the rod tiers is 252,000 with Hafnium and 315,000 with
- * Europium oxide: only a fully upgraded core with the last rods passes, at about 95% of its cap. The rods top out there, so every later
- * shield keeps that test and gates on its element and a growing Colonists price. Tested in this order, saved by id, never renamed.
+ * Every shield holds 300,000 CPM for `SHIELD_HOLD_MS`, which only Europium oxide rods reach (ceiling 315,000), so later shields gate on
+ * their element and a growing Colonists price. Tested in this fixed order, saved by id.
  */
 export const SHIELDS = {
 	flare_1: { colonists: 450, cpm: 300_000, element: zs('Pb')[0], kind: 'active', name: 'Flare shield I' },
@@ -92,9 +90,8 @@ export const HOP_MS = 45_000;
 const ORION_MS_PER_LY = FIRST_FLIGHT_MS / STARS_BY_ID.tau_ceti.distance;
 
 /**
- * In the order they are bought, the best one owned flies the ship. The leaderboard audit reads these: once released a reach never goes
- * down, a flight time never goes up and a price never goes up. `msPerLy` makes Tau Ceti exactly `FIRST_FLIGHT_MS` with Orion before any
- * speed-up. Daedalus burns helium 3, so it waits for a gas giant surveyed (`hasGasGiant`), and costs about 2.5 fully surveyed systems.
+ * In buying order, the best one owned flies the ship. The audit reads them: a reach never goes down, a flight time and a price never go up.
+ * Daedalus needs a gas giant surveyed (`hasGasGiant`).
  */
 export const DRIVES = {
 	orion: { msPerLy: ORION_MS_PER_LY, name: 'Orion', price: null, reach: 12, title: 'Nuclear pulse drive' },
@@ -115,9 +112,8 @@ export const flightMs = (from: string, to: string, homes: readonly string[], fac
 	homes.includes(to) ? HOP_MS : Math.round(drive.msPerLy * starDistance(from, to) * factor);
 
 /**
- * The charted stars of a supported kind linked to Sol by a chain of such stars, each hop within `reach`, in catalogue order. A save can't
- * replay where the ship has been, so a colony or a parked location is valid inside this set: the reach never goes down, or the set shrinks
- * and refuses honest saves.
+ * The charted supported stars chained to Sol by hops within `reach`. A save can't replay the flights,
+ * so colonies and locations are checked against it: `reach` never goes down.
  */
 export const frontier = (charts: readonly string[], kinds: readonly StarKind[], reach: number = DRIVES.orion.reach): string[] => {
 	const charted = new Set(charts);
@@ -141,9 +137,8 @@ export const chartPrice = (starId: string, homes: readonly string[]) => CHART_PR
 
 export const COLONY_COLONISTS = 100;
 /**
- * The pieces of a colony in build order, each paid in Starlight once the one before is ready, the same for every colony. A save stores the
- * paid pieces by position, so the list never reorders, and a new piece needs a migration of `settled`: without it settled colonies reopen
- * and pay their Colonists again.
+ * The colony pieces in build order. Saved by position, so the list never reorders, and a new piece needs a `settled` migration
+ * or settled colonies reopen and pay again.
  */
 export const COLONY_PIECES = [
 	{ id: 'station', name: 'Orbital station', price: { amount: 2.5e15, currency: CurrenciesTypes.STARLIGHT } },
@@ -153,10 +148,8 @@ export const COLONY_PIECES = [
 ] as const satisfies readonly { id: string; name: string; price: Price }[];
 
 /**
- * The first colonies pay the listed prices and their worlds count in full. Each colony founded after them pays the listed price once more
- * than the one before (x2, x3, x4...), and its worlds add their Starlight and boosts at `colonyWeight`: worlds pay back Starlight, so flat
- * prices let colonies run away (290 in ten days of a balanced 30-day bot run), and doubling prices stalled at 10 colonies by day 30
- * (14-12-2026). The audit charges the prices by founding order: they never go up once released.
+ * The first colonies pay the listed prices and count in full, each later one pays the list once more (x2, x3...) and counts at `colonyWeight`.
+ * Flat prices ran away (290 colonies in ten days of the balanced bot), doubling stalled at 10 by day 30 (14-12-2026). Prices never go up.
  */
 const FULL_COLONIES = 3;
 
@@ -198,9 +191,8 @@ const TRIP_BASE_MS = 2 * 60_000;
 const TRIP_MS_PER_AU = 60_000;
 
 /**
- * Bodies of one planet and its moons (or sibling moons) share a group and trip in `MOON_TRIP_MS`. Every other body, belts, asteroids and
- * comets included, is a group of its own at its AU. Other trips grow with the radial gap between the two groups' orbits, never with `phase`,
- * so a trip doesn't depend on the clock and `MOON_TRIP_MS` is its minimum.
+ * Trips within a group (a planet and its moons) take `MOON_TRIP_MS`, others grow with the radial AU gap and never with `phase`,
+ * so `MOON_TRIP_MS` is the minimum.
  */
 export const tripMs = ({ bodies }: GeneratedSystem, from: number, to: number) => {
 	const group = (index: number) => bodies[index].parent ?? index;
@@ -236,10 +228,7 @@ export const sizeFactor = (radius: number) => {
 	return 2 ** (1 - 2 * Math.min(1, Math.max(0, (Math.log(radius) - low) / (high - low))));
 };
 
-/**
- * Location: a near body `NEAR_LOCATE_MS` after `start`, else a delay after detection that grows with the body's range at `start` from
- * `MIN_LOCATE_MS` to `SWEEP_MS` for the farthest body its pass hears. Both delays scale with `sizeFactor`.
- */
+/** Location delay: `NEAR_LOCATE_MS` for a near body, else `MIN_LOCATE_MS` to `SWEEP_MS` by range at `start`, times `sizeFactor`. */
 export const nextCrossing = (system: GeneratedSystem, index: number, start: number) => {
 	const size = sizeFactor(system.bodies[index].radius);
 	if (isNear(system, index)) return start + NEAR_LOCATE_MS * size;

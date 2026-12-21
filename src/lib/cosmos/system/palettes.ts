@@ -11,8 +11,8 @@ export interface WorldParams {
 }
 
 /**
- * Eight palettes per archetype, picked by the seed and turned a little in hue and lightness (see `worldParams`). The third color is the
- * province, pale bands, highland, cracks, high ground or lava. They live apart from the shaders so the HUD reads them without Three.js.
+ * Eight palettes per archetype, the third color being the province (pale bands, highland, cracks, high ground or lava).
+ * Kept out of the shaders so the HUD reads them without Three.js.
  */
 export const PALETTES: Record<WorldArchetype, readonly Palette[]> = {
 	desert: [

@@ -16,10 +16,8 @@ const fetchVolume = async () => {
 };
 
 /**
- * Fetches the ship's occlusion volume once per page and hands it to the shader, the parts read "unoccluded" until it arrives and for good if
- * it fails (no `DecompressionStream`, network error, wrong header), which logs once. A volume baked from another model than the one in the
- * page is refused too, it would shade the wrong places: a tab of an older build can fetch the file of a newer ship, and in development
- * `bake:ship` has to run again after a change to the model.
+ * Fetches the ship's occlusion volume once per page. The ship reads "unoccluded" until it loads,
+ * or for good if it fails (logs once) or was baked from another model.
  */
 export const loadShipOcclusion = (geometries: readonly BufferGeometry[]) => {
 	if (!browser) return;

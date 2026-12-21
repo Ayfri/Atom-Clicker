@@ -5,8 +5,8 @@ import { geometryHash } from '../volumeFormat.js';
 import { bakeVolume, trianglesOf, writeVolume } from './volumeBaker.js';
 
 /**
- * Bakes the starship's occlusion volume into `static/cosmos/ship_occlusion.bin`: `bun bake:ship`, to run whenever the model changes (the
- * development build warns, and a test fails, while the file is stale). Development only, nothing in the game imports this file.
+ * Bakes the ship's occlusion volume into `static/cosmos/ship_occlusion.bin`: `bun bake:ship` after any model change,
+ * dev warns and a test fails while stale. Dev only.
  */
 const OUTPUT = new URL('../../../../static/cosmos/ship_occlusion.bin', import.meta.url);
 

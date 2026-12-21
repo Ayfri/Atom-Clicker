@@ -52,8 +52,7 @@ interface Frame {
 }
 
 /**
- * The signal labels of the HUD, written after each render. Every label and cluster element starts with an arrow span, which shows only
- * while it is an edge marker.
+ * The signal labels of the HUD, written after each render. Each starts with an arrow span that shows only as an edge marker.
  * @see labelClusters.ts
  */
 export class SignalLabels {
@@ -94,9 +93,8 @@ export class SignalLabels {
 	#ys = new Float64Array(0);
 
 	/**
-	 * Labels follow their sprites. A signal behind the camera or outside the view becomes an edge marker, pinned where the direction to it
-	 * leaves the view. Signals within `CLUSTER_PX` of each other share one label. In index order (stable as the view turns) a label moves
-	 * down below the ones already placed, and a moon's label stays out of its planet's disc.
+	 * A signal outside the view is an edge marker and signals within `CLUSTER_PX` share a label.
+	 * Labels stack down in index order (stable as the view turns), a moon's one avoids its planet.
 	 */
 	place(
 		camera: PerspectiveCamera,

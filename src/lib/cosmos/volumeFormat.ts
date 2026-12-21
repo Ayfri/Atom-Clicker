@@ -21,8 +21,8 @@ export interface ShipVolume {
 }
 
 /**
- * Reads an inflated `ship_occlusion.bin`, null when it is not a volume of this version. Header, little endian: magic (u32), version (u16),
- * 2 spare bytes, the three dimensions (u32), the corner `min` (3 x f32), the voxel edge (f32), the model hash (u32), then the voxels.
+ * Reads an inflated `ship_occlusion.bin`, null when it is not this version. Little-endian header:
+ * magic u32, version u16, 2 spare bytes, dims 3 x u32, min 3 x f32, voxel f32, hash u32, then the voxels.
  */
 export const readVolume = (bytes: Uint8Array<ArrayBuffer>): ShipVolume | null => {
 	if (bytes.byteLength < HEADER_BYTES) return null;

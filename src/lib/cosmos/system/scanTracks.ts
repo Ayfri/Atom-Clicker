@@ -31,9 +31,8 @@ export interface Extent {
 }
 
 /**
- * The stretch of a bearing that may hold a body, in scene units from the scan origin, `progress` (0 to 1) of the way from its detection to
- * its location: the whole range at first, then both ends ease in on `target` (the body's range when it is located) until the line is the
- * body.
+ * The stretch of a bearing that may hold a body: the whole range at detection, both ends easing onto `target` (the body's range)
+ * by `progress` 1 at location.
  */
 export function extentAt(out: Extent, progress: number, radius: number, target: number) {
 	const closing = MathUtils.smoothstep(progress, 0, 1);

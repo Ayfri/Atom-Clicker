@@ -36,9 +36,8 @@ const FOV = 40;
 const FRAME_MARGIN = 1.1;
 
 /**
- * Dev tool behind `cosmosWorlds()`: bakes the generated worlds in a renderer of its own and shows them in a row, a disc tinted like the
- * star, the worlds, then Mercury's baked map next to a bake of the same constants. Draws on demand, a drag turns the bodies. `close()`
- * (or Escape) frees everything and returns the texture count before and after.
+ * Dev viewer behind `cosmosWorlds()`, on its own renderer: the generated worlds, then Mercury's baked map next to
+ * a live bake for comparison. `close()` returns the texture counts.
  */
 export async function showWorlds(scene: CosmosScene, { palette = 0, quality = 'high', star, webgl = false }: WorldOptions = {}) {
 	const system = star ? generateSystem(STARS_BY_ID[star]) : null;

@@ -14,10 +14,7 @@ const GLOW_STRENGTH = 0.35;
 const GLOW_SIZE = [0.3, 0.5] as const;
 const IDLE = 0.002;
 
-/**
- * 1 when the camera is behind or beside the plate, 0 in front, with a soft edge: the glow is a flat disc facing the camera at the plate's
- * depth, so a view from the nose side saw it through the shield and the discs around it.
- */
+/** 1 behind or beside the plate, 0 in front: the glow is a camera-facing disc at plate depth, so it is hidden from the nose side. */
 const FROM_BEHIND = oneMinus(smoothstep(-0.1, 0.35, dot(cameraPosition.sub(modelWorldMatrix.mul(vec4(0, 0, 0, 1)).xyz).normalize(), modelWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz.normalize())));
 
 /** What the drive reads of the ship: its group, its pusher plate and the slide of the part that holds the shock absorbers. */
@@ -27,10 +24,8 @@ export interface DriveShip {
 }
 
 /**
- * The Orion drive at work during a trip: each pulse drives the pusher plate toward the hull quickly and it eases back slowly, the shock
- * absorbers shorten and stretch with it, and a glow behind it follows the stroke. The plate's group moves and the absorbers' vertices slide
- * in the shader (geometry and baked occlusion stay as they are). Parked, the plate is at rest and the glow hidden, and the stroke fades in
- * and out around a trip so nothing snaps.
+ * The Orion drive at work during a trip: each pulse drives the pusher plate toward the hull and it eases back, the absorbers and a glow follow.
+ * The plate group moves and the absorbers slide in the shader (geometry and occlusion untouched). The stroke fades in and out around a trip.
  */
 export class PulseDrive {
 	readonly glow: Sprite;

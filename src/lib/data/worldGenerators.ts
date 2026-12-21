@@ -10,8 +10,8 @@ interface WorldGenerator {
 }
 
 /**
- * Only the six smallest tiers, sized so each holds about 3.5% of production on day 30 of the balanced probe, when every body sits near study
- * level 17. Published: an amount never goes down and a tier never moves, and nothing rebases a surveyed world, so a change would need a BALANCE_VERSION bump.
+ * The six smallest tiers, ~3.5% of production each at day 30 (study level 17). An amount never goes down and a tier never moves,
+ * else bump BALANCE_VERSION.
  */
 export const WORLD_GENERATORS: Record<WorldArchetype, WorldGenerator> = {
 	desert: { amount: 39.5, flavor: 'Dust ground to nanometre grains', tier: 'nanostructure' },

@@ -8,20 +8,14 @@ export const CHART_PICK_RADIUS = { mouse: 14, touch: 28 } as const;
 /** Seconds the name of a tapped chart star stays up, a finger leaves no hover to end it. */
 export const CHART_LABEL_SECONDS = 3;
 
-/**
- * The name of the chart star under the pointer or a tapped finger. A star is a direction, so it never moves with the camera: the sky group
- * follows the camera and a star is `STAR_DISTANCE` from it along its direction.
- */
+/** The name of the chart star under the pointer or a tapped finger. A star is a direction, `STAR_DISTANCE` from the camera. */
 export class ChartLabels {
 	/** The chart star whose name is up, with its screen position in client px: hovered by a mouse or tapped on a touch screen. */
 	label = $state.raw<ChartSpot | null>(null);
 
 	readonly #byId: ReadonlyMap<string, ChartStar>;
 	readonly #camera: PerspectiveCamera;
-	/**
-	 * Where the pointer or finger is that raised `label`, how far the star may drift from it, the seconds left and the canvas's place when it
-	 * was raised (a mounting transition moves the canvas, so it is read at the event and not cached from the resize). Only read while the label is up.
-	 */
+	/** Pointer, drift radius, seconds left and canvas rect of the raised label, the rect read at the event (a mounting transition moves the canvas). */
 	readonly #hold = { radius: 0, rect: { height: 0, left: 0, top: 0, width: 0 }, seconds: 0, x: 0, y: 0 };
 	readonly #point = new Vector3();
 

@@ -61,8 +61,8 @@ interface Role {
 }
 
 /**
- * The list never grows or reorders: the offset draw and the modulo index into it, so any change moves every body's stat. No power-up
- * duration here: a stat that grows with every world surveyed would keep power-ups running back to back across hundreds of systems.
+ * Never grows or reorders: the offset draw and the modulo index into it, so a change moves every body's stat.
+ * No power-up duration here: summed over hundreds of systems it would keep power-ups running back to back.
  */
 export const BOOST_STATS: readonly EffectStat[] = [
 	'click',
@@ -79,9 +79,8 @@ export const PLANET_COUNT = 4;
 export const SPACING = 1.35;
 
 /**
- * Boost per level, Colonists, and Starlight per second in millions, of a body at rarity 1. A study level adds `amount` and costs a share of
- * the body's Starlight, so Starlight per unit of boost sets what a boost costs: a rocky planet's 300 for 0.02 is 15 000. Belts, asteroids and
- * comets keep that ratio so a small body is never a cheaper way to the same boost, a moon sits below it at 12 500.
+ * Boost per level, Colonists and Starlight per second in millions at rarity 1. Starlight per unit of boost sets the study price
+ * (15 000 for a rocky planet): small bodies keep that ratio, moons sit below it at 12 500.
  */
 const VALUES: Record<WorldArchetype | Exclude<BodyKind, 'planet'>, { amount: number; colonists: number; starlight: number }> = {
 	asteroid: { amount: 0.005, colonists: 6, starlight: 75 },
@@ -142,13 +141,9 @@ const colonyOf = (planets: readonly Planet[], bodies: readonly GeneratedBody[], 
 const systems = new Map<string, GeneratedSystem>();
 
 /**
- * A published system is frozen: saves store body indices and the server regenerates the system to check them, so a change that breaks the
- * `FROZEN` test needs a generator version per star, never a rewrite. The order of the random draws is part of that data. Decisions use only
- * + - * / and Math.sqrt, which every engine rounds the same, so the browser and the server build the same bodies (Math.cbrt only sizes radii).
- * Later visual randomness comes from each body's `seed`, never from extra draws on this stream, which would move every body after it.
- *
- * A system has `max(PLANET_COUNT, known planets)` planets: every known planet is kept, a giant is forced only when no known planet is gas
- * and fewer than `PLANET_COUNT` are known, and the inner ladder fills the rest. Moons orbit giants only.
+ * Published systems are frozen (`FROZEN` test, draw order included). Only + - * / and Math.sqrt decide, so every engine agrees;
+ * visuals draw from `seed`.
+ * Known planets are all kept, padded to `PLANET_COUNT`, a giant forced only if no known one is gas and there is room. Moons orbit giants only.
  */
 export const generateSystem = (star: NearbyStar): GeneratedSystem => {
 	const cached = systems.get(star.id);
@@ -168,8 +163,8 @@ export const luminosityOf = (star: NearbyStar) => {
 export const INCLINATION_DEGREES = { asteroid: [0, 8], belt: [0, 5], comet: [5, 25], moon: [0, 3], planet: [0, 4] } as const satisfies Record<BodyKind, readonly [number, number]>;
 
 /**
- * Perihelion (0 for a moon), inclination and node of a body's orbit, drawn from `createRandom(seed + 1)` between the look's own draws
- * (the 3 skipped are its pole and spin). The audit times surveys with these, so the draws never move.
+ * Perihelion (0 for a moon), inclination and node, drawn from `createRandom(seed + 1)`, the 3 skipped draws being pole and spin.
+ * The audit times surveys with them, so the draws never move.
  */
 export const orbitAnglesOf = ({ parent, kind, seed }: GeneratedBody) => {
 	const random = createRandom(seed + 1);
@@ -206,9 +201,8 @@ const bodyFrom = (star: NearbyStar, offset: number, random: () => number, index:
 };
 
 /**
- * Belts, asteroids and comets, appended after the moons from their own stream (`${star.id}:minor`) so they never move a body the main
- * stream built. An inner belt sits in the outermost gap of two planets inside the ice line (like the Solar System's), an outer deep belt
- * past the last planet, and 1 or 2 deep comets on eccentric orbits kept out of the star and inside the outer belt's edge.
+ * Belts, asteroids and comets, from their own stream (`${star.id}:minor`) so main-stream bodies never move. Inner belt: outermost planet gap inside
+ * the ice line. Deep belt: past the last planet. 1 or 2 deep comets stay out of the star and inside the outer belt.
  */
 const minorBodies = (star: NearbyStar, planets: readonly Planet[], first: number, offset: number, root: number, iceLine: number): GeneratedBody[] => {
 	const random = createRandom(fnv1a(`${star.id}:minor`));

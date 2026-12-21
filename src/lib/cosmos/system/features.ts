@@ -17,7 +17,10 @@ const longitude = atan(surfacePoint.z.negate(), surfacePoint.x);
 
 const placeOf = (o: Offset, k: number) => vec3(sin(o.x.mul(k)), sin(o.y.mul(k * 1.3)).mul(0.7), cos(o.z.mul(k * 0.7))).normalize();
 
-/** Surface coordinates in spots of half size `along` (around the parallel) and `across` (along the meridian), around a spot picked by the offset and `k`: length 1 on its edge. The longitude wraps through sine and cosine, so a spot on the map's seam stays whole. */
+/**
+ * Surface coordinates in spots of half size `along` (parallel) and `across` (meridian) around a spot picked by the offset and `k`:
+ * length 1 on its edge. The longitude wraps through sin/cos so a seam spot stays whole.
+ */
 function spotAt(o: Offset, k: number, along: Float | number, across: Float | number) {
 	const center = sin(o.x.mul(k)).mul(0.6);
 	const turn = longitude.sub(o.y.mul(k));

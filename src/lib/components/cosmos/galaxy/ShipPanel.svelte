@@ -179,10 +179,7 @@
 		return false;
 	}
 
-	/**
-	 * One frame loop pays both the hold, counted from `previous` which starts in the future by `HOLD_DELAY_MS`, and the chunks of short presses.
-	 * It asks for the next frame only while one of them is left, so an idle sheet runs nothing.
-	 */
+	/** One frame loop pays the hold (its `previous` starts `HOLD_DELAY_MS` ahead) and the click chunks, and only runs while one is left. */
 	function run(now: number) {
 		frame = 0;
 		const start = performance.now();
@@ -227,8 +224,8 @@
 	}
 
 	/**
-	 * A press that ends having paid less than a chunk (a click, a tap, a hold cut short) tops up to one chunk, so a click always builds.
-	 * Every row only ends its own press: a mouse press on a row blurs the previous one right after its pointerdown.
+	 * A press that paid less than a chunk tops up to one, so a click always builds.
+	 * A row ends only its own press: a new pointerdown blurs the previous row.
 	 */
 	function release(id: PaidPartId) {
 		if (hold?.id !== id) return;

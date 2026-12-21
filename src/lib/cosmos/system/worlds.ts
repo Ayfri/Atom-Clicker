@@ -43,8 +43,8 @@ interface Uniforms {
 }
 
 /**
- * Albedo of each archetype from `surfacePoint`, in linear color. `o` is the offset, `a` and `b` the knobs and `c` and `d` the strengths of
- * the two optional features, see `KNOBS`. A feature adds its noise whether the world has it or not.
+ * Linear albedo per archetype from `surfacePoint`: `o` offset, `a`/`b` knobs, `c`/`d` feature strengths (see `KNOBS`).
+ * Features always pay their noise.
  */
 const RECIPES: Record<WorldArchetype, (uniforms: Uniforms) => Node<'vec3'>> = {
 	desert: ({ a: dunesFrequency, b: bleach, c: basins, c0, c1, c2, d: ravines, offset: o }) => {
@@ -130,10 +130,7 @@ export class WorldBaker {
 		this.#scene.add(this.#mesh);
 	}
 
-	/**
-	 * Compiles each archetype's bake asynchronously (three yields on a time budget), so neither the compile nor a later bake blocks a frame.
-	 * Only the compile's first synchronous step reads the render target, so it is never left set while the scene draws a frame meanwhile.
-	 */
+	/** Compiles each archetype's bake asynchronously so no frame blocks. Only the first synchronous step reads the render target. */
 	async compile(archetypes: Iterable<WorldArchetype>) {
 		for (const archetype of archetypes) {
 			const target = this.#prepare(archetype, worldParams(archetype, 0), 16);

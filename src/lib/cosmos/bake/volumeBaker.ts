@@ -51,15 +51,8 @@ const fibonacci = (count: number) =>
 	);
 
 /**
- * Bakes the ambient occlusion of a rigid model into a regular grid. Each voxel casts the same fixed set of rays against the triangles and
- * stores two numbers for the visibility `V` of the sphere around it: `c0`, its mean, and the vector `c = 2 * mean(V * direction)`. Then
- * `c0 + dot(c, n)` is the visibility seen from a surface facing `n`, convolved with the cosine lobe (the first two spherical harmonics), so two
- * faces of different normals in the same voxel each get their own value. A ray that hits a surface at distance `d` removes
- * `contactShare * (1 - d / contact)^2 + (1 - contactShare) * (1 - d / broad)` of its visibility (the tight term is squared, the broad one fades
- * linearly: squared, it is too faint to read as shading across a crowded area), so the contact darkening is tight and the broad one reaches far.
- *
- * Only the voxels within `near` voxels of a triangle are computed, every other one holds "unoccluded". A voxel inside a solid part sees only
- * back faces and would bleed black onto the surface through the filtering, so its value comes from the voxels around it, repeated until it is filled.
+ * Bakes a rigid model's ambient occlusion into a voxel grid as `c0` (mean visibility) and `c` (2 * mean(V * direction)):
+ * `c0 + dot(c, n)` is the visibility of a face of normal `n`.
  */
 export const bakeVolume = (triangles: Float64Array, options: BakeOptions = DEFAULT_OPTIONS, log: (message: string) => void = () => {}): Omit<ShipVolume, 'hash'> => {
 	const { broad, contact, contactShare, directions, margin, near, voxel } = options;
@@ -73,6 +66,7 @@ export const bakeVolume = (triangles: Float64Array, options: BakeOptions = DEFAU
 	const [nx, ny, nz] = dims;
 	const total = nx * ny * nz;
 
+	/** Only voxels within `near` of a triangle are computed, the rest read "unoccluded". */
 	const state = new Uint8Array(total).fill(UNSET);
 	const triangle = new Triangle();
 	const [closest, center] = [new Vector3(), new Vector3()];
@@ -111,6 +105,7 @@ export const bakeVolume = (triangles: Float64Array, options: BakeOptions = DEFAU
 				let [sum, sx, sy, sz, backs] = [0, 0, 0, 0, 0];
 				for (let r = 0; r < rays.length; r += 3) {
 					bvh.trace(ox, oy, oz, rays[r], rays[r + 1], rays[r + 2], broad, hit);
+					/** Squared contact term plus a linear broad one: squared too, the broad one is too faint across crowded areas. */
 					const covered = hit.distance === Infinity ? 0 : contactShare * Math.max(0, 1 - hit.distance / contact) ** 2 + (1 - contactShare) * (1 - hit.distance / broad);
 					const visible = 1 - covered;
 					sum += visible;
@@ -126,6 +121,7 @@ export const bakeVolume = (triangles: Float64Array, options: BakeOptions = DEFAU
 			}
 	log(`${computed} of ${total} voxels computed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 
+	/** A voxel inside a solid only sees back faces and would bleed black through the filtering, so it is filled from its neighbours. */
 	for (let pass = 1; ; pass++) {
 		const filled: number[] = [];
 		for (let z = 0; z < nz; z++)

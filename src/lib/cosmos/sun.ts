@@ -129,7 +129,7 @@ export class Sun {
 		this.#corona.visible = shown;
 	}
 
-	/** A Sun a few pixels wide flickered in the half resolution bloom: under ~16 px it dims below the threshold and the glow sprite takes over. Returns whether its size changed, the bloom must redraw then or a stale halo pulses. */
+	/** Under ~16 px the disc dims below the bloom threshold and the glow sprite takes over. Returns whether its size changed, for a bloom redraw. */
 	fit(camera: PerspectiveCamera, height: number, bloom: boolean) {
 		this.#cameraRight.value.setFromMatrixColumn(camera.matrixWorld, 0);
 		this.#cameraUp.value.setFromMatrixColumn(camera.matrixWorld, 1);

@@ -52,8 +52,8 @@ const TEN_PARSECS = 32.6156;
 const RADIANS = Math.PI / 180;
 
 /**
- * Equatorial J2000 direction as a unit vector in the scene frame of the Cosmos: the equatorial vector is rotated about x by the obliquity into
- * ecliptic axes, then mapped like `ecliptic()` does (x stays, the ecliptic pole goes up, y flips).
+ * Equatorial J2000 direction as a unit vector in the Cosmos scene frame:
+ * rotated by the obliquity into ecliptic axes, then mapped like `ecliptic()`.
  */
 export const equatorial = (ra: number, dec: number): [number, number, number] => {
 	const [a, d, e] = [ra * RADIANS, dec * RADIANS, OBLIQUITY * RADIANS];
@@ -62,9 +62,8 @@ export const equatorial = (ra: number, dec: number): [number, number, number] =>
 };
 
 /**
- * Parallaxes (Gaia DR3 unless an entry says otherwise) and J2000 positions from Wikipedia's list of nearest stars, spectral types, absolute V
- * magnitudes, masses, radii and temperatures from each star's Wikipedia article, planets from the NASA Exoplanet Archive (Planetary Systems
- * Composite), all read on 22-11-2026. Systems within 12.5 light-years, brown dwarfs left out, a multiple system counted once under its primary.
+ * Parallaxes (Gaia DR3 unless an entry says otherwise) and positions from Wikipedia's list of nearest stars, physical data from each star's
+ * article, planets from the NASA Exoplanet Archive (Planetary Systems Composite), read on 22-11-2026. Within 12.5 ly, no brown dwarfs.
  */
 const ENTRIES: readonly StarEntry[] = [
 	/** An infinite parallax makes the distance exactly 0 and the position the origin. Its own worlds are the Cosmos objects. */

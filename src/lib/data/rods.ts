@@ -24,10 +24,7 @@ export interface RodTier extends RodMaterial {
 	price: Price;
 }
 
-/**
- * Lead opens the rod ladder, and each tier then waits for its own absorbers: Europium comes much later (about 377 h in a balanced run) and
- * sits in another chain of `sites.ts`. The cap must not rise before the shadow shield is in reach.
- */
+/** Lead opens the rod ladder, each tier then waits for its own absorbers. The cap must not rise before the shadow shield is in reach. */
 export const RODS_ELEMENT = zs('Pb')[0];
 
 const STEEL: RodMaterial = {
@@ -39,14 +36,8 @@ const STEEL: RodMaterial = {
 };
 
 /**
- * The tiers over steel, in fitting order. The reactor holds its tier as a count, so the list never reorders and a tier is never inserted.
- * The leaderboard audit reads it: a tier price never goes up and a tier cap never goes down, or it refuses honest saves.
- * Ceilings with every upgrade maxed: 126,000 (steel), 157,500, 189,000, 252,000 and 315,000 CPM, so Flare shield I (300,000) needs the last tier.
- * A higher cap also raises the Ionize flash (`(peak / line)^2`, up to x6.25 with europium oxide) and the atom multiplier (up to x2.5):
- * `maxStarlightEarned` bounds both through the save's own rods.
- * Prices spread over the three Lights so they don't all compete with the Shadow shield's Red Light, and each is several times the one before:
- * the four total 425 billion Light, 5.9 days of a balanced run's Light in the 24 hours before Lead. A balanced 30-day simulation fits
- * europium oxide at 435 h and passes the shield test at 447 h.
+ * The tiers over steel in fitting order, saved as a count: never reorder or insert. The audit reads them: price never up, cap never down.
+ * Maxed ceilings run 126,000 to 315,000 CPM, so Flare shield I (300,000) needs the last tier.
  */
 export const ROD_TIERS: readonly RodTier[] = [
 	{

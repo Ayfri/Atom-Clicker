@@ -15,7 +15,10 @@ export const cone = (rear: number, front: number, from: number, to: number, radi
 
 type Profile = readonly (readonly [x: number, radius: number])[];
 
-/** Solid of revolution around X from `[x, radius]` points going out from the axis and back (counterclockwise, x right, radius up). Each segment has its own slope normal, so a short one at a rim is a chamfer catching the light. */
+/**
+ * Solid of revolution around X from `[x, radius]` points going out and back (counterclockwise, x right, radius up).
+ * Per-segment normals make short rim segments chamfers.
+ */
 export const revolve = (profile: Profile, radial = RADIAL) => {
 	const [positions, normals, uvs, indices]: [number[], number[], number[], number[]] = [[], [], [], []];
 	for (let i = 0; i + 1 < profile.length; i++) {

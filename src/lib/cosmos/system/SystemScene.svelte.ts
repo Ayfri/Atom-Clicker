@@ -71,10 +71,7 @@ const SUN_FOV = 30;
 const SKY_AIM = { pitch: 0.35, yaw: 1.1 } as const;
 const SKY_LIMIT = 5;
 const SHIP_CLOSEST = 1.15;
-/**
- * Share of a change of the viewed distance the exposure follows, around `sqrt(L)` AU where the star lights a world like the Sun lights the Earth.
- * 1 would light every viewed world alike, as the Solar System's scene does, and the star's luminosity would never show.
- */
+/** Share of a viewed-distance change the exposure follows, around `sqrt(L)` AU. 1 would hide the star's luminosity. */
 const EXPOSURE_ADAPTATION = 0.5;
 const ORBIT_FADE = 0.2;
 const INTRO_SECONDS = 2.5;
@@ -87,8 +84,8 @@ const FOCUS_SHIFT = { breakpoint: 768, height: 0.3 };
 const approach = (value: number, goal: number, step: number) => value + MathUtils.clamp(goal - value, -step, step);
 
 /**
- * The view of a star system the ship is parked at: the star, the surveyed bodies drawn from textures baked on the GPU, a signal on each
- * body worth a visit, and the ship. It shares the shading, the sky and the body classes of the Solar System's scene.
+ * The view of the star system the ship is parked at: the star, surveyed bodies, signals and the ship,
+ * sharing shading, sky and bodies with Sol's scene.
  * @example const scene = await SystemScene.create(canvas, { hud, onSun, onZoomOut, orbits: true, scan: galaxyManager.scan(now), shipBody: 2, star: 'tau_ceti', surveyed: [2], trip: null });
  */
 export class SystemScene {
@@ -227,10 +224,7 @@ export class SystemScene {
 		if (quality) this.setQuality(quality);
 	}
 
-	/**
-	 * The first bake of every archetype starts once the scene compiled and is not awaited: it runs while the arrival run covers the scene, and
-	 * the bake queue waits for it (a cold compile takes about four seconds per system on a desktop). A build that throws frees what it holds.
-	 */
+	/** The archetype bakes compile after the scene, not awaited: the arrival run hides them (~4 s cold). A throwing build frees what it holds. */
 	static async create(canvas: HTMLCanvasElement, options: SystemOptions) {
 		const renderer = createRenderer(canvas, { forceWebGL: options.webgl });
 		let scene: SystemScene | undefined;
@@ -289,9 +283,8 @@ export class SystemScene {
 	}
 
 	/**
-	 * Flies to the ship's parking spot by the colony world and looks out from it, the Sun being the signal to keep in the reticle. Only starts
-	 * from the settled overview. A Sun behind the colony's star or the world is waited out: the flight fast-forwards the clock by up to a
-	 * period of the colony's planet (the parent's for a moon).
+	 * Flies to the parking spot, the Sun being the signal. Only from the overview. A hidden Sun is waited out by fast-forwarding
+	 * the clock up to a period of the colony's planet (its parent's for a moon).
 	 */
 	observeSun() {
 		if (this.mode !== 'overview' || this.#flight.active) return false;
@@ -550,11 +543,7 @@ export class SystemScene {
 		perfTracker.track('canvas:system', start);
 	};
 
-	/**
-	 * Compiles every hidden body, orbit line, signal and the trip line, never culled, so a survey or a trip never stalls on a shader compile.
-	 * It runs while the map's arrival run plays: a first frame with the scene hidden only compiles the bloom and output passes, then the
-	 * scene's own pipelines compile asynchronously and the warp keeps moving.
-	 */
+	/** Compiles every hidden object unculled so a survey or a trip never stalls. Runs under the map's arrival run. */
 	async #compileHidden() {
 		const hidden: Object3D[] = [...this.#system.bodies.flatMap(body => (body.orbit ? [body.group, body.orbit] : [body.group])), ...this.#system.signalSprites, this.#signal, ...this.#outposts.objects, this.#route.line, this.#route.preview, this.#drive.group, this.#emitter.group, this.#scanner.group, ...(this.#companion ? [this.#companion.sprite] : [])];
 		const states: [Object3D, boolean, boolean][] = [];

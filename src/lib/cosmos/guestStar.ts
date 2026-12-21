@@ -13,10 +13,7 @@ const GUEST_PICK_RADIUS = 40;
 /** Shortest spike, the ray fade needs its end past its start. */
 const MIN_SPIKE = 0.1;
 
-/**
- * A new star flaring in the sky: a bright core with a halo and two crossed diffraction spikes, drawn additively so the bloom turns it
- * into a glow. It is a direction from the camera, and every frame only writes two uniforms.
- */
+/** A new star flaring in the sky: core, halo and two spikes drawn additively so the bloom glows it. A direction, two uniforms per frame. */
 export class GuestStarFlare {
 	readonly direction = new Vector3();
 	readonly sprite: Sprite;

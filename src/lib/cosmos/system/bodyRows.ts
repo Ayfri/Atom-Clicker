@@ -15,8 +15,8 @@ const distanceOf = ({ bodies }: GeneratedSystem, body: GeneratedBody) => (body.p
 const holderOf = (body: GeneratedBody) => (body.kind === 'moon' ? body.parent : body.kind === 'asteroid' ? body.revealedBy : null);
 
 /**
- * What the body list shows: the surveyed bodies and what the scanner found, a moon under its giant and an asteroid under its belt, everything
- * sorted by distance from the star. A shown body whose holder is not shown (a colony moon of an unsurveyed giant) stands as a root of its own.
+ * The body list: surveyed and found bodies by distance from the star, a moon under its giant and an asteroid under its belt.
+ * A body whose holder isn't shown is its own root.
  */
 export function bodyRows(system: GeneratedSystem, surveyed: readonly number[], { detected, located }: Found): BodyRow[] {
 	const shown = new Set([...surveyed, ...detected, ...located]);

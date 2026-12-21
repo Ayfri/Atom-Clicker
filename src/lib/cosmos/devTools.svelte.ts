@@ -252,8 +252,8 @@ export function cosmosWebGL(on = true) {
 }
 
 /**
- * The tools that only touch game state, so they work over any scene and stay installed until the page closes. `cosmosOutposts` and
- * `cosmosSky` drive the star system in `cosmosDev.system`. Returns the call that lets go of that system.
+ * The state-only tools, installed over any scene until the page closes.
+ * `cosmosOutposts` and `cosmosSky` drive `cosmosDev.system`. Returns the release of that system.
  */
 export function installStateTools(system?: SystemScene) {
 	if (system) cosmosDev.system = system;
@@ -293,11 +293,9 @@ export function startCosmosStartupBench(runs = 10, variants: Record<string, stri
 }
 
 /**
- * Dev console tools (`cosmosScene.bench`, `cosmosBake`, `cosmosStartupBench`, `cosmosGuestStar`, `cosmosChart`, `cosmosShip`, `cosmosWorlds`),
- * also in the DevTools Cosmos tab, plus `installStateTools`. The Cosmos reopens on reload so the startup benchmark keeps running.
- * `cosmosShip(fraction?)` shows every part at `fraction`, without one it builds them one after the other. `cosmosWorlds(options?)` bakes the
- * generated worlds in a full-screen viewer (the Cosmos stops drawing) and returns the timings and a `close()`.
- * `chart` starts a chart observation, `zoomOut` replays the star map zoom. Returns the uninstall to call when the scene is disposed.
+ * Dev console tools (`cosmosScene.bench`, `cosmosBake`, `cosmosStartupBench`, `cosmosGuestStar`, `cosmosChart`, `cosmosShip`,
+ * `cosmosWorlds`) plus `installStateTools`. `cosmosShip(fraction?)` shows every part at `fraction`, else builds them one by one.
+ * `cosmosWorlds(options?)` views baked worlds. Returns the uninstall.
  * @example cosmosStartupBench(21, { baked: [], live: ['sky', 'sun'] })
  * @example await cosmosWorlds({ star: 'epsilon_indi', quality: 'low' })
  */

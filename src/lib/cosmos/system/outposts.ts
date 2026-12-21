@@ -7,7 +7,10 @@ import { Base, siteOf, Station } from './outpost.js';
 const BASE_RANGE = 6;
 const BASE_DOT = 10;
 const BASE_VIEW = 2.4;
-/** How far the camera over the base leans toward the star, in units of its distance. The camera looks at the world's center: 0.2 keeps the base within 8 degrees of the view axis, the frame of a portrait phone is 12 wide. */
+/**
+ * How far the camera over the base leans toward the star, in units of its distance: 0.2 keeps the base within 8 degrees
+ * of the view axis (a portrait phone frame is 12 wide).
+ */
 const BASE_TILT = 0.2;
 /** The station circles at this many radii of the colony world, and never nearer than `STATION_CLEARANCE` above it: a small moon's radii would put the 0.4 wide station inside the surface. */
 const STATION_RADII = 1.6;

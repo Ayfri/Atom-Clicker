@@ -62,11 +62,7 @@ import {
 /** Every icon component in the game accepts at least these two props, which is all `IconStack` needs. */
 export type IconComponent = Component<{ color?: string; size?: number }>;
 
-/**
- * Single registry of every icon that can be referenced by name (in game data, achievements, tutorials, ...)
- * instead of by import. Static data files reference icons through the names in `iconNames.ts`, which
- * keeps Svelte components out of the Worker.
- */
+/** The single name-to-icon registry. Data files use the names in `iconNames.ts` so the Worker never imports components. */
 export const ICONS = {
 	atom: AtomIcon,
 	balance: Scale,

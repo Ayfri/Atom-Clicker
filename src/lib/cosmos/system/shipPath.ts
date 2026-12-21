@@ -3,11 +3,7 @@ import { TURN } from '../space.js';
 
 export const PATH_POINTS = 64;
 
-/**
- * The transfer arc of a trip around the star or the planet two moons share. It sweeps from the departure spot to the arrival spot the way
- * the bodies orbit, its radius easing from one to the other. The ship is timed by Kepler's second law (equal areas in equal times), so it
- * is fast where it is close to the center.
- */
+/** The transfer arc around the star or the planet two moons share, its radius eased, timed by Kepler's second law (fast near the center). */
 export class ShipPath {
 	readonly points = Array.from({ length: PATH_POINTS }, () => new Vector3());
 

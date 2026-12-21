@@ -440,8 +440,8 @@ export class CosmosScene {
 	}
 
 	/**
-	 * Compiles every hidden body (near-zero scale) and the sky depth, so a discovery never stalls on a shader compile. A first frame with the
-	 * scene hidden only compiles the bloom and output passes, the scene's own pipelines then compile without blocking a frame (`SceneStage.compile`).
+	 * Compiles the hidden bodies and sky depth so a discovery never stalls:
+	 * the first hidden-scene frame compiles bloom and output, the rest compiles async.
 	 */
 	async #compileHidden() {
 		const flare = this.#flare.visible;

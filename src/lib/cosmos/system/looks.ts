@@ -10,9 +10,8 @@ import { type Palette, worldParams } from './palettes.js';
 const MOON_SEGMENTS = 48;
 
 /**
- * Hand-picked blackbody colors from 3000 to 10000 K with the Sun forced white. The stops past them scale the nearest one by the ratio of two
- * Planck spectra seen through the CIE 1931 observer (Wyman et al. 2013 fit) in linear sRGB, so the coolest red dwarfs, the hot stars and the
- * white dwarfs carry on the same curve.
+ * Hand-picked 3000 to 10000 K blackbody colors with the Sun white,
+ * the outer stops scale the nearest one by a Planck ratio through CIE 1931 (Wyman et al. 2013).
  */
 const STAR_TINTS = [
 	[2700, '#ffa65b'],
@@ -100,9 +99,8 @@ const OVERVIEW_SHARE = 0.038;
 const COLONY_SKY = 4.2;
 
 /**
- * Radius and color of a star's disc in the Sun's scale. `layoutOf` already pushes every orbit `STAR_CLEARANCE` true radii out, so most stars
- * keep their true radius. A giant, or a star whose colony world orbits close in (a compact system of known planets), is drawn smaller so it
- * never fills the overview or the colony's sky, and a tiny star raised to `LEAST_STAR_RADIUS` stays that clearance inside its nearest body.
+ * Radius and color of a star's disc in the Sun's scale: true radius, except giants and compact systems are drawn smaller.
+ * A tiny star raised to `LEAST_STAR_RADIUS` stays inside the clearance.
  */
 export function starLook(system: GeneratedSystem) {
 	const { radius, temperature } = system.star;

@@ -11,10 +11,7 @@ const WORLD_CLEARANCE = MathUtils.degToRad(10);
 /** Instants tried over a period of the colony's planet when waiting for the Sun to be clear. */
 const SAMPLES = 24;
 
-/**
- * Where the colony's sky is watched from: the ship's parking spot by the colony world, a little above it. The colony's star is about
- * opposite the world from there, so the Sun is clear of both only within a band of angles from the star, which `clearAt` waits for.
- */
+/** The watch spot by the colony world, just above the ship's parking spot. The star is roughly opposite, so `clearAt` waits for an angle band. */
 export class SkyWatch {
 	readonly #probe = { spot: new Vector3(), toStar: new Vector3(), toWorld: new Vector3() };
 	readonly #spot = new Vector3();

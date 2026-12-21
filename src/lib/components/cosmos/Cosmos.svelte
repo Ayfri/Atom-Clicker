@@ -264,8 +264,8 @@
 	$effect(() => scene?.setShipSheet(shipHere));
 
 	/**
-	 * Declared before the effects below, which run in order: the sheet is open when they read it. A save loaded during the observation can
-	 * lock the shipyard or replay its presentation, so the sheet only comes back where a tap on the ship would open it.
+	 * Declared before the effects below, which run in order. A load during the observation can lock the shipyard,
+	 * so the sheet only returns where a tap would open it.
 	 */
 	$effect(() => {
 		if (!charting || mode !== 'overview') return;

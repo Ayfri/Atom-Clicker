@@ -1,7 +1,4 @@
-/**
- * Scene seconds since the last `step`: the wall-clock time at the scene's pace, however long the render loop was stopped (a hidden tab,
- * the star map). Trips run on the wall clock, so a paused loop must catch the orbits up instead of drifting from them.
- */
+/** Scene seconds since the last `step`, from the wall clock, so orbits catch up after a stopped loop (trips run on the wall clock). */
 export class WallPace {
 	#at: number;
 

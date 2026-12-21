@@ -77,10 +77,7 @@ const rim = fresnel.pow(3).mul(0.1);
 const volumeMin = uniform(new Vector3());
 const volumePush = uniform(0);
 const volumeSize = uniform(new Vector3(1, 1, 1));
-/**
- * The ship's baked occlusion (`bake:ship`), read once per fragment one voxel off the surface along its normal so it never reads the solid
- * behind. One node for every part, so they keep sharing a shader. @see volumeFormat.ts
- */
+/** The ship's baked occlusion, read one voxel off the surface along the normal. One shared node keeps one shader. @see volumeFormat.ts */
 const volume = texture3DLevel(volumeTexture(new Uint8Array([C_ZERO, C_ZERO, C_ZERO, 255]), [1, 1, 1]), positionLocal.add(normalLocal.mul(volumePush)).sub(volumeMin).div(volumeSize), 0);
 const volumeDirection = volume.rgb.mul(255 / C_SPAN).sub(C_ZERO / C_SPAN);
 const occlusion = oneMinus(saturate(oneMinus(volume.a.add(dot(volumeDirection, normalLocal))).mul(3)).mul(0.9));
@@ -174,9 +171,8 @@ const padded = (values: readonly number[] = [], size: number) => Array.from({ le
 export const accented = (geometry: BufferGeometry) => geometry.setAttribute('accent', new Float32BufferAttribute(new Float32Array(geometry.attributes.position.count).fill(1), 1));
 
 /**
- * One part of a model: a cyan wireframe (not built), solid metal (built), or metal up to a front moving along `axis` (`'r'` sweeps out from
- * the x axis) with the wireframe beyond it. The build is a shader mask driven by `progress`, and everything that differs between parts is a
- * uniform, so parts built along the same axis share one shader.
+ * One part of a model: wireframe, then metal behind a front moving along `axis` (`'r'` is radial). Everything per part is a uniform, so
+ * parts on the same axis share a shader.
  * @example const hull = new Buildable([cylinder, nose], 'x', { accent: '#46526a', base: '#e6e9ed', gloss: 0.2 }); hull.set(0.5);
  */
 export class Buildable {

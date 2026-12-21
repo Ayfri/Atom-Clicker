@@ -51,9 +51,8 @@ interface Ping {
 }
 
 /**
- * The colony's scanner in a star system: from the ship's emitter (pass 1) or the colony world (pass 2) a slim beam turns around the
- * vertical axis, a detected body shows as a bearing whose ends close in on it, a located body as a dark silhouette. Idle once every body
- * is surveyed.
+ * The colony's scanner: a beam turns from the ship emitter (pass 1) or the world (pass 2), a detected body is a bearing, a located one a
+ * silhouette. Idle once every body is surveyed.
  * @see GalaxyManager.signals
  */
 export class Scanner {
@@ -254,7 +253,6 @@ export class Scanner {
 		return behind < FLICKER ? 1 - behind / FLICKER : 0;
 	}
 
-	/** Hangs the label of a detected body on its bearing, `distance` from the scan origin. */
 	/** Where a detected body will be when it is located: a fixed point while the scene clock keeps its pace. */
 	#locate(index: number, { now, rate, scene }: RouteClock) {
 		return this.#bodies.positionAt(index, scene + ((this.#due[index] - now) / 1000) * rate, this.spots[index]);
@@ -267,10 +265,7 @@ export class Scanner {
 		ping.sprite.visible = true;
 	}
 
-	/**
-	 * Draws a detected body's line toward where it will be when it is located, its ends closing in on that spot. The label hangs on the spot
-	 * from the detection, so it never slides along the line or jumps when the body is found.
-	 */
+	/** Draws the line toward the located spot, the label hangs fixed on that spot so it never slides. */
 	#track(index: number, clock: RouteClock) {
 		const pass = this.#passes[index];
 		const origin = this.#origins[pass];

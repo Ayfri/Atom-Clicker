@@ -26,11 +26,7 @@
 
 	let { onClose }: Props = $props();
 
-	/**
-	 * With square cells the table is W / 2 + 18px tall (18 columns and 17 gaps wide, 9 cell rows, the 12px spacer and 10 gaps high), so the height
-	 * allows a width of 2 × (100cqh - 72px - 16px - 18px). 72px stay reserved for the bonus lines under the table even before the first bonus, so
-	 * the grid never shrinks when they appear, and 16px leave room for a selected cell's outline.
-	 */
+	/** Square cells make the table W / 2 + 18px tall. 72px stay reserved for the bonus lines so the grid never shrinks, 16px for a selected outline. */
 	const TABLE_WIDTH = 'min(100cqw - 16px, 200cqh - 212px)';
 	const CELL = 44;
 	const GAP = 4;

@@ -38,9 +38,8 @@ export function parkingSpot(position: Vector3, radius: number, out: Vector3) {
 }
 
 /**
- * The ship parked by a body or flying a trip, with the dashed line of what is left of the trip. A trip is a transfer arc around the star
- * (the planet, between two bodies of the same one): it leaves where the departure body's parking spot was at departure and meets the
- * destination where its parking spot will be at arrival, the bodies keep orbiting meanwhile. Around a planet the arc rides with it.
+ * The ship parked by a body or flying a trip, with the dashed line of what is left. A trip leaves from where the departure spot was
+ * at departure and meets the destination's spot at arrival, riding with the planet it arcs around.
  */
 export class ShipRoute {
 	/** Follows the Orbits view setting: the dashed route is an orbit-like guide. */
@@ -51,8 +50,8 @@ export class ShipRoute {
 	readonly #dash = uniform(1);
 	readonly #frame = { arrival: new Vector3(), back: new Vector3(), basis: new Matrix4(), center: new Vector3(), nose: new Vector3(), start: new Vector3(), target: new Quaternion(), up: new Vector3() };
 	/**
-	 * The trip being flown, by its `departedAt`, with the wall time and the scene time its arc leaves at. Frozen when the route first sees
-	 * the trip, so a change of the scene's pace (a warp, the realistic lighting) only moves the arrival.
+	 * The trip being flown, by its `departedAt`, with the wall and scene times it leaves at,
+	 * frozen when first seen so a pace change only moves the arrival.
 	 */
 	readonly #leg = { at: -1, scene: 0, wall: 0 };
 	readonly #path = new ShipPath();
@@ -72,9 +71,8 @@ export class ShipRoute {
 	}
 
 	/**
-	 * Parks the ship by its body on the side facing the star, or flies it along the trip. The trip's time runs on the wall clock and its
-	 * length is the game's, the arc only decides where the ship is (see `ShipPath`). A trip past its `arrivesAt` (the game lands it on its
-	 * next tick) follows the spot the destination has now.
+	 * Parks the ship by its body on the star side, or flies the trip. Trip time is the game's wall clock, the arc only decides
+	 * position. An overdue trip follows the destination's current spot.
 	 */
 	place(ship: Pick<Starship, 'group'>, world: RouteWorld, shipBody: number, trip: GalaxyTrip | null, clock: RouteClock) {
 		const { arrival, back, basis, center, nose, start, target, up } = this.#frame;

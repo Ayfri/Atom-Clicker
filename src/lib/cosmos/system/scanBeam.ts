@@ -49,10 +49,8 @@ function tube(radius: number) {
 }
 
 /**
- * A scan beam `radius` long that turns around the vertical axis through the mesh's position: a flat cone opening from `mouth` tall to
- * `SPREAD` of its range and `THIN_PX` wide on the screen, fully opaque from `from` and fading out toward its far end, with faint range rings and lengthwise lines antialiased by
- * derivative and a scanline travelling out. `angle` is its azimuth and `pixel` the scene units one px covers at a distance of 1, both
- * written every frame; with `still` there is no scanline.
+ * A scan beam `radius` long turning around the vertical axis: a flat cone clamped to `SPREAD` of its range and `THIN_PX` on screen, with
+ * rings and lines antialiased by derivative and a scanline (none with `still`). `angle` and `pixel` are written every frame.
  * @see Scanner
  */
 export function scanBeam(radius: number, still: boolean, { from, mouth }: BeamStart, pixel: Float) {

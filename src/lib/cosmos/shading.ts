@@ -46,7 +46,7 @@ export const glare = uniform(0);
 export const darkSky = oneMinus(realism.mul(glare));
 /** Set by `Sun.fit` each frame: the way to the Sun and cosines of the disc's edge (`inner`, `outer`) and of the glare halo (`haloInner`, `haloOuter`). */
 export const sunView = { direction: uniform(new Vector3(0, 0, -1)), haloInner: uniform(1), haloOuter: uniform(1), inner: uniform(1), outer: uniform(1) };
-/** `darkSky` for a sky point in `direction`, with a starless glare around the Sun. The disc is dark in both lightings: the sky is a shell around the camera, so from beyond it the depth test alone would draw stars over the Sun. */
+/** `darkSky` toward `direction`, starless around the Sun. The disc stays dark: from beyond the sky shell, stars would draw over it. */
 export const skyLight = (direction: Node<'vec3'>) => {
 	const toward = dot(direction.normalize(), sunView.direction);
 	const halo = smoothstep(sunView.haloOuter, sunView.haloInner, toward);

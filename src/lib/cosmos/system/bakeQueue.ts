@@ -84,8 +84,8 @@ export class BakeQueue {
 	}
 
 	/**
-	 * Gives the sharp width to a body, rebaked first. A flight sharpens its target when it starts and `settle`s when it ends, so the world
-	 * it leaves keeps its detail while it still fills the screen: both are sharp for the flight, about 90 MB of GPU memory at high quality.
+	 * Gives the sharp width to a body, rebaked first. A flight sharpens its target at the start and `settle`s at the end:
+	 * both stay sharp, ~90 MB at high quality.
 	 */
 	sharpen(index: number | null) {
 		if (index === null || this.#sharp.has(index)) return;

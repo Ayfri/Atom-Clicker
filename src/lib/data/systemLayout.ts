@@ -41,13 +41,8 @@ export const sceneRadius = ({ radius }: GeneratedBody) => radius * EARTH_RADIUS;
 const reachOf = ({ orbit }: GeneratedBody) => (orbit.distance / AU_PER_EARTH_RADIUS) * EARTH_RADIUS;
 
 /**
- * Planets at their real AU, pushed out where the scene's oversized bodies would meet: a small star's planets sit a fraction of its radius
- * from it, and a giant's moons sweep across the inner planets. In three passes:
- * 1. each planet sits at `sqrt(AU² + clearance²)`, the clearance keeping it and its closest point out of the star, with a gap of its radii.
- * 2. each moon system takes the Galilean spread, or less where half the gap to its neighbors (the whole way to the star for the innermost)
- *    can't hold it, never below the spread that keeps its innermost moon clear of the planet.
- * 3. the planets are pushed out where even that spread doesn't fit.
- * The planets keep their order. Belts, asteroids and comets are placed after it, see `sceneDistanceOf`.
+ * Planets at their real AU, pushed out where the scene's oversized bodies would meet, in three passes in this order: clearance from the
+ * star, moon spread, push out. Planets keep their order. Belts, asteroids and comets are placed after, see `sceneDistanceOf`.
  */
 function layoutOf(system: GeneratedSystem): Layout {
 	const cached = layouts.get(system);
@@ -157,8 +152,7 @@ function viewOf(system: GeneratedSystem, index: number, at: number) {
 }
 
 /**
- * Azimuth in [0, 2π) of the body around the vertical axis as seen from the colony world at wall time `at` (ms), counterclockwise from the +x
- * axis. A scene at another pace draws the bodies elsewhere, the beam and the streaks keep this bearing.
+ * Azimuth in [0, 2π) of the body around the vertical axis seen from the colony world at wall time `at` (ms), at pace 1.
  * @see Scanner
  */
 export const bearingAt = (system: GeneratedSystem, index: number, at: number) => viewOf(system, index, at).bearing;

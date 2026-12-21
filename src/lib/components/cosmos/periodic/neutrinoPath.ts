@@ -40,9 +40,8 @@ const frame = (x: number, y: number, angle: number, scaleX: number, scaleY: numb
 	`translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${angle.toFixed(1)}deg) scale(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)})`;
 
 /**
- * The keyframes of one neutrino crossing a `width` x `height` overlay: in from one side, a few darts, zigzags, a hesitation and a loop, out of the other.
- * Position is a `transform` only, so the compositor animates it and the browser hit-tests the animated element.
- * Reduced motion gets a gentle three-point glide with no spin or stretch.
+ * The keyframes of one neutrino crossing a `width` x `height` overlay, `transform` only so the compositor animates it
+ * and hit-testing follows it. Reduced motion gets a gentle glide.
  */
 export function neutrinoPath(width: number, height: number, random: () => number, reduced = false): NeutrinoPath {
 	const fromLeft = random() < 0.5;

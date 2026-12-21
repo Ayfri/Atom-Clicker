@@ -43,8 +43,8 @@ export function instrumentLinks(instrumentId: string): TableLinks {
 export const hasSourceLinks = (links: TableLinks): boolean => links.sites.length > 0 || links.steps.length > 0;
 
 /**
- * `line` is third person with symbols ("opens Cosmic rays", "lets the Big Bang forge Li"), `toast` an infinitive with element names ("open Cosmic rays").
- * The Table itself is not part of it, `links.table` is read by the caller.
+ * `line` is third person with symbols ("opens Cosmic rays", "lets the Big Bang forge Li"), `toast` an infinitive with names
+ * ("open Cosmic rays"). The caller reads `links.table`.
  */
 export function unlockPhrase(links: TableLinks, mode: 'line' | 'toast'): string {
 	const line = mode === 'line';

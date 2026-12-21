@@ -26,10 +26,7 @@ export class GlareMeter {
 		exposure.value = Math.exp(MathUtils.lerp(Math.log(exposure.value), goal, ease));
 	}
 
-	/**
-	 * Dazzle from the Sun (from just outside the frame, unless the followed body hides it) and from the followed body once it fills a good
-	 * part of the frame, its night side only partly. The Sun dazzles fully until it shrinks to ~0.14 of the half view, then fades out.
-	 */
+	/** The Sun dazzles until it shrinks to ~0.14 of the half view, unless the followed body hides it. A lit body filling the frame dazzles too. */
 	#adaptGlare(position: Vector3 | null, radius: number, ease: number) {
 		const camera = this.#camera;
 		const toSun = this.#sun.copy(camera.position).negate();
