@@ -1,8 +1,4 @@
-/**
- * The level curve is a pure function of the level, and `playerLevel` is re-derived on every tick because XP moves with every atom
- * earned. Walking it level by level costs O(level) with two `Math.pow` per step, so the per-level cost and its running total are
- * memoized once and the level itself comes out of a binary search.
- */
+/** Level costs are memoized and the level found by binary search, because `playerLevel` is re-derived on every commit. */
 const XP_BASE = 100;
 const XP_POLY = 1.1;
 const XP_RATE = 1.55;

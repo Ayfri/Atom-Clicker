@@ -9,8 +9,8 @@ export const MIN_AUTO_RUN_MS = 10 * 60_000;
 export const PLATEAU_RUN_MS = 60 * 60_000;
 
 /**
- * Fires Protonize and Electronize once the gain reaches 5x the last one, or beats it after an hour. The last gain lives in memory only: null
- * after a load, read from the run on the next tick so a reload never bursts, 0 after an Ionize.
+ * Fires at 5x the last gain, or any gain after an hour. The last gain is memory only: null after a load (so a reload never bursts),
+ * 0 after an Ionize.
  * @see reactorAutopilot.ts
  */
 export class AutoPrestige {

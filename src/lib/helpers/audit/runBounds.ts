@@ -6,16 +6,9 @@ import type { GameManager } from '#helpers/managers/GameManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { MAX_BOOST_POINTS, XP_PER_ATOM } from '#lib/constants.js';
 
-/**
- * Bumped by any balance change that lowers what a run can earn. Every save then rebases its current run once on load, and the
- * leaderboard refuses scores checked against an older version, so a nerf never leaves runs above what the game allows.
- */
+/** Bumped by any change that lowers what a run earns: saves rebase their run once on load, the server refuses older versions. */
 export const BALANCE_VERSION = 3;
-/**
- * Manual clicks per second a run is credited with, macros included. The click counter comes from the client and Click Mastery
- * turns it into a production multiplier, so clicks past this rate over the run's duration count for nothing.
- * Taps on Cosmos objects are held to the same rate over the whole save.
- */
+/** Manual clicks per second credited over a run, macros included (Click Mastery reads the client's counter). Also caps sky taps over the save. */
 export const MAX_CLICKS_PER_SECOND = 100;
 /** Margin over the best case, it absorbs float drift and small balance changes, never whole orders of magnitude. */
 export const RUN_BOUND_SLACK = 10;
@@ -42,10 +35,8 @@ export interface RunBounds {
 }
 
 /**
- * Best rates the loaded state can reach in a run of `seconds`: the whole boost pool on atoms, a full Stability Field, the reactor
- * at its CPM cap, the installed app bonus, Overdrive on every generator once the skill is owned, auto-click on and no more clicks
- * than the run had time for. Generators and upgrades are never sold, so within a Protonize run these rates only grow and bound the
- * whole run. Generators kept through a prestige count at their full rate from the start of the run, which only loosens the bound.
+ * Best rates the loaded state can reach in a run of `seconds`: the whole boost pool, a full Stability Field, the reactor at its CPM cap,
+ * the app bonus, Overdrive on every generator, auto-click on. Nothing is sold within a run, so the rates only grow and bound the whole run.
  */
 export function measureRunBounds(manager: GameManager, now: number, seconds: number): RunBounds {
 	const saved = {
@@ -108,9 +99,8 @@ export function measureRunBounds(manager: GameManager, now: number, seconds: num
 }
 
 /**
- * Most atoms a Protonize run can earn in `seconds` with `clicks` clicks, offline time included since it pays a tenth of the online
- * rate. Auto-clicks also count as clicks but their income is already in `rate`, so only the manual share the run had time for is
- * paid on top, at the average power-up factor and at the peak for `peakSeconds`.
+ * Most atoms a Protonize run can earn in `seconds` with `clicks` clicks. Offline pays a tenth, so `seconds` covers it. Auto-click income is
+ * already in `rate`, only manual clicks add on top, at the average power-up factor and at the peak for `peakSeconds`.
  */
 export function maxRunAtoms(bounds: RunBounds, seconds: number, clicks: number): number {
 	const { clickPower, peakSeconds, powerUpAverage, powerUpPeak, rate, startAtoms } = bounds;

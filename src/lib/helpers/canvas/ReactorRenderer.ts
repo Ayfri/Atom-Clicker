@@ -76,9 +76,8 @@ function rodAngle(index: number): number {
 }
 
 /**
- * Draws the Radiation Realm reactor: a packed 3D nucleus sized by the fuel, control rods that pull back as the power rises,
- * radiation streaks flying to the chamber wall and an output gauge around the vessel. The static vessel lives on its own canvas behind,
- * nucleon sprites are rasterized at their on-screen size, and the loop parks itself once a frozen core has settled.
+ * The Radiation Realm reactor. The static vessel is on its own canvas, nucleon sprites are rasterized at on-screen size,
+ * and the loop parks once a frozen core settles.
  */
 export class ReactorRenderer extends CanvasLoop {
 	/** The single mounted reactor. */

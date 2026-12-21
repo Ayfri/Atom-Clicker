@@ -1,7 +1,4 @@
-/**
- * A zoom asked past the limit of a view, as the natural log of the distance factor, that adds up until a threshold calls for the next view.
- * A pull stopped for `resetMs` starts over, so one notch too many never leaves the view.
- */
+/** Zoom asked past a view's limit, as the log of the distance factor, adds up to a threshold. A pause over `resetMs` starts over. */
 export class ZoomPull {
 	#amount = 0;
 	#at = 0;

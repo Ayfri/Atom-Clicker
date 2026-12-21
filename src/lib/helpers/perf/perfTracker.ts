@@ -15,11 +15,8 @@ const OTHER_SOURCE = 'other';
 const newSlot = (name: string): Slot => ({ calls: 0, maxMs: 0, name, totalMs: 0 });
 
 /**
- * Records where the main thread time goes: named hot paths report `performance.now() - start`, the commit loop its lateness, rAF
- * loops their frame gaps, and blocks of 150 ms or more become incidents, except a gap of a second or more the main thread was free in
- * (`incidentKind`). Nothing runs until the monitor resumes it, so importing it costs nothing, and every call is O(1) without
- * allocation. iOS rounds `performance.now()` to about 1 ms, so totals average out and per-call maximums stay coarse. Everything counts
- * unpaused time only, which `visibleMs` adds up.
+ * Records where main thread time goes, fed by hot paths, the commit loop and rAF loops. Inert until the monitor resumes it, O(1) and
+ * allocation-free per call, counts unpaused time only (iOS rounds `performance.now()` to ~1 ms, so per-call maximums stay coarse).
  */
 export class PerfTracker {
 	readonly incidents = new IncidentLog();
@@ -78,19 +75,13 @@ export class PerfTracker {
 		return this.resumeStamp;
 	}
 
-	/**
-	 * The player's latest action, kept so an incident that starts right after can name it. With a `target`, `label` prefixes its
-	 * description. `at` is the event's own timestamp when the event was queued behind a block.
-	 */
+	/** The latest action, kept to name the next incident. `at` is the event's own timestamp. */
 	action(label: string | null, target: Element | null = null, at = performance.now()) {
 		if (this.isPaused) return;
 		this.incidents.action(label, target, at);
 	}
 
-	/**
-	 * `lagMs` is how late the 20 ms commit timer fired. Also closes the window once `WINDOW_MS` of unpaused time elapsed. A lag of
-	 * 150 ms or more is an incident, past `MAX_FREEZE_MS` it is a suspended device and counts as nothing.
-	 */
+	/** `lagMs` is the commit timer's lateness. Closes windows. 150 ms or more is an incident, past `MAX_FREEZE_MS` nothing. */
 	commit(lagMs: number) {
 		if (this.isPaused) return;
 
@@ -169,11 +160,7 @@ export class PerfTracker {
 		return slots.filter(slot => slot.calls > 0).map(({ calls, maxMs, name, totalMs }) => ({ calls, maxMs, name, totalMs }));
 	}
 
-	/**
-	 * `start` is a `performance.now()` taken before the work, the source name is always a constant. A call longer than `MAX_FREEZE_MS`
-	 * was suspended mid-run (device sleep, debugger), it counts as nothing, and a real script block past it loses its source name too
-	 * (PerfMonitor still keeps its LoAF frame as an incident when script and style/layout cover half of it).
-	 */
+	/** `start` is taken before the work, `source` is a constant. A call past `MAX_FREEZE_MS` counts as nothing. */
 	track(source: string, start: number) {
 		if (this.isPaused) return;
 

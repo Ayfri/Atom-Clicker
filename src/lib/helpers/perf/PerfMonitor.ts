@@ -83,8 +83,8 @@ const toScript = ({ duration, invoker, invokerType, sourceFunctionName, sourceUR
 });
 
 /**
- * Watches the session for main thread blocks through the perf tracker and the browser's own entries (Event Timing, Long Animation
- * Frames), tags each with what the player did just before, and reports to `/api/sessions`. Everything respects the usage analytics switch.
+ * Watches main thread blocks (tracker, Event Timing, Long Animation Frames), tags the player's last action
+ * and reports to `/api/sessions`, behind the usage analytics switch.
  */
 export class PerfMonitor {
 	private awaitingKey = false;
@@ -315,10 +315,7 @@ export class PerfMonitor {
 		if (this.windowsSinceUpdate >= PERIODIC_WINDOWS) this.send(false);
 	}
 
-	/**
-	 * One degraded report per page load, and one per 24 h per device: inside that day the periodic and final updates still carry the
-	 * evidence, so the server still flags the session. The day only starts once the server took the report.
-	 */
+	/** One degraded report per load and per 24 h per device, the day starting once the server accepts it. Later updates still carry the evidence. */
 	private reportDegraded() {
 		const { degradedAt = 0 } = getJSON<StoredPerf>(STORAGE_KEY, {});
 		if (this.reportedThisLoad || Date.now() - degradedAt < DAY_MS) return;

@@ -2,11 +2,7 @@ import type { RealmType } from '#data/realms.js';
 import { REALM_SWITCH_MS, realmManager } from '#helpers/managers/RealmManager.svelte.js';
 import { on } from 'svelte/events';
 
-/**
- * Bounding rect of an element of a realm, for the hot paths (auto-clicks, pointer moves): `getBoundingClientRect` forces a
- * synchronous layout, so one measurement is kept until a scroll, a resize, a realm switch or a layout shift moves the element.
- * Created during component init, its effects live and die with the component.
- */
+/** Cached rect for hot paths, invalidated on scroll, resize, realm switch or layout shift. Build it during component init. */
 export class CachedRect {
 	readonly #element: () => Element | undefined;
 	#observer: IntersectionObserver | null = null;

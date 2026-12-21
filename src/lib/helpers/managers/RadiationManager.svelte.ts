@@ -10,9 +10,8 @@ import type { RadiationState } from '#lib/types/game.js';
 const BASE_DECAY_PERCENT = 0.02;
 export const MASS_PER_ELECTRON = 0.1;
 /**
- * The first Ionize needs the core held at IONIZE_CPM without a break, 18 of the 20 Coolant Pumps levels lift the cap that high.
- * Every Ionize raises the line by IONIZE_CPM_STEP: the late game replays a whole Electronize run in a minute, so only a
- * stronger reactor can pace it.
+ * The first Ionize needs IONIZE_CPM held (18 of 20 Coolant Pumps).
+ * Each Ionize raises the line by IONIZE_CPM_STEP so only a stronger reactor paces them.
  */
 export const IONIZE_CPM = 10_000;
 export const IONIZE_CPM_STEP = 2000;

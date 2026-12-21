@@ -70,7 +70,7 @@ export function mapFrame(
  * depth = zr*cos(tilt) + y*sin(tilt)            toward the camera, draw in ascending depth, far stars first
  * scale = focal / (distance - depth)            pixels per light-year there
  * screen = (cx + xr*scale, cy + down*scale), and the foot is the same for the point at the focus's height, on the map's plane.
- * `out` is filled and returned instead of a new object, so a draw loop projects without allocating.
+ * `out` is filled and returned so a draw loop does not allocate.
  */
 export function project(
 	position: readonly [number, number, number],

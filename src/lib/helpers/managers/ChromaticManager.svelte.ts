@@ -71,10 +71,7 @@ class ChromaticManager {
 		return drop * SPECTRUM_DROP_GROWTH ** this.spectrumLevel(color) * upgrades * ionizeLightMultiplier(totalIonizesAllTime) * lightGain[color];
 	}
 
-	/**
-	 * Light per second the photon auto-clicker earns on its own, for offline progress. Half its clicks land on colored photons,
-	 * split evenly between the colors, and a color never breaks faster than it spawns. A Blue photon counts its two halves.
-	 */
+	/** Offline auto-clicker Light per second: half the clicks hit colored photons, split per color, capped by spawns. Blue counts both halves. */
 	autoLightPerSecond(autoClicksPerSecond: number, spawnFactor: number, source: LightSource): Record<ChromaticColor, number> {
 		const spawnsPerColor = 1000 / this.spawnInterval / CHROMATIC_COLORS.length / spawnFactor;
 		const clicksPerColor = autoClicksPerSecond / 2 / CHROMATIC_COLORS.length;

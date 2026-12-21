@@ -25,9 +25,8 @@ function bump(element: Element) {
 }
 
 /**
- * Colored sparks rise from every `sources` point into `target` and resolve once the last one landed. Sources leave in
- * order across `cascade` ms, each spark flies for `duration`. One-shot WAAPI on transform and opacity, capped at 48
- * sparks sampled evenly across the sources, every spark removes itself.
+ * Colored sparks fly from every `sources` point into `target`, resolving once the last landed. One-shot WAAPI, capped at 48 sparks,
+ * each removes itself.
  *
  * @example gatherSparks(rows, button, 600, 5 * rows.length) // 100 rows: the last ones leave 500ms after the first
  */
@@ -64,9 +63,8 @@ export function gatherSparks(sources: { x: number; y: number }[], target: Elemen
 }
 
 /**
- * Snapshots the icon inside `source` right away, since the claim button is gone by the time the server answers, and
- * returns a launcher that streams that many copies into the nav Quarks button along arcs, spread evenly over `cascade`
- * ms like the sparks. One-shot WAAPI on transform and opacity, capped at 40 flyers, every flyer removes itself.
+ * Snapshots the icon of `source` at once (the claim button is gone when the server answers),
+ * then returns a launcher streaming copies into the nav Quarks button, capped at 40.
  */
 export function quarkFlight(source: Element): (count: number, cascade?: number) => void {
 	const icon = source.querySelector('svg');

@@ -105,8 +105,7 @@ export class FamilyView {
 	preview = $derived.by(() => this.next ?? this.unbought[0] ?? this.family.tiers[this.max - 1]);
 
 	/**
-	 * What the owned levels give together right now, one line per stat. Empty for a single level with constant effects, its description
-	 * already says it all. A family's `sum` effects share one reader, so they add up as a percent.
+	 * The owned levels combined, one line per stat. Empty for one constant level. A family's `sum` effects share one reader.
 	 * @example ['×248.83K click power'] for a maxed Click Power
 	 */
 	totals = $derived.by(() => {

@@ -39,8 +39,8 @@ const HALO = new RadialGlow(
 );
 const JUMP = { at: 1.8, peak: 2.05 } as const;
 /**
- * The view turns at most `yaw` and `pitch` radians toward the cursor (or a touch drag), easing at `ease` per second. It also slides `sway`
- * field units sideways with the turn, so near stars shift more than far ones.
+ * The view turns up to `yaw` and `pitch` radians toward the cursor or drag, eased at `ease` per second,
+ * with a `sway` slide so near stars shift more.
  */
 const LOOK = { ease: 4, pitch: 0.28, sway: 0.05, yaw: 0.42 } as const;
 /** Depth a star wraps back to the far end at: that close it is past the edge of a turned view up to about 2.5:1, a wider screen sees the wrap at its side. */
@@ -140,9 +140,8 @@ const paintVignette = (ctx: CanvasRenderingContext2D, half: number) => {
 };
 
 /**
- * The flight seen from the ship, a starfield in perspective rushing out of the star it heads for. A departure fires the Orion pulses, then
- * jumps; an arrival drops out of warp and the destination grows. Between the two the field cruises at `STILL_WARP` (a frozen field read as
- * a stuck screen), and the loop stops when the canvas is hidden or covered. Under reduced motion the cruise is a still frame.
+ * The flight seen from the ship: a departure pulses then jumps, an arrival drops out of warp and the destination grows. In between it cruises
+ * at `STILL_WARP` (a frozen field read as a stuck screen). The loop stops while hidden or covered, reduced motion cruises as a still frame.
  */
 export class Hyperspace extends CanvasLoop {
 	private readonly abort = new AbortController();
@@ -367,10 +366,7 @@ export class Hyperspace extends CanvasLoop {
 		this.update();
 	}
 
-	/**
-	 * Counting-sorts the streaks into one bucket per slice and look (`BUCKETS` strokes), `order[starts[b]]` to `order[starts[b + 1]]` being
-	 * bucket b: one pass instead of scanning every streak per stroke, and no allocation.
-	 */
+	/** Counting-sorts the streaks into one stroke per slice and look (`BUCKETS`), without allocating. */
 	private bucket() {
 		const { next, of, order, starts } = this.buckets;
 		starts.fill(0);
@@ -428,8 +424,8 @@ export class Hyperspace extends CanvasLoop {
 	}
 
 	/**
-	 * Warp strength from 0 to 1. A departure creeps forward, steps up with each pulse, jumps to 1 between `JUMP.at` and `JUMP.peak` then settles
-	 * to cruise; an arrival punches back to 1 by `ARRIVE_DROP_S` then falls to a standstill. Between runs it is the cruise speed plus a surge.
+	 * Warp strength from 0 to 1: a departure creeps, steps up per pulse, jumps between `JUMP.at` and `JUMP.peak` then settles.
+	 * An arrival punches back to 1 by `ARRIVE_DROP_S` then falls to a standstill.
 	 */
 	private warp(): number {
 		const t = this.elapsed;

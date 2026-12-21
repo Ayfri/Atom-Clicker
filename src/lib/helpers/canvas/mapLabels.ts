@@ -95,9 +95,8 @@ export function labelRect(label: Label, out: LabelRect): LabelRect {
 }
 
 /**
- * Places each label right of its star, else left, below, then above, taking the first spot that stays inside `bounds` and crosses no
- * obstacle, no label placed before it and no other label's dot. The array is in priority order. A label with no free spot is hidden, unless
- * it is `always`: that one takes its first spot inside `bounds`, or the right-hand spot.
+ * Tries right, left, below, then above and takes the first spot inside `bounds` that overlaps no obstacle, placed label or dot (priority order).
+ * A label with no free spot is hidden, unless `always`: it takes its first in-bounds spot, or the right-hand one.
  */
 export function placeLabels(labels: readonly Label[], bounds: LabelBounds | null = null, obstacles: readonly LabelRect[] = []) {
 	for (let index = 0; index < labels.length; index++) {

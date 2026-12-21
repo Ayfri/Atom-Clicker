@@ -74,8 +74,8 @@ export class RadialGlow {
 }
 
 /**
- * Lifecycle shared by the hand-drawn realm canvases: the frame loop only runs while the realm is selected and the canvas on screen,
- * and stops by itself once `draw` reports a settled scene. Also caches the pre-rendered sprites.
+ * Lifecycle of the realm canvases: the loop runs only while the realm is selected and the canvas on screen,
+ * and stops once `draw` reports a settled scene.
  */
 export abstract class CanvasLoop {
 	private readonly sprites = new Map<string, HTMLCanvasElement>();
@@ -133,9 +133,8 @@ export abstract class CanvasLoop {
 	}
 
 	/**
-	 * Called by the subclass constructor once its own fields exist. The size comes from the ResizeObserver, after layout: reading
-	 * `clientWidth` here would force a full style and layout of the realm being mounted, about 400 ms of a realm switch on a slow laptop.
-	 * The loop waits for that first size.
+	 * Called by the subclass constructor once its fields exist. The size comes from the ResizeObserver, since reading `clientWidth`
+	 * forced the realm's layout (~400 ms of a realm switch). The loop waits for it.
 	 */
 	protected observe() {
 		const resize = new ResizeObserver(([entry]) => {

@@ -61,10 +61,7 @@ const isOpen = ({ bodies }: GeneratedSystem, index: number, colony: GalaxyColony
 const restarted = <T extends { arrivesAt: number; departedAt: number }>(leg: T, now: number): T =>
 	now < leg.departedAt ? { ...leg, arrivesAt: now + leg.arrivesAt - leg.departedAt, departedAt: now } : leg;
 
-/**
- * The validators below each rebuild one saved field and drop what a tampered or future save can't hold. A kept flight or trip keeps its times
- * as saved. Surveyed bodies the scanner timing wouldn't have opened yet are kept (saves older than the scanner hold some, the audit checks it).
- */
+/** The validators below drop what a forged or future save can't hold. Flights and trips keep saved times, early surveys stay for the audit. */
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 const knownShields = (ids: unknown): ShieldId[] => [...new Set(list(ids))].filter(isShieldId);
@@ -127,10 +124,7 @@ class GalaxyManager {
 	body = $state<number | null>(null);
 	/** The ship's own chart targets, then the stars measured from the map. */
 	charts = $state.raw<string[]>([]);
-	/**
-	 * In founding order, at most one per star. Each piece keeps the duration it was bought with, so a speed change never alters a build under
-	 * way. `settled` flips in the same tick that pays the Colonists, so a save holds both or neither and the payment happens once.
-	 */
+	/** In founding order, one per star. A piece keeps its bought duration. `settled` flips with the Colonist payment, so it is paid once. */
 	colonies = $state.raw<GalaxyColony[]>([]);
 	/** Drives bought in the shipyard, Orion comes with the ship. */
 	drives = $state.raw<DriveId[]>([]);
@@ -493,10 +487,7 @@ class GalaxyManager {
 		return true;
 	}
 
-	/**
-	 * Lands the flight and the trip once their time has come, also ones that ended while the game was closed, then pays the finished colonies.
-	 * `deltaMs` is the game time the tick covers, which the reactor test counts. A tick that only moves the clock passes 0.
-	 */
+	/** Lands the flight and trip once due (also after a closed game), then pays colonies. `deltaMs` is tick time, counted by the shield test. */
 	tick(now: number, deltaMs = 0) {
 		if (this.flight !== null) {
 			const flight = restarted(this.flight, now);
@@ -558,10 +549,7 @@ class GalaxyManager {
 		};
 	}
 
-	/**
-	 * Charts, shields and drives load first because the frontier, which bounds colonies, the location and the flight, depends on them. A load
-	 * never sets `landed` and never pays. A measured star is kept whatever its distance to the colonies, the audit checks it.
-	 */
+	/** Charts, shields and drives load first, the frontier depends on them. A load never lands or pays, and measured stars are kept for the audit. */
 	loadState(state: GalaxyState) {
 		this.charts = [...new Set(list(state.charts))].filter((id): id is string => typeof id === 'string' && id !== 'sol' && Object.hasOwn(STARS_BY_ID, id));
 		this.drives = knownDrives(state.drives);
@@ -611,10 +599,7 @@ class GalaxyManager {
 		return crossingOf(generateSystem(STARS_BY_ID[star]), index, this.colonyAt(star) ?? { pieces: [] }, at);
 	}
 
-	/**
-	 * Adds the tick to the hold while the core stays at the CPM of the first untested shield whose element is identified, or restarts it. A
-	 * locked shield never blocks a later one, and the one shared hold restarts whenever the shield under test changes.
-	 */
+	/** Holds at the first untested shield with its element identified. A locked shield never blocks a later one, a new target restarts the hold. */
 	private testShield(deltaMs: number) {
 		const id = SHIELD_IDS.find(shield => !this.tested.includes(shield) && periodicManager.identifiedSet.has(SHIELDS[shield].element));
 		if (id !== this.#testing) {

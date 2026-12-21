@@ -374,8 +374,8 @@ export class GameManager {
 	});
 
 	/**
-	 * Blue Light per second a reactor at `cpm` makes, scaled by its share of the output cap, 0 for a stopped core and before the first Ionize. Offline pays it at the average power.
-	 * The share is taken on the cap without control rods: rods add headroom and never cost Light, or the Hafnium rods, paid in Blue Light, would slow the next tier.
+	 * Blue Light per second a reactor at `cpm` makes, by its share of the output cap, 0 when stopped or before the first Ionize.
+	 * The share uses the steel cap, so rods never cost Light.
 	 */
 	cherenkovLightAt(cpm: number): number {
 		if (this.totalIonizesAllTime === 0 || cpm <= 0) return 0;
@@ -871,10 +871,8 @@ export class GameManager {
 	}
 
 	/**
-	 * Buys every affordable upgrade (only those paid in `currency` when given), cheapest first, like auto-upgrade does online and offline.
-	 * Returns the purchased ids. Conditions are read once up front: a purchase only opens conditions (owned upgrades, skills, counters),
-	 * never closes one, and none reads a balance, so this matches re-checking each one.
-	 * Decisions follow a local balance and the state is written once, because every write walks all the reactions of its field.
+	 * Buys every affordable upgrade (only those paid in `currency` when given), cheapest first, online and offline. Returns the purchased ids.
+	 * Conditions are read once (a purchase only opens conditions) and the state is written once.
 	 */
 	purchaseAffordableUpgrades(currency?: CurrencyName): string[] {
 		const owned = new Set(this.upgrades);
@@ -954,8 +952,7 @@ export class GameManager {
 
 	/**
 	 * Pays the next Overdrive period once `now` reaches the end of the paid one, and turns it off when the bank cannot pay.
-	 * A gap longer than a period (frozen tab, time away) costs one Higgs Boson, never the skipped periods. A `paidUntil` that is not a
-	 * number (edited save) counts as 0, so it is paid once and rewritten instead of charging every tick.
+	 * A long gap costs one Higgs Boson, never the skipped periods. A `paidUntil` that is not a number counts as 0.
 	 */
 	renewOverdrive(type: GeneratorType, now: number) {
 		const slot = this.overdrive[type];

@@ -98,10 +98,7 @@ const byRank = (a: StarLabel, b: StarLabel) => a.rank - b.rank;
 /** Touch and pen get the big finger-sized radius and slop, the mouse the precise ones. */
 const pointerKind = (event: PointerEvent) => (event.pointerType === 'touch' || event.pointerType === 'pen' ? 'touch' : 'mouse');
 
-/**
- * The star map: the nearby stars in perspective around the ship's star, on a level plane through it that their measured heights stand on.
- * Draws on demand: a gesture, a changed state, a new inset or a resize ask for one frame, and the loop only runs during the pan tween and the opening.
- */
+/** The perspective star map around the ship's star. It draws on demand, the loop only runs during the pan tween and the opening. */
 export class StarMap extends CanvasLoop {
 	private readonly abort = new AbortController();
 	/** The canvas size, the box the star labels stay inside. */

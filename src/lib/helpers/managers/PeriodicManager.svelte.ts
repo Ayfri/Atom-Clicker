@@ -40,10 +40,7 @@ import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { clamp } from '#helpers/math.js';
 import type { EffectSource, EffectStat, PeriodicState, SiteForge } from '#lib/types/game.js';
 
-/**
- * `forging`, `full` and `waiting` only describe sources holding a forge, an open source without one is `idle` whatever its next element needs.
- * `full` wins over `waiting` because reading is the step the player can take.
- */
+/** `forging`, `full` and `waiting` need a forge, an open source without one is `idle`. `full` wins over `waiting`. */
 export type SiteStatus =
 	| { kind: 'done' | 'locked' }
 	| { kind: 'forging'; progress: number; z: number }
@@ -267,10 +264,10 @@ class PeriodicManager {
 	}
 
 	/**
-	 * Advances every active source by `deltaMs` (online ticks and offline catch-up alike), frees the forge of a finished chain and returns the elements forged.
-	 * A source stops once it holds `MAX_UNREAD` unread elements and the rest of the gap is lost.
-	 * Each source runs on its own clock and passes repeat while one finishes an element, so a step waiting on another source starts when that element is made, whatever the order of `active`.
-	 * `reactor` is the reactor factor of the whole gap, offline passes its time-weighted average because the live power is the one at the end of the gap.
+	 * Advances every active source by `deltaMs` (online and offline), frees the forge of a finished chain and returns the elements forged.
+	 * Each source has its own clock and passes repeat so a step waiting on another source starts when that element is made.
+	 * A source stops at `MAX_UNREAD`.
+	 * `reactor` is the reactor factor of the gap, offline the time-weighted average.
 	 */
 	tick(deltaMs: number, reactor?: number): number[] {
 		if (!this.unlocked || !this.active.length) return [];
@@ -325,9 +322,8 @@ class PeriodicManager {
 	}
 
 	/**
-	 * Drops what a tampered or future save can't hold: unknown sites and Z, identified elements the chain never forged,
-	 * paid shares that are not a part of a ready element's cost (outside (0, 1), or of an identified or unforged element),
-	 * and forges on sources that are closed, finished or beyond the forges owned.
+	 * Drops unknown sites and Z, identified elements never forged, invalid paid shares,
+	 * and forges on closed or finished sources or beyond the forges owned.
 	 */
 	loadState(state: PeriodicState) {
 		const sites: Partial<Record<SiteId, SiteForge>> = {};

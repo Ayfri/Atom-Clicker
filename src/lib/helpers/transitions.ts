@@ -2,8 +2,8 @@ import { cubicOut } from 'svelte/easing';
 import type { TransitionConfig } from 'svelte/transition';
 
 /**
- * Drop-in `fade`, `fly` and `scale` that read no style. The ones in `svelte/transition` call `getComputedStyle` when the intro starts,
- * which forces a full-page style recalc inside the mount flush. These assume the element rests at opacity 1 with no transform of its own.
+ * `fade`, `fly` and `scale` without the `getComputedStyle` read of `svelte/transition` (a full style recalc in the mount flush).
+ * They assume the element rests at opacity 1 with no transform of its own.
  */
 
 export function fade(_node: Element, { duration = 400 }: { duration?: number } = {}): TransitionConfig {

@@ -1,8 +1,6 @@
 /**
- * `localStorage` throws a `SecurityError` on property access, not just on read or write, when site
- * data is blocked or when the page runs in a cross-origin iframe with third-party storage partitioned
- * off. Every access goes through here so a module-level singleton can never kill the app at import time.
- * `sessionStorage` is blocked the same way, pass it as `area`.
+ * Reaching the storage property itself throws when site data is blocked or partitioned, so every access goes through here.
+ * `sessionStorage` is passed as `area`.
  */
 
 type StorageArea = 'localStorage' | 'sessionStorage';

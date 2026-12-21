@@ -21,11 +21,7 @@ export function reactorTarget(): number {
 	return radiationManager.cpmFor(radiationManager.mass, 1) >= cpm ? Math.max(line, cpm) : line;
 }
 
-/**
- * Keeps the core on `reactorTarget()`: refuels only once the next tick would drop it under the line, with the whole Electron count that fuel needs
- * (the smaller one when the player holds less), then sets the rods. It never Ionizes and never keeps Electrons past an Ionize, so the refuel
- * rule of `GameManager.ionize` holds.
- */
+/** Keeps the core on `reactorTarget()`, refueling only when the next tick would drop under it. Never Ionizes nor keeps Electrons past one. */
 export function steerReactor(manager: GameManager) {
 	const target = reactorTarget();
 	if (!radiationManager.unlocked || radiationManager.maxCpm < target || (radiationManager.ionizeReady && target === radiationManager.ionizeCpm)) return;

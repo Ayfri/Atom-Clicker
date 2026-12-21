@@ -14,10 +14,7 @@ const FREEZE_MS = 1_000;
 const MAX_KEPT = 12;
 /** Tolerance when matching the views of one block: a 20 ms commit step, a 16 ms frame and 8 ms of Event Timing rounding add up to about 50 ms. */
 const MERGE_SLACK_MS = 50;
-/**
- * Blocks that can still receive a late view, apart from the worst ones that are reported. A Long Animation Frame can arrive many blocks late
- * on a saturated main thread, and one that finds its block gone from this list counts as a second block.
- */
+/** Recent blocks kept for late views: a Long Animation Frame that finds its block gone from this list counts as a second block. */
 const RECENT_MAX = 32;
 const SPAN_RING = 32;
 
@@ -87,22 +84,16 @@ const inputMs = ({ delayMs, presentationMs, processingMs }: InputBreakdown) => d
 /** Script files and invokers are URLs: the fragment after one and any query string can carry tokens, `#document.onclick` stays. */
 export const stripUrlDetails = (value: string) => value.replace(/(https?:\/\/[^\s?#]*)#\S*/g, '$1').replace(/\?\S*/g, '');
 
-/**
- * The main thread is proven busy by a late timer, a Long Animation Frame that blocked (`BLOCKING_MIN_MS`) or handlers that ran
- * `INCIDENT_MIN_MS`. A Long Animation Frame alone proves nothing: its duration includes the wait for presentation (2,294 kept incidents
- * had the timer on time and a frame that was 95% wait), and its `blockingDuration` cannot clear a late timer (0 for a 1.74 s scene build
- * that ran after a WebGPU promise).
- *
- * With a free main thread, a gap under a second is a `frame` (compositor or GPU) and a gap of a second or more counts as nothing (`null`):
- * the window is not painting (occluded, display off, throttled). 500 of 4,018 timer-on-time incidents lasted 1 s or more, among them 10 s
- * Event Timing entries of an occluded Safari window, and a GPU hang that long is dropped with them.
- *
- * A busy block is an input, a freeze (a second or more) or a stall. An interaction only names a block it covers at least half of,
- * a 200 ms click inside a 5 s freeze stays a freeze.
- */
+/** The kind of a block, `null` when it counts as nothing. */
 export function incidentKind({ durationMs, input, loaf, timerLate }: Pick<PerfIncident, 'durationMs' | 'input' | 'loaf' | 'timerLate'>): IncidentKind | null {
+	/** Proof the thread was busy. A Long Animation Frame alone proves nothing: its duration includes the wait for presentation. */
 	const busy = timerLate || (loaf?.blockingMs ?? 0) >= BLOCKING_MIN_MS || (input?.processingMs ?? 0) >= INCIDENT_MIN_MS;
+	/**
+	 * A free thread for a second or more means the window is not painting (occluded, display off),
+	 * a shorter gap is a `frame` unless an input names it.
+	 */
 	if (!busy && durationMs >= FREEZE_MS) return null;
+	/** An interaction only names a block it covers at least half of. */
 	if (input && inputMs(input) >= SLOW_INPUT_MS && inputMs(input) * 2 >= durationMs) return IncidentKinds.INPUT;
 	if (!busy) return IncidentKinds.FRAME;
 	return durationMs >= FREEZE_MS ? IncidentKinds.FREEZE : IncidentKinds.STALL;
@@ -132,9 +123,8 @@ const emptyBlocked = (): Record<IncidentKind, { count: number; ms: number }> => 
 const viewOf = ({ input, loaf, timerLate }: Resolved) => (input ? Views.INPUT : loaf ? Views.LOAF : timerLate ? Views.COMMIT : Views.FRAME);
 
 /**
- * Keeps the worst counted main thread blocks of the session, each counted once however many observers saw it (commit timer, rAF gap,
- * Long Animation Frame, Event Timing). Observers deliver late and in any order, so views merge by time overlap into the recent blocks,
- * worst or not. Allocates only when an incident is created or widened: `span` and `action` write into preallocated slots.
+ * Keeps the worst main thread blocks, each counted once across the 4 observers (commit timer, rAF gap, Long Animation Frame, Event Timing).
+ * Views arrive late and in any order, so they merge by overlap. Allocates only when an incident is created or widened.
  */
 export class IncidentLog {
 	environment: IncidentEnvironment | null = null;
@@ -152,8 +142,8 @@ export class IncidentLog {
 	private readonly ring: Span[] = Array.from({ length: SPAN_RING }, () => ({ end: 0, ms: 0, name: '' }));
 
 	/**
-	 * What the player just did, at `at` on the `performance.now()` timeline (an event's own timestamp when it was queued behind a
-	 * block). With a `target`, `label` is the prefix of its description (`tap:` then `Atom`), without one it is the whole name.
+	 * What the player just did, at `at` on the `performance.now()` timeline (the event's own timestamp when queued behind a block).
+	 * With a `target`, `label` is the prefix of its description.
 	 */
 	action(label: string | null, target: Element | null, at: number) {
 		const slot = this.actions[this.actionHead];
@@ -181,8 +171,8 @@ export class IncidentLog {
 
 		if (!target) {
 			/**
-			 * A view that can only join blocks it would stretch past `MAX_FREEZE_MS` is dropped: such a block already counts the time they share,
-			 * and Event Timing gives one entry per event of an interaction, each as long as the gap, so counting one apart counts that time again.
+			 * A view that could only stretch a block past `MAX_FREEZE_MS` is dropped: the block already counts that time,
+			 * and Event Timing repeats the gap per event.
 			 */
 			if (!tooLong) this.create(resolved, views);
 			return;
@@ -257,8 +247,8 @@ export class IncidentLog {
 	}
 
 	/**
-	 * Adds the block to `blocked` under its current kind (or to `ignored`), and to the worst list when it counts. `release` takes
-	 * exactly this back and is always called before a block changes, so a late view that changes its kind or length keeps the numbers exact.
+	 * Adds the block under its current kind (or to `ignored`). `release` takes exactly that back before any change,
+	 * so late views keep the totals exact.
 	 */
 	private claim(block: Block) {
 		const kind = kindOf(block);
@@ -327,8 +317,8 @@ export class IncidentLog {
 	}
 
 	/**
-	 * A part joins a block when they overlap, and when exactly one of them is an idle gap (counts as nothing alone) only if the other covers
-	 * half of their union: a few hundred ms of proof must not turn a 10 s gap the main thread was free in into a counted block.
+	 * A part joins a block when they overlap, and with exactly one idle part only if the busy one covers half the union,
+	 * so a short proof never turns a long free gap into a block.
 	 */
 	private joins(block: Block, part: Part, views: number): boolean {
 		if (!this.overlaps(block, part.start, part.end, views)) return false;
