@@ -9,8 +9,8 @@ import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 
 /**
- * Cheapest Prism upgrade the bot can buy, priced in colored Light so a White cost counts the WHITE_RECIPE of each color it eats.
- * Recombines just enough White Light first when a White upgrade is the one within reach, so the colors are not drained for nothing.
+ * Cheapest Prism upgrade the bot can buy, priced in colored Light (White counts the `WHITE_RECIPE` of each color).
+ * Recombines just enough White first.
  */
 export function cheapestChromaticUpgrade(): string | null {
 	let best: { id: string; missingWhite: number; price: number } | null = null;
@@ -36,10 +36,7 @@ export function cosmosReserve(): number {
 	return cosmosManager.apertureMaxed ? instrument.cost : cosmosManager.nextApertureCost;
 }
 
-/**
- * A study pays back in a time set by its level alone, so the lowest level goes first. While saving for the Aperture level or the
- * instrument that unlocks the next discovery, a study is only bought when it pays itself back before that purchase was affordable.
- */
+/** The lowest level goes first. While saving, only a study that pays back before the saved-for purchase is affordable is bought. */
 export function bestStudy(starlightNeeded: number): { cost: number; id: string } | null {
 	const reserve = cosmosReserve() + starlightNeeded;
 	const starlight = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
@@ -70,9 +67,8 @@ export function bestForgeSite(): SiteId | null {
 }
 
 /**
- * The site holding a forge with the longest wait left, when studying it saves more than an hour and leaves the Starlight saved for the next
- * discovery. A study level divides the wait by `(level + 2) / (level + 1)`. A decay site also counts while an element waits for Decay
- * events, ranked by the hours its study saves on that wait, scaled by `level + 2` to stand on the same scale as a forge `eta`.
+ * The site with the longest forge wait when a study saves over an hour, a level dividing the wait by `(level + 2) / (level + 1)`.
+ * A decay site also counts while an element waits on Decay events, ranked on the same scale as a forge `eta`.
  */
 export function bestSiteStudy(starlightNeeded: number): SiteId | null {
 	const reserve = cosmosReserve() + starlightNeeded;

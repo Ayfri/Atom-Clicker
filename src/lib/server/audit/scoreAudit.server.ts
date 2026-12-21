@@ -159,12 +159,9 @@ export interface ScoreAudit {
 const LIGHTS: Record<LightColor, CurrencyName> = { blue: CurrenciesTypes.BLUE_LIGHT, green: CurrenciesTypes.GREEN_LIGHT, red: CurrenciesTypes.RED_LIGHT };
 
 /**
- * `measure` loads the Cosmos, Periodic Table and surveyed world boosts into the atoms bound, so what they own must fit what the player
- * earned: Starlight pays studies, source studies, instruments, Aperture levels, colony pieces, body studies and Starlight ship parts,
- * Light and Decay events pay the elements, the other ship parts, the colony skills (Decay) and the control rod tiers (Light), and `maxStarlightEarned` bounds the
- * Starlight. `galaxy` is the shipyard when its shape is sound, null otherwise.
- * Every price is a lower bound of what was spent so an honest state passes: the forge price (it follows Starlight income at purchase) and the
- * instrument being built are left out, and Light uses the cheapest Prism tuning. `since` is the seconds since the save start.
+ * Spending must fit what was earned, at lower-bound prices so honest states pass (no forge price nor instrument in construction, cheapest tuning).
+ * Starlight pays studies, instruments, Aperture, colony pieces, body studies and some ship parts, Light and Decay the elements and other parts,
+ * Decay the colony skills, Light the rods. `galaxy` is null when its shape is unsound, `since` is the seconds since the save start.
  */
 function discoveryIssues(state: GameState, since: number, galaxy: AuditedGalaxy | null): string[] {
 	const issues: string[] = [];
@@ -269,10 +266,7 @@ function structureIssues(state: GameState, now: number, saveSeconds: number): st
 			`generator:${type}`,
 		);
 	}
-	/**
-	 * Honest saves still carry ids renamed or removed by past updates and skills bought before the tree moved their prerequisites,
-	 * all inert in the game, so only what changes a stat is checked: a duplicate counts twice and a level past the cap adds effect.
-	 */
+	/** Legacy ids are inert, so only what changes a stat is checked: duplicates and levels past the cap. */
 	check(isUnique(state.upgrades), 'upgrades');
 	check(isUnique(state.skillUpgrades), 'skills');
 	check(isUnique(state.achievements), 'achievements');
@@ -340,10 +334,8 @@ const atMaxLevel = (registry: Record<string, { maxLevel: number }>): Record<stri
 	Object.fromEntries(Object.entries(registry).map(([id, { maxLevel }]) => [id, maxLevel]));
 
 /**
- * Most Starlight the loaded Cosmos could have earned in `saveSeconds`. Discoveries, surveyed worlds, studies and Ionizes never go down, so today's
- * rate at full boost bounds every past second, sky tap and guest star (offline time pays a tenth of it, so it fits in the seconds). Radiation upgrades
- * reset on every Ionize, so each flash uses the reactor cap with every radiation and Prism upgrade maxed. Reads the loaded game singleton (the state
- * must already be loaded) and leaves it forced to the best case, `measure` wipes it.
+ * Most Starlight earned in `saveSeconds`: nothing behind the rate goes down, so today's rate bounds the past, and Ionize flashes use the maxed
+ * reactor cap. Leaves the loaded singleton forced to the best case, `measure` wipes it.
  */
 function maxStarlightEarned(saveSeconds: number): number {
 	gameManager.currencyBoosts = { [CurrenciesTypes.STARLIGHT]: MAX_BOOST_POINTS };
@@ -365,11 +357,8 @@ function maxStarlightEarned(saveSeconds: number): number {
 }
 
 /**
- * Loads a copy of the state into the shared game singleton for one synchronous measurement, then wipes it so no request sees another's.
- * The copy is needed because server-compiled `$state` fields hold the objects they are given, so the wipe would zero the audited state too.
- * The claimed achievements are read first, with the boosts the client applies as well (collider bonus, account count, the Quark items the player owns)
- * but not the whole Quark pool the bounds are measured with, which would lift atoms-per-second tiers past what the player reaches.
- * `earned` holds the ones whose condition holds, `unearned` the `audited` ones that fail.
+ * Measures a copy (server `$state` keeps the objects it is given) in the game singleton, then wipes it. Achievements are read with the owned
+ * Quark items only, not the full pool of the bounds. `earned` holds those whose condition holds, `unearned` the failing `audited` ones.
  */
 function measure(
 	state: GameState,
@@ -380,11 +369,7 @@ function measure(
 ): { bounds: RunBounds; earned: string[]; starlightCap: number; unearned: string[] } {
 	gameManager.resetAll();
 	gameManager.loadSaveData(structuredClone({ ...state, activePowerUps: [] }));
-	/**
-	 * Server-compiled runes never cache a derived, so every stat read would rebuild the effect table about a hundred times and one
-	 * table is pinned instead, once for the conditions and again for the bounds once their boosts are set. A caching build (the tests)
-	 * must not be pinned, its deriveds would keep values read from the pin.
-	 */
+	/** Server runes never cache a derived, so one effect table is pinned (again for the bounds). A caching build (tests) is never pinned. */
 	const uncached = gameManager.effects !== gameManager.effects;
 	const pinEffects = () => Object.defineProperty(gameManager, 'effects', { configurable: true, value: new EffectTable(gameManager.allEffectSources) });
 	try {
@@ -411,10 +396,7 @@ function measure(
 	}
 }
 
-/**
- * Checks a submitted game state against what the current balance allows, alone and against the previous accepted submission.
- * Returns 'outdated' for a client older than the server and 'malformed' for something that is not a game state at all.
- */
+/** Audits a submitted state against the balance and the previous accepted one. 'outdated' is an older client, 'malformed' no game state. */
 export function auditScore(raw: unknown, context: AuditContext): ScoreAudit | 'malformed' | 'outdated' {
 	const inspection = inspectScore(raw, context);
 	if (typeof inspection === 'string') return inspection;
@@ -472,10 +454,7 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 		state.totalProtonisesAllTime === previousSnapshot.protonises;
 	const sinceLast = previous ? (now - previous.receivedAt) / 1000 : 0;
 
-	/**
-	 * The client sets its own run start and save start, so a run is only as old as the server can tell. The same run keeps the start credited last time,
-	 * a run begun since (or from a save the server never saw) began after the last submission, and a first submission's run began after the account.
-	 */
+	/** The same run keeps its credited start. A new run or unseen save began after the last submission, a first one after the account. */
 	const runStart = sameRun ? previousSnapshot.runStartedAt : state.runStartedAt > 0 ? Math.min(state.runStartedAt, now) - CLOCK_TOLERANCE_MS : 0;
 	const knownSince = sameRun ? null : (previous?.receivedAt ?? accountCreatedAt);
 	let seconds = runSeconds(runStart, state.startDate, now);
@@ -513,11 +492,7 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 			if (keptCost > keptGrowthLimit) fail('kept', keptCost, keptGrowthLimit, 'Kept generators vs the previous submission');
 		}
 	}
-	/**
-	 * Colonies are never lost, so the founding count only grows, and each founding is a flight to a new star, never faster than
-	 * `minNewFlightMs`, the shortest flight between the save's own colonies with its best drive and every speed-up. Server time bounds it, so
-	 * the client clock margins of the shipyard rules don't help a forger here. The structure checks passed, so the shipyard reads.
-	 */
+	/** Foundings only grow, each no faster than `minNewFlightMs`, measured on server time. */
 	if (sameLineage && typeof previousSnapshot.colonies === 'number') {
 		const growth = colonies - previousSnapshot.colonies;
 		const growthLimit = Math.floor((sinceLast * 1000 + CLOCK_TOLERANCE_MS) / minNewFlightMs(readGalaxy(state.galaxy)!)) + 1;

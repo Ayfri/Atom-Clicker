@@ -155,10 +155,7 @@ interface Queue {
 	read: Reader;
 }
 
-/**
- * Entries sharing a reader are queued by threshold, so a tick reads each still-pending value once and stops at the first
- * unmet threshold. Checked every tick rather than per snapshot: a counter that rises and is spent in between still counts.
- */
+/** Entries are queued per reader sorted by threshold, checked every tick so a value spent between snapshots still counts. */
 export class MilestoneTracker {
 	private queues: Queue[];
 

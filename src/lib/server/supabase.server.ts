@@ -22,10 +22,8 @@ export interface ScoreContext {
 export type ScoreStatus = 'rejected' | 'rolled_back' | 'valid';
 
 /**
- * The caller's identity comes from their session token only: user ids are public in the leaderboard, so a payload-supplied one is worthless.
- * The project signs tokens with an asymmetric key, so `getClaims` checks them against the cached public key without a round trip to the
- * Auth server (it falls back to one for a token signed with the legacy shared secret). A session signed out elsewhere stays valid until
- * its token expires, an hour at most, which only lets it keep playing.
+ * Identity comes from the session token only, user ids are public. `getClaims` checks it locally (a legacy shared secret falls back to the
+ * Auth server), so a signed-out session's token stays valid until it expires, an hour at most.
  */
 export async function resolveUserFromRequest(request: Request): Promise<string | null> {
 	const authHeader = request.headers.get('Authorization');

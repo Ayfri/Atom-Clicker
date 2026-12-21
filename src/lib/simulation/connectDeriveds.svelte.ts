@@ -1,10 +1,6 @@
 import { flushSync } from 'svelte';
 
-/**
- * Svelte only marks a derived CONNECTED when it is first read from inside an effect; a derived read from plain code
- * never gets that flag, so `is_dirty` walks its whole dependency tree on every single read instead of caching CLEAN.
- * Holding one effect that reads every derived of the manager singletons connects the graph for the rest of the process.
- */
+/** A derived read outside an effect never caches (`is_dirty` walks its whole tree each read): one effect reading every getter connects the graph. */
 export function connectDeriveds(targets: object[]): () => void {
 	const stop = $effect.root(() => {
 		$effect.pre(() => {

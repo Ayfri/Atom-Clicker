@@ -89,9 +89,8 @@ export class PhotonRealmSim {
 	}
 
 	/**
-	 * Colored photons are a pool of HP per color that spawns and expires like the circles, a Blue photon counting its two halves.
-	 * The auto-clicker gives them half its clicks and the player taps them first, they pay far more than circles.
-	 * Prism Excitation and Resonance are left out, they only trigger off Excited Photons. Returns the clicks left for circles.
+	 * Colored photons are an HP pool per color (Blue counts both halves), they get half the auto-clicks and the manual taps first.
+	 * Prism Excitation and Resonance are left out.
 	 */
 	private simulateChromatic(deltaSeconds: number, autoClicks: number, manualClicks: number) {
 		if (gameManager.totalIonizesAllTime === 0) return { autoLeft: autoClicks, manualLeft: manualClicks };

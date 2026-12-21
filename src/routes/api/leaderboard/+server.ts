@@ -84,10 +84,7 @@ async function fetchLeaderboard(): Promise<LeaderboardResponse> {
 	};
 }
 
-/**
- * The score is never taken from the client: the game state it sends is audited against the current balance and the previous
- * accepted state, and the server reads atoms and level from it. A state that fails rolls the board back, see record_score.
- */
+/** The score never comes from the client: the server audits the state and reads atoms and level from it. A failure rolls back (record_score). */
 export const POST: RequestHandler = verifiedHandler('Failed to update leaderboard', async ({ data, userId }) => {
 	const { picture, state, username } = data;
 

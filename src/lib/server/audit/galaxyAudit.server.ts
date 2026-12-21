@@ -40,9 +40,8 @@ import type { GalaxyColony, GalaxyState, GameState } from '#lib/types/game.js';
 export type AuditedGalaxy = Pick<GalaxyState, 'charts' | 'colonies' | 'drives' | 'parts' | 'shields' | 'studies' | 'surveyed' | 'tested'>;
 
 /**
- * Share of the base flight time left by every Pulse Yield and Drive Tuning level together (0.9^5 * 0.85^3 = 0.3626), a literal on purpose.
- * Proton and Electron prices need no budget: nothing bounds those currencies, so a forged owner only reaches this floor. A stronger level means
- * lowering it first, or honest saves are refused. `STUDY_MS` and `MOON_TRIP_MS` are read live and never go up.
+ * Flight time share left by every Pulse Yield and Drive Tuning level (0.9^5 * 0.85^3 = 0.3626), a literal on purpose.
+ * Proton and Electron prices are unbounded, so a stronger level lowers this floor first.
  */
 export const MIN_FLIGHT_FACTOR = 0.36;
 
@@ -148,14 +147,9 @@ export function galaxySpending({ charts, colonies, parts, studies }: AuditedGala
 }
 
 /**
- * Reasons the submitted shipyard is impossible, `galaxy` being what `readGalaxy` made of `state.galaxy` (`['galaxy']` alone when the shape is
- * wrong). It reads the submitted state, never the loaded singleton: a load quietly drops what it can't hold but bounds no study level, survey
- * count or time.
- *
- * Every timestamp comes from the client clock. `latest` is the latest time any may name: the save's own clock plus a margin, or the server's
- * clock plus the date margin when the client clock was set back (`GalaxyManager.tick` moves pieces, flights, trips and studies to the new
- * time but never `colony.at`). A clock up to 24 h off either way is never refused. The real caps on speed are the system sizes, the budgets
- * and `coloniesGrowth` on server time.
+ * Reasons the submitted shipyard is impossible (`['galaxy']` alone when the shape is wrong). It reads the submitted state, not the loaded singleton.
+ * `latest` is the latest time any timestamp may name: the save's clock plus a margin, or the server's when the client clock was set back
+ * (that moves pieces, not `colony.at`). The real speed caps are the budgets and `coloniesGrowth`.
  */
 export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalaxy | null): string[] {
 	if (galaxy === null) return ['galaxy'];

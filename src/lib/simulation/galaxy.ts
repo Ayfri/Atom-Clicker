@@ -37,10 +37,7 @@ type LightCost = ReturnType<typeof lightCost>;
 const payable = (id: PaidPartId) =>
 	(galaxyManager.parts[id] ?? 0) < PAID_PARTS[id].price.amount && PAID_PARTS[id].elements.every(z => periodicManager.identifiedSet.has(z));
 
-/**
- * The galaxy decisions of the bot: parts, charts, shields, drives, measured stars, flights, colonies and surveys. It reads the game clock, so a flight, a trip or a
- * piece lands on the first tick past its end whether or not the player was active. Only the reticle and the survey hold take active time.
- */
+/** The bot's galaxy decisions. It reads the game clock, so timers land when inactive: only the reticle and the survey hold take active time. */
 export class GalaxyBot {
 	private chartMs = 0;
 	/** The colony with a study to buy, as the last `bodyStudy` saw it. */
@@ -52,11 +49,9 @@ export class GalaxyBot {
 	}
 
 	/**
-	 * Spends, flies and surveys, and returns what each action was. Light is poured only above what the next identification waits on, Decay
-	 * Events without a reserve so the Pulse units come before the super-heavy elements. Starlight parts and colony pieces are bought whole once
-	 * the Starlight above `starlightReserve` covers their remaining price, and until then `starlightNeeded` keeps that price out of the studies'
-	 * budget. `canAct` gets the number of actions made so far. A Light or Decay pour is one held press, so it neither counts as an action nor
-	 * shows up, except the one that completes a part.
+	 * Spends, flies and surveys, and returns what each action was. Per-currency reserves of the pour: Light above the next identification,
+	 * Decay Events none.
+	 * Starlight parts and pieces are bought whole once the Starlight above `starlightReserve` covers them. A pour is a held press, not an action.
 	 */
 	act(tickMs: number, canAct: (acted: number) => boolean, starlightReserve: number): string[] {
 		if (!galaxyManager.unlocked) return [];
@@ -110,10 +105,8 @@ export class GalaxyBot {
 	}
 
 	/**
-	 * The surveyed body of the visited system whose next level is the cheapest, kept only when it costs no more than `rival`, the Cosmos study
-	 * the bot would buy. The button is on the body card, so it exists only while the ship is parked at that star. Each call also picks
-	 * `studyStar`, the colony the ship goes to for a study (the visited one while it has one, else the one with the cheapest), read by the
-	 * next tick's launch.
+	 * The cheapest body study, kept only if it costs at most `rival`. The button exists only while parked there.
+	 * Sets `studyStar` for the next launch.
 	 */
 	bodyStudy(reserve: number, rival: number | null): string | null {
 		const { colonies, visiting } = galaxyManager;
@@ -183,10 +176,7 @@ export class GalaxyBot {
 		return cpm <= reactorCeiling(radiationManager.rods) ? cpm : null;
 	}
 
-	/**
-	 * Measures the cheapest measurable star the ship survives, once every star it can already reach holds a settled colony and the Starlight
-	 * above the reserve covers it: the colonies within reach come first, and a star the ship can't survive would be a dead end.
-	 */
+	/** Measures only once every frontier star holds a settled colony, and never a star the ship can't survive (a dead end). */
 	private measure(starlightReserve: number, can: () => boolean, details: string[]) {
 		const { colonies, frontier } = galaxyManager;
 		if (frontier.some(star => !colonies.some(colony => colony.star === star && colony.settled))) return;
@@ -237,11 +227,7 @@ export class GalaxyBot {
 		return waiting ? lightCost(waiting, periodicManager.tuned ? bestTuning(waiting.lines) : null) : null;
 	}
 
-	/**
-	 * The star that gets the ship there first, or the home to hop to when that is quicker. With no star left to reach, a colony with a study to
-	 * buy (`studyStar`) gets the ship, except while an observation waits at Sol or a study runs, since the button only exists at its own star.
-	 * Otherwise a finished system sends the ship back to Sol, where the Cosmos is.
-	 */
+	/** The fastest arrival (direct or via a home hop), else the study colony unless a signal waits or a study runs, else Sol. */
 	private launchTarget(): string | null {
 		const { flight, frontier, homes, location, reachable, shipReady } = galaxyManager;
 		if (!shipReady || flight !== null || (location !== 'sol' && !this.systemDone())) return null;

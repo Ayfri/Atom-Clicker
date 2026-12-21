@@ -28,10 +28,7 @@ const unmocked = () => {
 	throw new Error('Only auditScore is mocked in this file');
 };
 
-/**
- * The real modules open a Supabase client and load the game, the route only needs their answers. Bun keeps one export list per
- * mocked module for the whole run, so every export of the real one is declared or other test files lose theirs.
- */
+/** Bun keeps one export list per mocked module for the whole run: declare every export of the real one or other test files lose theirs. */
 mock.module('#lib/server/supabase.server.js', () => ({
 	colliderService: {},
 	leaderboardService: service,

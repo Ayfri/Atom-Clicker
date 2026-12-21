@@ -66,10 +66,7 @@ const perf = (overrides: Partial<SessionPerf> = {}): SessionPerf => ({
 
 const stalls = (count: number, ms: number) => totals({ blocked: { frame: none, freeze: none, input: none, stall: { count, ms } } });
 
-/**
- * The 2-core Chromebook of the first real alert, fed through the incident log the way the observers deliver it: 19 slow atom taps,
- * one of 992 ms, a protonize freeze, a long frame, and the Skill Tree opening whose 1.2 s block merges with its click.
- */
+/** The first real alert (a 2-core Chromebook), fed through the incident log as the observers deliver it. */
 function chromebook(): SessionPerf {
 	const log = new IncidentLog();
 	let modal: string | null = null;

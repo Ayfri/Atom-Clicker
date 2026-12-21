@@ -745,10 +745,8 @@ describe('galaxy', () => {
 	const INDI = generateSystem(STARS_BY_ID.epsilon_indi);
 
 	/**
-	 * A shipyard played through the real managers on explicit clock times: the elements of every part and of every control rod tier
-	 * identified and paid for, the rods fitted, the ship built, Tau Ceti founded, built and fully surveyed with one study, Epsilon Indi founded with its station and surveyed for the
-	 * Colonists of the shield, the reactor test held a minute, the shield bought, then a hop home to Tau Ceti and Epsilon Eridani (an
-	 * active star) founded with its station. A `rewind` sets the clock back that long once Tau Ceti's station is bought.
+	 * A shipyard played through the real managers on explicit clock times: parts and rods, Tau Ceti and Epsilon Indi colonies, a shield, then
+	 * Epsilon Eridani. A `rewind` sets the clock back that long once Tau Ceti's station is bought.
 	 */
 	function playGalaxy(rewind = 0): Capture {
 		let now = Date.UTC(2026, 5, 1);

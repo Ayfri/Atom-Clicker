@@ -161,9 +161,8 @@ export class SimulationEngine {
 				this.tick(tick % achievementTicks === 0);
 				if ((tick + 1) % snapshotTicks === 0 && tick + 1 < totalTicks) this.takeSnapshot();
 				/**
-				 * Every state write queues the effect of `connectDeriveds` again, and this loop never yields to the microtask that empties
-				 * Svelte's queue: unflushed it grows by ~15M entries per simulated day (8.8 GB at 400 h). Once per simulated hour, because a
-				 * flush per simulated minute keeps ~25 MB of heap per simulated day instead of ~4 MB.
+				 * The loop never yields to empty Svelte's queue, which grows ~15M entries per simulated day unflushed.
+				 * Hourly flushes keep ~4 MB of heap a day, per-minute ones ~25 MB.
 				 */
 				if ((tick + 1) % flushTicks === 0) flushSync();
 				if (!onProgress || tick % PROGRESS_CHECK_TICKS !== 0) continue;
@@ -380,10 +379,7 @@ export class SimulationEngine {
 			actionsThisTick++;
 		}
 
-		/**
-		 * Once the fuel can carry it, the rods come out just far enough to hold the ionization line, then the bot Ionizes. A shield test asks for
-		 * a higher line, which the bot holds first because an Ionize empties the core.
-		 */
+		/** The rods are held at the ionization line, then the bot Ionizes. A shield test's line is held first, since an Ionize empties the core. */
 		const line = this.galaxy.reactorTarget();
 		const testing = galaxyManager.testing !== undefined;
 		if (!gameManager.features[FeatureTypes.REACTOR_AUTOPILOT] && radiationManager.unlocked && (!radiationManager.ionizeReady || testing) && radiationManager.cpmFor(radiationManager.mass, 1) >= line) {
@@ -471,10 +467,7 @@ export class SimulationEngine {
 				}
 			}
 		}
-		/**
-		 * Every forge stays busy: a source that waits on another one gives its forge back, so the source it waits for can take it.
-		 * A full source keeps its forge, the bot reads first in this same pass and moving the forge would only fill another source while Light is short.
-		 */
+		/** A waiting source gives its forge back so the source it waits for can take it. A full source keeps it: the bot reads first in this pass. */
 		if (periodicManager.unlocked) {
 			for (const id of periodicManager.active) {
 				if (!canAct()) break;
@@ -529,11 +522,7 @@ export class SimulationEngine {
 				this.record('cosmos', `study ${study.id}`);
 				actionsThisTick++;
 			}
-			/**
-			 * Body studies run in their own slot next to the Cosmos one and only from the system HUD, so while the ship is parked there. They only
-			 * take Starlight when they cost no more than the Cosmos study, which the bot can't buy from there but would buy back home.
-				 * The call also tells the shipyard which colony to hop to for a study, like a player who visits a finished colony now and then.
-			 */
+			/** Body studies only run from the system view, and only if no dearer than the Cosmos study. The call also picks the colony to hop to. */
 			const body = canAct() ? this.galaxy.bodyStudy(cosmosReserve() + starlightNeeded, study?.cost ?? null) : null;
 			if (body && galaxyManager.study(body, gameManager.clock())) {
 				this.record('galaxy', `study ${body}`);
