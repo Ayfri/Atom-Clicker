@@ -231,9 +231,8 @@
 	</div>
 {/snippet}
 
-<!-- One crossfade key: the panel travels between its realm spot and the Cosmos dock, the only way out of the Cosmos, so it
-     shows even with a single realm. The dock sits above the Cosmos (z-46), below the modals. No backdrop blur: the realm
-     behind animates every frame, so the blur would be recomputed every frame too. -->
+<!-- One crossfade key between the realm spot and the Cosmos dock, which shows even with one realm.
+     Dock at z-46, under modals, no backdrop blur over an animating realm. -->
 {#if inCosmos}
 	<!-- The Periodic Table covers the Cosmos with its own close button. -->
 	{#if !realmManager.tableOpen}
@@ -256,9 +255,8 @@
 		</nav>
 	{/if}
 {:else if realms.length > 1}
-	<!-- Phones dock it above the nav, where `#realm-bar` adds its height to `--mobile-nav-height`, desktop keeps a
-	     click-through column at the top right where only the tabs take clicks. The Periodic Table (z-47) covers it, phones
-	     included, where the Table ends at the nav. -->
+	<!-- Phones: `#realm-bar` above the nav adds to `--mobile-nav-height`. Desktop: click-through column, only tabs take clicks.
+	     The Table (z-47) covers it. -->
 	<div
 		class={desktop ?
 			'pointer-events-none fixed right-4 top-[calc(var(--banner-height)+5rem)] z-30 rounded-xl border border-white/10 bg-accent-950/80 p-1'

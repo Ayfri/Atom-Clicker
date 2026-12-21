@@ -5,11 +5,7 @@ import type { HandleClientError } from '@sveltejs/kit/hooks';
 
 initGlobalErrorHandlers();
 
-/**
- * A first visit, and the first load after a deploy (still served by the previous worker), fetches chunks before the new service worker
- * takes over, sometimes before this code runs, so the chunks the page loads are handed to the current worker, all of them again on each
- * takeover, and the worker only fetches those it lacks.
- */
+/** Chunks loaded before the new service worker controls the page are posted to it (all again on each takeover) so it caches them. */
 if ('serviceWorker' in navigator) {
 	const chunkPrefix = `${location.origin}/_app/immutable/`;
 	const chunks: string[] = [];

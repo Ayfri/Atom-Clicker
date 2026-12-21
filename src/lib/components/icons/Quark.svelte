@@ -11,11 +11,7 @@
 		size?: number;
 	}
 
-	/**
-	 * Unlike every other currency icon, `color` tints only the bonds (low-opacity white by default) and the three circles keep their
-	 * QCD charge colors, so the tri-color identity survives. `mono` renders one color instead, `currentColor` unless `color` is set,
-	 * so it follows the surrounding text color like a Lucide icon.
-	 */
+	/** `color` tints only the bonds, the circles keep their QCD charge colors. `mono` draws one color: `color`, else `currentColor`. */
 	let { color, mono = false, size = 48, ...props }: Props = $props();
 	const fillColor = $derived(color ?? (mono ? 'currentColor' : undefined));
 	const bondColor = $derived(mono ? fillColor : (color ?? 'rgba(255, 255, 255, 0.4)'));

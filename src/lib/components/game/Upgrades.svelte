@@ -47,10 +47,7 @@
 	const hasAutomation = $derived(gameManager.effects.has('auto_upgrade'));
 	/** Shared with the Photon and Prism panels, off by default so the list only holds what is left to buy. */
 	const showMaxed = $derived(gameManager.settings.upgrades.displayAlreadyBought);
-	/**
-	 * Families maxed when the toggle or the tab last changed. A row maxed since then stays as a dim line, so the rows below never
-	 * slide under a fast tap or while auto-upgrade buys.
-	 */
+	/** Families maxed at the last toggle or tab change. Rows maxed since stay dim so nothing slides under a tap or an auto-upgrade. */
 	const hidden = $derived.by((): ReadonlySet<string> => {
 		if (showMaxed) return new Set();
 		void selectedCurrency;
@@ -72,10 +69,7 @@
 	let list = $state<HTMLDivElement>();
 	let seenAuto = new Map<FamilyView, number>();
 
-	/**
-	 * Levels the auto-upgrade buys bloom like a click: from their row, clamped into the visible part of the list when it is
-	 * scrolled away, or from the top of the list when the row sits in a folded section or another currency tab.
-	 */
+	/** Auto-upgrade levels bloom from their row, clamped into the visible list, or from the list top when the row is folded or in another tab. */
 	$effect(() => {
 		const counts = autoBought;
 		const previous = seenAuto;

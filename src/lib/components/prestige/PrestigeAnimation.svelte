@@ -17,9 +17,8 @@
 	}
 
 	/**
-	 * Plays a burst particle with its values resolved to pixels, the `-50%` centering sits in the static `translate` property:
-	 * keyframes reading per-element `var()` or mixing percentages run on the main thread in Chrome, which held the animation near
-	 * 15 fps on phones. Each keyframe carries the easing, like in a CSS animation.
+	 * Values are resolved to px and the `-50%` sits in the static `translate`: per-element `var()` or percent keyframes
+	 * run on Chrome's main thread (~15 fps on phones).
 	 */
 	function play(keyframes: Keyframe[], { delay, duration, easing }: Motion): Attachment<HTMLElement> {
 		return element => {

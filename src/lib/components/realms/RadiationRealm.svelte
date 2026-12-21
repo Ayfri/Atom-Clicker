@@ -41,10 +41,7 @@
 				2 + Math.round(8 * Math.min(1, cpm / radiationManager.maxCpm)) + Math.min(6, upgradesOwned)
 			:	1,
 	});
-	/**
-	 * Ionizing takes far more than 10 CPM, so after one the upgrades stay open across Ionizes and reloads. Latched so lowering the
-	 * power under 10 CPM does not hide them again, once true the derived has no dependency left.
-	 */
+	/** Latched open once 10 CPM, an upgrade or an Ionize is reached, so the derived then has no dependency left. */
 	let upgradesReached = false;
 	const showUpgrades = $derived((upgradesReached ||= radiationManager.ionizes > 0 || cpm >= 10 || upgradesOwned > 0));
 

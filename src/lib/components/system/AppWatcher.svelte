@@ -10,10 +10,7 @@
 	 */
 	const badge = $derived(supabaseAuth.isAuthenticated && quarksManager.hasSynced ? quarksManager.claimableQuestCount : 0);
 
-	/**
-	 * The save lives in localStorage, which the browser can evict under storage pressure. Chromium and Safari grant persistence to
-	 * installed apps without asking, while Firefox asks with a permission prompt, which a taskbar tab would show on launch, so it's skipped.
-	 */
+	/** The save is in localStorage, which can be evicted, so the app asks for persistence. Firefox is skipped: it would prompt on launch. */
 	$effect(() => {
 		if (!gameManager.installedApp || !('storage' in navigator) || /Firefox\//.test(navigator.userAgent)) return;
 		navigator.storage

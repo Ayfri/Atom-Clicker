@@ -77,10 +77,7 @@
 		}
 	});
 
-	/**
-	 * Only `tick` sets a landing and a save load clears it: a load never announces one, a flight that ended with the game closed does.
-	 * With the star map open in front of the player, its own arrival run is the announcement.
-	 */
+	/** Only `tick` sets a landing and a load clears it. No toast while the map's own arrival run is on screen. */
 	$effect(() => {
 		const landed = galaxyManager.landed;
 		const fresh = landed !== null && landed !== landedBefore;

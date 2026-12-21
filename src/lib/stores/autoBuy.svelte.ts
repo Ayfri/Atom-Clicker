@@ -27,10 +27,7 @@ class AutoBuyManager {
 		}, 2000);
 	}
 
-	/**
-	 * Schedules live in `nextFireTimes` instead of one `setInterval` per generator: every upgrade purchase rebuilds the
-	 * interval map, and restarting the timers on each rebuild would push pending auto-buys back for as long as upgrades kept coming.
-	 */
+	/** Schedules live in `nextFireTimes`, not one `setInterval` per generator: each interval map rebuild would push pending auto-buys back. */
 	#check() {
 		const now = Date.now();
 		const intervals = gameManager.autoBuyIntervals;

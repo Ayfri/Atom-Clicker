@@ -9,10 +9,7 @@
 	import { supabaseAuth } from '#stores/supabaseAuth.svelte.js';
 	import { AppWindow, Check, Download, TrendingUp, WifiOff, Zap } from '@lucide/svelte';
 
-	/**
-	 * The logo's orbits (`static/currencies/atom.svg`). `start` is where its electron sits in the logo, as the turn of the orbit, so the
-	 * animation begins on the real logo and reduced motion shows it as is. `size` is the electron's diameter in logo units.
-	 */
+	/** The logo's orbits. `start` is the electron's place in the logo as a turn of its orbit, so motion starts on the logo. `size` in logo units. */
 	const ORBITS = [
 		{ angle: 0, duration: 5, size: 1.6, start: 270 },
 		{ angle: 60, duration: 6.5, size: 1.6, start: 334.8 },
@@ -171,9 +168,7 @@
 		filter: drop-shadow(0 0 6px rgb(74 144 226 / 0.55));
 	}
 
-	/* Each electron spins in a flat circle squashed into its orbit's ellipse (ry 4 / rx 10 = 0.4), and its own counter transform
-	   undoes the squash so it stays round. Transforms only, so the orbits run on the compositor. The inset leaves the logo's 2 of 24
-	   units around the orbits, and sizes are percentages of the 20 unit orbit box, so everything scales with the logo. */
+	/* Electrons spin on a circle squashed into the orbit's ellipse, a counter transform keeps them round. Transforms only, sizes in % of the box. */
 	.orbit {
 		inset: 8.333%;
 		position: absolute;

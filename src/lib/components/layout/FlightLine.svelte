@@ -10,8 +10,7 @@
 	import { Rocket } from '@lucide/svelte';
 </script>
 
-<!-- The line sits on the top edge of the realm area, above the level bar's padding, so it covers nothing. The label only shows on
-     desktop, where the corner is free: on a phone it would sit on the level bar's text, so the line stands alone there. -->
+<!-- The line on the realm area's top edge covers nothing. The label is desktop only: on a phone it would sit on the level bar. -->
 {#if galaxyManager.flight && realmManager.view !== 'cosmos' && !realmManager.tableOpen}
 	{const flight = $derived(galaxyManager.flight)}
 	{const name = $derived(STARS_BY_ID[flight.to].name)}

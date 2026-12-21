@@ -284,11 +284,9 @@
 			{const background = $derived(quarksManager.theme(realm.id)?.background ?? realm.background)}
 			{const side = $derived(Math.sign(i - selectedIndex))}
 
-			<!-- Off-screen realms stay mounted for their timers, `content-visibility` skips their style, layout, paint and CSS
-			     animations. `transition-discrete` holds it visible until the swing out ends. Below opacity 1 the panel is
-			     the backdrop root of its `backdrop-blur` children, so its opaque `bg-page` keeps them from lightening mid-fade.
-			     A leaving panel catches clicks with its `::after` layer: `pointer-events` is inherited, toggling it restyles
-			     every element of the realm, half a second for the Atom realm on a slow laptop. -->
+			<!-- `content-visibility` hides off-screen realms, `transition-discrete` holds it visible until the swing out ends.
+			     Below opacity 1 the opaque `bg-page` keeps the `backdrop-blur` children from lightening. A leaving panel catches clicks
+			     with `::after`: toggling the inherited `pointer-events` restyles the whole realm. -->
 			<div
 				class="absolute inset-x-0 bottom-0 overflow-hidden bg-page contain-layout transition-[content-visibility,opacity,transform] transition-discrete motion-reduce:transform-none! {(
 					side

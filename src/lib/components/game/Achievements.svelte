@@ -60,10 +60,7 @@
 		if (!expandedGroups.delete(name)) expandedGroups.add(name);
 	}
 
-	/**
-	 * A ring of sparks condenses into the button, then the Quark flies to the nav. It only flies once the server granted
-	 * it, a failed claim shows its error toast instead. The flight is snapshotted first, the button is gone by then.
-	 */
+	/** Sparks gather into the button, the Quark flies only once the server granted it. The flight is snapshotted first, the button is gone by then. */
 	async function claim(event: MouseEvent & { currentTarget: HTMLButtonElement }, achievementId: string) {
 		if (!canClaimAchievements) return;
 		const button = event.currentTarget;

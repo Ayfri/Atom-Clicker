@@ -23,10 +23,7 @@ class UIStore {
 		return this.#activeModalId;
 	}
 
-	/**
-	 * A full modal hides the game, so the realm canvases behind it pause: an IntersectionObserver doesn't see an overlay, and a loop
-	 * left running forces a main frame per vsync that also restyles every animation of the modal and redoes its backdrop blur.
-	 */
+	/** A full modal pauses realm loops: IntersectionObserver misses overlays, and a running loop forces frames that redo the modal's blur. */
 	get covered() {
 		return this.#covers > 0;
 	}
@@ -85,11 +82,7 @@ class UIStore {
 	}
 }
 
-/**
- * Single source of truth for the mobile/desktop split, mirrored by every `@media` block that stacks a layout.
- * 64rem is Tailwind's `lg` edge: the three column desktop grid needs ~1008px before the side nav clips it.
- * matchMedia rather than an innerWidth comparison, so JS and CSS flip on the exact same pixel.
- */
+/** The one mobile switch, at Tailwind's `lg` (64rem) like the stacking `@media` blocks. matchMedia so JS and CSS flip on the same pixel. */
 export const mobile = new MediaQuery('(width < 64rem)', true);
 
 export const ui = new UIStore();

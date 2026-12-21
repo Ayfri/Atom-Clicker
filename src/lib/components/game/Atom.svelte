@@ -63,10 +63,7 @@
 	/** Click power only changes on purchases, so the label isn't formatted again on every auto-click. */
 	const clickLabel = $derived(`+${formatNumber(gameManager.clickPower)}`);
 
-	/**
-	 * Auto-clickers tick at up to 50 Hz, faster ones are batched: one timer, reactive flush and particle burst per click
-	 * cost more than the rest of the game at 70 clicks/s on a phone. One burst per tick already saturates the particle caps.
-	 */
+	/** Auto-clicks are capped at 50 Hz and batched: one timer, flush and burst per click cost more than the game at 70/s on a phone. */
 	const MIN_AUTO_CLICK_INTERVAL_MS = 20;
 	const CLICK_ICONS = 5;
 
@@ -121,10 +118,7 @@
 		pendingClicks = 0;
 	}
 
-	/**
-	 * Clicks of one task are committed together in a microtask: a script clicking in a loop never yields to Svelte's flush,
-	 * and each write re-queues every effect downstream of the atoms until that queue overflows the max array length.
-	 */
+	/** Clicks of one task commit in one microtask: a script clicking in a loop overflowed Svelte's effect queue. */
 	function click(x: number, y: number) {
 		if (pendingClicks++ > 0) return;
 		queueMicrotask(commitClicks);

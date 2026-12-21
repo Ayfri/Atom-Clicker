@@ -33,10 +33,7 @@
 		['Played', formatDuration(gameManager.inGameTime)],
 	]);
 
-	/**
-	 * A starship flight, a trip, the pieces of a colony and a body study run on the wall clock, which a skip leaves alone: their timestamps
-	 * move back instead, and the next tick lands, pays or finishes them if they are due.
-	 */
+	/** Galaxy timers run on the wall clock, so a skip moves their timestamps back and the next tick lands or pays what is due. */
 	function advanceGalaxy(ms: number) {
 		const { colonies, flight, studying, trip } = galaxyManager;
 		if (studying) galaxyManager.studying = { ...studying, at: studying.at - ms };

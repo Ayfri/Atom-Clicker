@@ -32,10 +32,7 @@
 
 	const widthClasses = $derived({ lg: 'max-w-5xl', md: 'max-w-3xl', sm: 'max-w-xl', xl: 'max-w-7xl' }[width]);
 
-	/**
-	 * A full modal pauses the realm canvases: on phones it fills the screen, on desktop the game around it is dimmed and blurred,
-	 * and a canvas animating under the blur makes the browser redo it every frame. A dialog leaves the game running unless it sets `cover`.
-	 */
+	/** A full modal pauses the canvases on every screen: one under the desktop blur redoes the blur each frame. A dialog covers only with `cover`. */
 	$effect(() => {
 		if (cover ?? !dialog) return ui.cover();
 	});
@@ -50,9 +47,8 @@
 	let closing = false;
 
 	/**
-	 * Fades the overlay, panel included, out with WAAPI, then lets the parent unmount the modal. A Svelte outro would make the
-	 * element `inert`, which restyles the whole modal on close (~900 elements for the Skill Tree). The fade is cancelled a frame
-	 * after `onClose`, once the modal is gone, so a parent that keeps it open gets it back instead of an invisible overlay.
+	 * Fades out with WAAPI, then calls `onClose`: a Svelte outro makes the modal `inert`, which restyles ~900 elements in the Skill Tree.
+	 * The fade is cancelled a frame later so a refused close shows the modal again.
 	 */
 	function requestClose() {
 		if (closing) return;

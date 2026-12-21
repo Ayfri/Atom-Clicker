@@ -11,11 +11,7 @@
 		scale: number;
 	}
 
-	/**
-	 * Start times in ms, `burst` is when the ring finishes closing and sets the burst off. A returning player gets a smaller burst and
-	 * fades out on its own at `out`, a new account gets the full show, which still stays below Ionize (no beams, three waves where Ionize
-	 * sends five), then the perks of an account, and stays until its button closes it.
-	 */
+	/** Start times in ms. Returning players get a small burst that fades at `out`, new accounts the full show (below Ionize), then the perks. */
 	const VARIANTS = {
 		new: {
 			glow: true,
@@ -48,10 +44,8 @@
 	const BEADS = Array.from({ length: 9 }, (_, index) => ({ angle: index * 40 + (index % 3) * 7, delay: index * 45, from: 110 + ((index * 37) % 50) }));
 
 	/**
-	 * Plays keyframes with every value resolved to pixels and degrees: keyframes reading per-element `var()` run on the main thread in
-	 * Chrome, which held the prestige animation near 15 fps on phones. Reduced motion skips it, the element keeps its static style.
-	 * Anything opaque on its first frame passes `fill: 'forwards'`, a backwards fill would show that frame during the whole delay.
-	 * The preference is read untracked, an attachment is an effect and toggling it would restart the sequence halfway.
+	 * Keyframe values are resolved to px/deg: keyframes reading `var()` run on Chrome's main thread. Anything opaque on its first frame
+	 * passes `fill: 'forwards'`. Reduced motion is read untracked so toggling it never restarts the sequence.
 	 */
 	function play(keyframes: Keyframe[], options: KeyframeAnimationOptions): Attachment<HTMLElement> {
 		return element => {
@@ -156,10 +150,7 @@
 	}
 </script>
 
-<!--
-	Everything is positioned and styled in its final state, the keyframes only describe where each piece comes from. Under reduced
-	motion those keyframes are dropped, the particles stay hidden and the stage just fades in and out.
--->
+<!-- Laid out in its final state, keyframes only say where pieces come from. Reduced motion drops them, hides particles and fades the stage. -->
 <div
 	class={['welcome', isNew ? closing && 'closing' : 'timed']}
 	onanimationend={handleEnd}

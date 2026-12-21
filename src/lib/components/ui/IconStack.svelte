@@ -20,10 +20,7 @@
 		scale: number;
 	}
 
-	/**
-	 * Positions and scales are fractions of the container, so a stack always occupies the same footprint whatever `size` is:
-	 * one full-size icon, two fanned on a diagonal, three arranged as a triangle. Copies are drawn back to front, the last one is on top.
-	 */
+	/** Fractions of the box, so the footprint never changes with `size`: 1 icon, 2 on a diagonal, 3 in a triangle, drawn back to front. */
 	const LAYOUTS: Record<number, StackLayout> = {
 		1: { positions: [{ x: 0, y: 0 }], scale: 1 },
 		2: { positions: [{ x: 0.3, y: 0 }, { x: 0, y: 0.3 }], scale: 0.7 },

@@ -43,9 +43,8 @@
 	);
 
 	/**
-	 * Once per game tick: the 50 Hz atom commits never reach it, and a hidden tab, a covered line or a fullscreen modal skips the work. The
-	 * Cosmos and the Table cover the realms themselves (`ui.cover()`), so only the realms' line reads that cover. On phones that line is also
-	 * the Cosmos one, so over the Cosmos only a modal pauses it.
+	 * Runs once per tick, skipped when hidden or covered. Only the realms' line reads `ui.covered` (Cosmos and Table cover themselves),
+	 * on phones only a modal pauses it.
 	 */
 	const paused = $derived(placement === 'page' && (mobile.current && realmManager.view === 'cosmos' ? ui.activeModal !== null : ui.covered));
 

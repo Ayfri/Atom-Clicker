@@ -14,11 +14,7 @@ import type { LayerType } from '#helpers/stats.js';
 import type { ToastIcon } from '#stores/toasts.svelte.js';
 
 export interface Achievement {
-	/**
-	 * The leaderboard audit refuses a claim whose condition is false on the submitted state. Only for conditions reading saved progress
-	 * that never resets nor goes down, with the tier in the id: removing a counted entry (object, instrument) or raising a tier under
-	 * the same id would refuse honest saves.
-	 */
+	/** The audit refuses a claim whose condition is false: only for saved progress that never goes down, with the tier in the id. */
 	audited?: boolean;
 	condition: (manager: GameManager) => boolean;
 	description: string;

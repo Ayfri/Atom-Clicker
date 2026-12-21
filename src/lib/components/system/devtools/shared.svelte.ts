@@ -18,7 +18,7 @@ export const checkbox = 'size-4 cursor-pointer accent-accent-500';
 const SUFFIX_EXPONENTS = new Map(SUFFIXES.map((suffix, index) => [suffix.toLowerCase(), index * 3]));
 
 /**
- * Reads plain numbers, scientific notation and the game's own suffixes, NaN on anything else.
+ * Parses plain, scientific and suffixed numbers, NaN otherwise.
  * @example parseNumber('1.5e30') // 1.5e30
  * @example parseNumber('250k') // 250000
  * @example parseNumber('3Qa') // 3e15
