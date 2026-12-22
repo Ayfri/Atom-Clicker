@@ -26,6 +26,7 @@
 	import { ui } from '#stores/ui.svelte.js';
 	import CosmosHeader from '#components/cosmos/CosmosHeader.svelte';
 	import DiscoveryCard from '#components/cosmos/DiscoveryCard.svelte';
+	import { autopilots } from '#components/cosmos/galaxy/AutopilotPlan.svelte';
 	import BodyList from '#components/cosmos/galaxy/BodyList.svelte';
 	import MapPanel from '#components/cosmos/galaxy/MapPanel.svelte';
 	import ShipPanel from '#components/cosmos/galaxy/ShipPanel.svelte';
@@ -375,7 +376,11 @@
 {#snippet shipSheet()}
 	<!-- On desktop the sheet takes the Sky list's column on the left: the realm switcher owns the bottom right corner. -->
 	<div
-		class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[calc(50%-var(--cosmos-dock-height)-0.75rem)] flex-col md:inset-x-auto md:top-28 md:bottom-auto md:left-4 md:max-h-[calc(100%-17rem)] md:w-96"
+		class={[
+			'absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex flex-col md:inset-x-auto md:top-28 md:bottom-auto md:left-4 md:max-h-[calc(100%-17rem)] md:w-96',
+			/** On a phone the top half stays free for the ship seen over the Solar System, and at another star the list needs that room. */
+			galaxyManager.visiting === null ? 'max-h-[calc(50%-var(--cosmos-dock-height)-0.75rem)]' : 'max-h-[55dvh]',
+		]}
 	>
 		<ShipPanel
 			onChart={startChart}
@@ -520,7 +525,11 @@
 				{@render shipSheet()}
 			{:else if bodiesShown}
 				<div
-					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[55dvh] flex-col md:inset-x-auto md:top-52 md:bottom-40 md:left-4 md:max-h-none md:w-[26rem]"
+					class={[
+						'absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[55dvh] flex-col md:inset-x-auto md:bottom-40 md:left-4 md:max-h-none md:w-[26rem]',
+						/** Under the title block, which the autopilot plan makes taller. */
+						Object.values(autopilots()).includes(true) ? 'md:top-72' : 'md:top-52',
+					]}
 				>
 					<BodyList
 						onClose={() => (bodiesOpen = false)}

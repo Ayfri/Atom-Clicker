@@ -6,7 +6,7 @@ import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
-import { flyShip, settleSystem } from '#helpers/managers/shipAutopilot.js';
+import { autopilotPlan, flyShip, settleSystem } from '#helpers/managers/shipAutopilot.js';
 import { beforeEach, describe, expect, test } from 'bun:test';
 
 const T = 1_700_000_000_000;
@@ -79,6 +79,47 @@ describe('ship autopilot', () => {
 		galaxyManager.parts = {};
 		flyShip(T);
 		expect(galaxyManager.flight).toBeNull();
+	});
+});
+
+describe('autopilot plan', () => {
+	const labels = (now: number, on: { ship: boolean; system: boolean }) => autopilotPlan(now, on).map(({ label }) => label);
+	const BOTH = { ship: true, system: true };
+
+	test('tells the flight with its arrival, then what follows the landing', () => {
+		galaxyManager.launch('tau_ceti', T);
+		const [now, ...next] = autopilotPlan(T + SECOND, BOTH);
+		expect(now).toEqual({ active: true, at: T + FIRST_FLIGHT_MS, label: 'Flying to Tau Ceti' });
+		expect(next.map(({ label }) => label)).toEqual(['Found the colony', 'Build the Orbital station', 'Deep scan']);
+		expect(next.some(({ active }) => active)).toBe(false);
+	});
+
+	test('at a colony, lists what runs first and never more than four steps', () => {
+		galaxyManager.launch('tau_ceti', T);
+		const landed = T + FIRST_FLIGHT_MS;
+		galaxyManager.tick(landed);
+		expect(labels(landed, { ship: false, system: true })).toEqual(['Waiting for you to found the colony']);
+		galaxyManager.foundColony(landed);
+		galaxyManager.buildPiece(landed);
+		expect(labels(landed, BOTH)[0]).toBe('Building the Orbital station');
+		expect(labels(landed, { ship: true, system: false })[0]).toBe('Waiting for this system to be done');
+		play(landed, 12, now => {
+			const plan = autopilotPlan(now, BOTH);
+			expect(plan.length).toBeGreaterThan(0);
+			expect(plan.length).toBeLessThanOrEqual(4);
+			expect(new Set(plan.map(({ label }) => label)).size).toBe(plan.length);
+			settleSystem(now);
+		}, () => galaxyManager.systemDone);
+		expect(labels(landed + 12 * 3_600_000, { ship: false, system: true })).toEqual(['Everything here is done']);
+	});
+
+	test('says what it saves for when the Starlight is short, and nothing with both off', () => {
+		galaxyManager.launch('tau_ceti', T);
+		galaxyManager.tick(T + FIRST_FLIGHT_MS);
+		galaxyManager.foundColony(T + FIRST_FLIGHT_MS);
+		currenciesManager.currencies[CurrenciesTypes.STARLIGHT].amount = 0;
+		expect(labels(T + FIRST_FLIGHT_MS, BOTH)[0]).toBe('Saving Starlight for the Orbital station');
+		expect(labels(T, { ship: false, system: false })).toEqual([]);
 	});
 });
 

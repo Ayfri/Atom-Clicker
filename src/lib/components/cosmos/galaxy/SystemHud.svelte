@@ -13,6 +13,7 @@
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import FillLine from '#components/cosmos/FillLine.svelte';
+	import AutopilotPlan from '#components/cosmos/galaxy/AutopilotPlan.svelte';
 	import AutopilotToggles from '#components/cosmos/galaxy/AutopilotToggles.svelte';
 	import BodyCard from '#components/cosmos/galaxy/BodyCard.svelte';
 	import Scanner from '#components/cosmos/Scanner.svelte';
@@ -254,7 +255,13 @@
 		currencyClass="size-[13px]"
 	/>
 	<!-- A phone has no room left above the bottom stack: they are in the Starship sheet there. -->
-	<div class="max-sm:hidden"><AutopilotToggles /></div>
+	<div class="max-sm:hidden">
+		<AutopilotToggles />
+		<!-- The Starship sheet opens over it and has its own. -->
+		{#if realmManager.cosmosPanel !== 'ship'}
+			<AutopilotPlan />
+		{/if}
+	</div>
 	{#if views}
 		<!-- On a phone they stay here only while a panel hides the bottom stack. -->
 		<div class={['pointer-events-auto mt-1 flex gap-2', !stackHidden && 'max-sm:hidden']}>

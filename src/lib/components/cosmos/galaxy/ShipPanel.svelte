@@ -22,6 +22,7 @@
 	import { clamp } from '#helpers/math.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
+	import AutopilotPlan from '#components/cosmos/galaxy/AutopilotPlan.svelte';
 	import AutopilotToggles from '#components/cosmos/galaxy/AutopilotToggles.svelte';
 	import DriveList from '#components/cosmos/galaxy/DriveList.svelte';
 	import { flightBar } from '#components/cosmos/galaxy/flightBar.js';
@@ -325,6 +326,8 @@
 		class="custom-scrollbar relative flex min-h-0 flex-col gap-1 overflow-x-hidden overflow-y-auto overscroll-contain pr-1"
 	>
 		{#if galaxyManager.shipReady}
+			<!-- In the scrolled part: above it, a small phone has no room left for the drives. -->
+			<AutopilotPlan />
 			<DriveList />
 			<ShieldList />
 		{/if}
