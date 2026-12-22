@@ -22,6 +22,7 @@ import { Observation, type Target } from './observation.js';
 import { OrbitRig } from './orbitRig.js';
 import { DAY_MS, J2000, orbitFade } from './orbits.js';
 import { BLOOM_STRENGTH, type CosmosQuality, createRenderer, MAX_PIXEL_RATIO, SceneStage } from './sceneStage.svelte.js';
+import { ScreenTrack } from './screenTrack.js';
 import { detail, realism, REALISTIC_PACE } from './shading.js';
 import { SharpMaps } from './sharpMaps.js';
 import { ShipDock } from './shipDock.js';
@@ -62,6 +63,8 @@ export class CosmosScene {
 
 	readonly charts: ChartLabels;
 	readonly stage: SceneStage;
+	/** The object the desktop HUD pins its panel to. */
+	readonly track = new ScreenTrack<number | string>();
 
 	readonly #callbacks: Pick<CosmosOptions, 'onChart' | 'onClick' | 'onDiscover' | 'onGuestStar' | 'onShip' | 'onZoomOut'>;
 	readonly #canvas: HTMLCanvasElement;
@@ -522,6 +525,8 @@ export class CosmosScene {
 
 		this.#render();
 		/** After the render, which brings the camera's matrices up to date for the projection. */
+		const tracked = this.track.id === null ? null : this.#solar.positionOf(String(this.track.id));
+		if (tracked) this.track.update(tracked, this.#solar.radiusOf(String(this.track.id)), this.stage.camera, this.#canvas.clientWidth, this.#canvas.clientHeight);
 		this.charts.follow(dt, this.mode === 'overview' && !this.#flight.active);
 		if (this.stage.measure(dt, this.mode !== 'intro') && this.quality === 'high') this.setQuality('low');
 		perfTracker.track('canvas:cosmos', start);

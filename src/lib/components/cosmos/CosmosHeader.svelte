@@ -81,7 +81,7 @@
 						settingsOpen = false;
 					}}
 				/>
-			{:else if galaxyManager.colonies.some(({ star }) => star === galaxyManager.visiting)}
+			{:else if mobile.current && galaxyManager.colonies.some(({ star }) => star === galaxyManager.visiting)}
 				<HudButton
 					active={bodiesOpen}
 					aria-pressed={bodiesOpen}
@@ -103,6 +103,7 @@
 				>
 					<HudButton
 						active={shipOpen}
+						aria-keyshortcuts="S"
 						aria-pressed={shipOpen}
 						data-hint="cosmos-ship"
 						disabled={view.mode !== 'overview'}
@@ -114,7 +115,7 @@
 							realmManager.cosmosPanel = shipOpen ? null : 'ship';
 							settingsOpen = false;
 						}}
-						title="Starship"
+						title="Starship{mobile.current ? '' : ' (S)'}"
 					/>
 				</span>
 			{/if}
@@ -125,6 +126,7 @@
 				>
 					<HudButton
 						active={mapOpen}
+						aria-keyshortcuts="M"
 						aria-pressed={mapOpen}
 						data-hint="cosmos-map"
 						disabled={view.mode !== 'overview'}
@@ -135,7 +137,7 @@
 							onMap();
 							settingsOpen = false;
 						}}
-						title="Star map"
+						title="Star map{mobile.current ? '' : ' (M)'}"
 					/>
 				</span>
 			{/if}
@@ -145,6 +147,7 @@
 					in:reveal
 				>
 					<HudButton
+						aria-keyshortcuts="T"
 						data-hint="cosmos-table"
 						icon={FlaskRound}
 						label="Table"
@@ -154,6 +157,7 @@
 							realmManager.openTable();
 							settingsOpen = false;
 						}}
+						title="Periodic Table{mobile.current ? '' : ' (T)'}"
 					/>
 				</span>
 			{/if}

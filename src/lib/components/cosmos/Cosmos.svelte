@@ -23,7 +23,7 @@
 	import type { SystemScene } from '#lib/cosmos/system/SystemScene.svelte.js';
 	import { formatNumber } from '#lib/utils.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
-	import { ui } from '#stores/ui.svelte.js';
+	import { mobile, ui } from '#stores/ui.svelte.js';
 	import CosmosHeader from '#components/cosmos/CosmosHeader.svelte';
 	import DiscoveryCard from '#components/cosmos/DiscoveryCard.svelte';
 	import MapPanel from '#components/cosmos/galaxy/MapPanel.svelte';
@@ -31,10 +31,12 @@
 	import ShipyardIntro from '#components/cosmos/galaxy/ShipyardIntro.svelte';
 	import StarLabel from '#components/cosmos/galaxy/StarLabel.svelte';
 	import SystemHud from '#components/cosmos/galaxy/SystemHud.svelte';
+	import HudKeys from '#components/cosmos/HudKeys.svelte';
 	import ObjectPanel from '#components/cosmos/ObjectPanel.svelte';
 	import Reticle from '#components/cosmos/Reticle.svelte';
 	import SceneFailure from '#components/cosmos/SceneFailure.svelte';
 	import SkyActions from '#components/cosmos/SkyActions.svelte';
+	import SkyDeck from '#components/cosmos/SkyDeck.svelte';
 	import SkyPanel from '#components/cosmos/SkyPanel.svelte';
 	import { horizon, lookUp } from '#components/cosmos/transitions.js';
 	import Currency from '#components/ui/Currency.svelte';
@@ -243,10 +245,11 @@
 		untrack(() => launched && system && actionable && realmManager.openMap());
 	});
 
-	let skyOpen = $state(wide.current);
+	/** On desktop the orbit rail lists the bodies, the Sky list only opens on demand. */
+	let skyOpen = $state(wide.current && mobile.current);
 	let bodiesOpen = $state(wide.current);
 	const bodiesShown = $derived(
-		bodiesOpen && !shipOpen && system?.mode === 'overview' && !system.observing && galaxyManager.colonies.some(({ star }) => star === system?.star),
+		mobile.current && bodiesOpen && !shipOpen && system?.mode === 'overview' && !system.observing && galaxyManager.colonies.some(({ star }) => star === system?.star),
 	);
 
 	/** The map is opaque, so the scene, its effects and its timers pause behind it like behind a modal. */
@@ -351,6 +354,14 @@
 		realmManager.cosmosPanel = null;
 	}
 
+	/** Closes what is open over the scene, one thing per press. */
+	function closeTop() {
+		if (settingsOpen) settingsOpen = false;
+		else if (shipOpen) realmManager.cosmosPanel = null;
+		else if (skyOpen) skyOpen = false;
+		else if (view?.mode === 'overview') view.selected = null;
+	}
+
 	function focusFromList(id: string) {
 		if (!wide.current) skyOpen = false;
 		scene?.focus(id);
@@ -359,10 +370,17 @@
 
 <svelte:window
 	onkeydown={event => {
-		if (event.key === 'Escape') settingsOpen = false;
+		if (event.key === 'Escape' && mobile.current) settingsOpen = false;
 	}}
 	onpointermove={event => (pointer = { x: event.clientX, y: event.clientY })}
 />
+
+{#if !mobile.current}
+	<HudKeys
+		enabled={actionable && !realmManager.shipIntroPlaying && view !== null}
+		onEscape={closeTop}
+	/>
+{/if}
 
 {#snippet shipSheet()}
 	<!-- On desktop the sheet takes the Sky list's column on the left: the realm switcher owns the bottom right corner. -->
@@ -526,7 +544,7 @@
 			{/if}
 			{#if skyOpen && !shipOpen}
 				<div
-					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[55dvh] flex-col md:inset-x-auto md:bottom-40 md:left-4 md:top-28 md:max-h-none md:w-[26rem]"
+					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[55dvh] flex-col md:inset-x-auto md:bottom-40 md:left-4 md:top-28 md:max-h-none md:w-[26rem] lg:bottom-60"
 				>
 					<SkyPanel
 						onBuyInstrument={(id, event) => cosmosManager.purchaseInstrument(id) && cosmosFx.instrument(event)}
@@ -536,7 +554,13 @@
 					/>
 				</div>
 			{/if}
-			{#if selected && !shipOpen && (wide.current || !skyOpen)}
+			{#if !mobile.current}
+				<SkyDeck
+					{scene}
+					shipHome={shipDrawn}
+					{skyOpen}
+				/>
+			{:else if selected && !shipOpen && (wide.current || !skyOpen)}
 				<div
 					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] flex max-h-[calc(100%-var(--cosmos-dock-height)-9.5rem)] flex-col md:inset-x-auto md:right-4 md:top-28 md:bottom-auto md:block md:max-h-[calc(100%-8rem-var(--cosmos-dock-height))] md:w-80 md:overflow-y-auto md:rounded-xl lg:max-h-[calc(100%-22rem)]"
 				>

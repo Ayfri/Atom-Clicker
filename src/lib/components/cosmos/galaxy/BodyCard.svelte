@@ -5,7 +5,7 @@
 	import { GENERATORS } from '#data/generators.js';
 	import { ICONS } from '#data/icons.js';
 	import { GENERATOR_ICON_NAMES } from '#data/iconNames.js';
-	import type { GeneratedBody, GeneratedSystem, WorldArchetype } from '#data/systems.js';
+	import type { GeneratedBody, GeneratedSystem } from '#data/systems.js';
 	import { boostLabel, worldGenerator } from '#data/worldGenerators.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -16,7 +16,7 @@
 	import Currency from '#components/ui/Currency.svelte';
 	import { Orbit, X } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
-	import { bodyBoostPercent, bodyStarlightRate } from './bodyStats.js';
+	import { bodyBoostPercent, bodyStarlightRate, kindLabel } from './bodyStats.js';
 
 	interface Props {
 		body: GeneratedBody;
@@ -28,27 +28,11 @@
 
 	let { body, children, onClose, system }: Props = $props();
 
-	const KINDS: Record<WorldArchetype, string> = {
-		desert: 'Desert world',
-		gas: 'Gas giant',
-		ice: 'Ice world',
-		lava: 'Lava world',
-		ocean: 'Ocean world',
-		rocky: 'Rocky world',
-	};
-
 	const level = $derived(galaxyManager.level(body.id));
 	const cost = $derived(bodyStudyCost(body, level));
 	const affordable = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) >= cost);
 	const studying = $derived(galaxyManager.studying?.id === body.id);
 	const otherStudying = $derived(galaxyManager.studying !== null && !studying);
-	const kind = $derived.by(() => {
-		if (body.kind === 'moon' && body.parent !== null) return `Moon of ${system.bodies[body.parent].name}`;
-		if (body.kind === 'asteroid' && body.revealedBy !== null) return `Asteroid in the ${system.bodies[body.revealedBy].name}`;
-		if (body.kind === 'belt') return 'Asteroid belt';
-		if (body.kind === 'comet') return 'Comet';
-		return KINDS[body.archetype];
-	});
 	const feeds = $derived(worldGenerator(body));
 	const boost = $derived(bodyBoostPercent(body, level));
 	const radiates = $derived(bodyStarlightRate(body, level));
@@ -59,7 +43,7 @@
 	<!-- Sticky counts from inside the padding, so `top-0` would push the header down by it. -->
 	<header class="sticky -top-4 z-10 -mx-4 -mt-4 flex items-start gap-1 bg-cosmos-hud px-4 pt-4 pb-1">
 		<div class="min-w-0 flex-1">
-			<p class="text-[10px] font-semibold uppercase tracking-widest text-white/40">{kind}{body.index === system.colony ? ' · Your colony' : ''}</p>
+			<p class="text-[10px] font-semibold uppercase tracking-widest text-white/40">{kindLabel(body, system)}{body.index === system.colony ? ' · Your colony' : ''}</p>
 			<h2
 				class="text-xl font-bold"
 				style:color="color-mix(in oklab, {tintOf(body)}, white 40%)"

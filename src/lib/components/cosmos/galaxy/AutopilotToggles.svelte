@@ -2,6 +2,13 @@
 	import { FeatureTypes } from '#data/features.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import AutoButton from '#components/ui/AutoButton.svelte';
+	import type { TooltipPosition } from '#stores/tooltip.svelte.js';
+
+	interface Props {
+		tooltipPosition?: TooltipPosition;
+	}
+
+	let { tooltipPosition = 'bottom' }: Props = $props();
 
 	const TOGGLES = [
 		{ description: 'Builds the colony here, then flies to every signal and surveys it.', feature: FeatureTypes.SYSTEM_AUTOPILOT, key: 'system', label: 'Auto system' },
@@ -22,7 +29,7 @@
 				{label}
 				onClick={() => (gameManager.settings.automation[key] = !gameManager.settings.automation[key])}
 				toggled={gameManager.settings.automation[key]}
-				tooltipPosition="bottom"
+				{tooltipPosition}
 			/>
 		{/each}
 	</div>

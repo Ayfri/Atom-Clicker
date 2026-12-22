@@ -12,6 +12,7 @@
 
 ## Improved
 
+- **Cosmos on a Computer**: The Cosmos has a new interface: the orbits themselves are the menu, and you can play it with the keyboard.
 - **First Ionize**: The reactor upgrades that lead to your first Ionize cost much less.
 - **Cloud Save**: Your progress now saves to your account as soon as you sign in, and you can turn it off in Settings.
 - **Update News**: The game tells you when a big update is out, and this page marks each of them.

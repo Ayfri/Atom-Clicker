@@ -416,7 +416,7 @@ export const HINTS: Hint[] = [
 		placement: 'top',
 		realm: 'cosmos',
 		show: () => cosmosManager.discovered.length > 0,
-		targets: ['[data-hint="cosmos-study"]', '[data-hint="cosmos-sky"]'],
+		targets: ['[data-hint="cosmos-study"]', '[data-hint="cosmos-rail"]', '[data-hint="cosmos-sky"]'],
 		text: 'Every object in your sky radiates Starlight. Study one to raise its Starlight and its boost to the realms.',
 		title: 'Study',
 	},
@@ -539,7 +539,7 @@ export const HINTS: Hint[] = [
 			const start = galaxyManager.visiting === null ? null : galaxyManager.passStart(galaxyManager.visiting, 1);
 			return start !== null && gameManager.tickTime >= start;
 		},
-		/** The camera starts on the colony world, often with every signal out of frame: the Bodies list stands in. */
+		/** The camera starts on the colony world, often with every signal out of frame: the Bodies list stands in, or on desktop the colony on the rail. */
 		targets: ['[data-hint="system-signal"]', '[data-hint="system-bodies"]'],
 		text: 'The station sweeps the sky. Each pass finds a signal, the next one locates it.',
 		title: 'Scanner',

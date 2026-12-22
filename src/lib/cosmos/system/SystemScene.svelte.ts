@@ -17,6 +17,7 @@ import { OrbitRig } from '../orbitRig.js';
 import { orbitFade } from '../orbits.js';
 import { behindCamera, hitSize, screenPoint, SHIP_PICK_RADIUS } from '../picking.js';
 import { BLOOM_STRENGTH, type CosmosQuality, createRenderer, MAX_PIXEL_RATIO, SceneStage } from '../sceneStage.svelte.js';
+import { ScreenTrack } from '../screenTrack.js';
 import { detail, exposure, glare, realism, REALISTIC_PACE } from '../shading.js';
 import { Sky } from '../sky.js';
 import { EARTH_ORBIT, ORIGIN, STAR_DISTANCE } from '../space.js';
@@ -109,6 +110,8 @@ export class SystemScene {
 	readonly signalLabels = new SignalLabels();
 	readonly stage: SceneStage;
 	readonly star: string;
+	/** The body the desktop HUD pins its panel or its hologram to. */
+	readonly track = new ScreenTrack<number | string>();
 
 	/** Look point of the flight to the sky, also the scratch of the end of `#updateSky`. */
 	readonly #aim = new Vector3();
@@ -540,6 +543,10 @@ export class SystemScene {
 		this.#scanner.update(this.#clock, this.stage.camera, this.#size.height, this.#looking, this.#emitter.group.visible ? this.#emitter.dish : null);
 		this.#outposts.scan(this.#scanner.turning(1));
 		this.#render();
+		if (this.track.id !== null) {
+			const tracked = Number(this.track.id);
+			this.track.update(this.#system.positionOf(tracked), this.#system.radiusOf(tracked), this.stage.camera, this.#size.width, this.#size.height);
+		}
 		const { bodies, generated, looks } = this.#system;
 		this.signalLabels.place(this.stage.camera, this.#size, bodies, looks, generated, this.#scanner);
 		this.charts.follow(dt, this.mode === 'overview' && !this.#flight.active);
