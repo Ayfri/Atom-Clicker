@@ -1,12 +1,24 @@
 import { browser } from '$app/env';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
-import { getItem, setItem } from '#helpers/safeLocalStorage.js';
+import { getItem, keys, setItem } from '#helpers/safeLocalStorage.js';
 import { supabaseAuth, type CloudSaveInfo } from '#stores/supabaseAuth.svelte.js';
 import { toastStore } from '#stores/toasts.svelte.js';
 import { ui } from '#stores/ui.svelte.js';
 
+const KEY = 'cloudAutoSave';
+
+/**
+ * On until the player turns it off. Before it was the default, `cloudAutoSaveEnabled` held `false` for everyone who never touched the switch,
+ * so that `false` only counts as a refusal on a device where the old prompt asked.
+ */
+export function readAutoSave(): boolean {
+	const stored = getItem(KEY);
+	if (stored !== null) return stored === 'on';
+	return getItem('cloudAutoSaveEnabled') !== 'false' || !keys().some(key => key.startsWith('cloudSavePromptSeen:'));
+}
+
 class AutoSaveStore {
-	enabled = $state(browser && getItem('cloudAutoSaveEnabled') === 'true');
+	enabled = $state(browser && readAutoSave());
 	isSaving = $state(false);
 	/** What the last auto-save uploaded, so the Cloud Save tab shows it without downloading it back. */
 	lastSaved = $state.raw<CloudSaveInfo | null>(null);
@@ -16,7 +28,7 @@ class AutoSaveStore {
 
 	init() {
 		$effect(() => {
-			setItem('cloudAutoSaveEnabled', String(this.enabled));
+			setItem(KEY, this.enabled ? 'on' : 'off');
 		});
 
 		$effect(() => {

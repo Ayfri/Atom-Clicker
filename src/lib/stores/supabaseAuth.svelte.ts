@@ -394,10 +394,12 @@ class SupabaseAuth {
 	/**
 	 * A device that never synced adopts the cloud copy as its own unless the cloud has more play time, so the first auto-save goes through.
 	 * A cloud copy matching the last upload sent also counts as synced, a tab closing mid-upload never gets the answer that confirms it.
+	 * Any other cloud copy with more play time pauses the auto-save, which would replace it with less progress.
 	 */
 	adoptCloudSave(lastSaveDate: number | null, cloudAhead: boolean) {
 		const pending = Number(getItem(`cloudSavePendingAt:${this.user?.id}`));
 		if ((this.syncedSaveDate === null && !cloudAhead) || (pending > 0 && lastSaveDate === pending)) this.markSynced(lastSaveDate);
+		else if (cloudAhead) this.cloudConflict = true;
 	}
 
 	/**

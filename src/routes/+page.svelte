@@ -117,31 +117,37 @@
 
 		try {
 			const stamp = await supabaseAuth.getCloudSaveStamp();
-			if (stamp?.inGameTime == null) return;
-
-			const cloudAhead = stamp.inGameTime > (gameManager.inGameTime || 0) + CLOUD_PULL_WARNING_THRESHOLD_MS;
-			supabaseAuth.adoptCloudSave(stamp.lastSaveDate, cloudAhead);
-			if (cloudAhead) {
-				toastStore.warning({
-					action: () => ui.openSettings('cloud'),
-					actionLabel: 'Open Cloud Save',
-					title: 'Cloud Save Available',
-					message: 'A cloud save with more play time is available.',
-					duration: 12_000,
-				});
+			if (stamp?.inGameTime != null) {
+				const cloudAhead = stamp.inGameTime > (gameManager.inGameTime || 0) + CLOUD_PULL_WARNING_THRESHOLD_MS;
+				supabaseAuth.adoptCloudSave(stamp.lastSaveDate, cloudAhead);
+				if (cloudAhead) {
+					toastStore.warning({
+						action: () => ui.openSettings('cloud'),
+						actionLabel: 'Open Cloud Save',
+						title: 'Cloud Save Available',
+						message: 'Your cloud save has more play time. Load it, or save this device over it.',
+						duration: 12_000,
+					});
+				}
 			}
 		} catch (error) {
 			console.warn('Cloud save check failed:', error);
 		}
-		promptCloudSave();
+		announceCloudSave();
 	}
 
-	/** Asked once per account on sign-in, the Cloud Save tab keeps the toggle. A modal already open defers it to the next load. */
-	function promptCloudSave() {
+	/** Said once per account, since the auto-save is on without having been asked for. */
+	function announceCloudSave() {
 		const key = `cloudSavePromptSeen:${supabaseAuth.user?.id}`;
-		if (autoSave.enabled || getItem(key) || ui.activeModal) return;
+		if (!autoSave.enabled || supabaseAuth.cloudConflict || getItem(key)) return;
 		setItem(key, 'true');
-		ui.openModalLazy('cloud-save-prompt', () => import('#components/modals/CloudSavePrompt.svelte'));
+		toastStore.info({
+			action: () => ui.openSettings('cloud'),
+			actionLabel: 'Change',
+			duration: 15_000,
+			message: 'Your progress now saves to your account every 30 seconds. You can turn it off in Settings.',
+			title: 'Cloud Save Is On',
+		});
 	}
 
 	/** Account bootstrap is network-bound, so it runs beside the game loop instead of delaying it. */
