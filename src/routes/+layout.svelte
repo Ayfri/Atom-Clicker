@@ -64,6 +64,7 @@
 			message: bigUpdate ? 'A big update is waiting. Reload to play it, your progress is saved.' : 'Reload to get the latest version, your progress is saved.',
 			title: bigUpdate ?? 'New Version Available',
 		});
+		if (bigUpdate) await changelog.notifyBigUpdate(bigUpdate);
 	}
 </script>
 

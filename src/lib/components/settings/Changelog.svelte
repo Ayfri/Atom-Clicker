@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NotifyButton from '#components/settings/NotifyButton.svelte';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { changelog } from '#stores/changelog.svelte.js';
 	import { ChevronDown, Paintbrush, Rocket, Sparkles, TrendingUp } from '@lucide/svelte';
@@ -92,6 +93,9 @@
 						<span class="sr-only">Big update:</span>
 						{release.bigUpdate}
 					</span>
+				{/if}
+				{#if release === releases[0] && changelog.notifications === 'default' && gameManager.settings.gameplay.updateNews}
+					<div class="ml-auto self-center"><NotifyButton /></div>
 				{/if}
 			</header>
 
