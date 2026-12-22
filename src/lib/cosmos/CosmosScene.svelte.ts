@@ -84,6 +84,8 @@ export class CosmosScene {
 
 	/** Nebula looked at from beside the Earth, the camera can't orbit something that far. Also the chart star just measured, while its card is up. */
 	#gaze: ChartStar | Nebula | null = null;
+	/** What the flight in progress was asked to reach by `focus`. */
+	#heading: string | null = null;
 	/** The benchmark or a freeze owns the loop, a tab coming back to the foreground must not restart it. */
 	#held = false;
 	#paused = false;
@@ -269,15 +271,20 @@ export class CosmosScene {
 		this.stage.dispose();
 	}
 
-	/** A nebula is looked at from beside the Earth, `earth` goes to the home view. */
+	/** A nebula is looked at from beside the Earth, `earth` goes to the home view. The object the camera is on, or flying to, is only selected. */
 	focus(id: string) {
 		if (this.mode !== 'overview') return;
+		if (this.#flight.active ? this.#heading === id : this.focused === id && !this.#shipView) {
+			this.selected = id;
+			return;
+		}
 		const nebula = this.#sky.nebulae.get(id);
 		if (nebula) {
 			if (!nebula.discovered) return;
 			this.#shipView = false;
 			this.selected = id;
 			this.#gazeAt(nebula);
+			this.#heading = id;
 			return;
 		}
 		if (!this.#solar.positionOf(id)) return;
@@ -285,6 +292,7 @@ export class CosmosScene {
 		this.#shipView = false;
 		this.selected = id;
 		this.#flyTo(() => this.#solar.viewpoint(id), () => this.#solar.positionOf(id)!, 50, 2.2, () => this.#orbit(id));
+		this.#heading = id;
 	}
 
 	focusShip() {
@@ -489,6 +497,7 @@ export class CosmosScene {
 	}
 
 	#flyTo(to: () => Vector3, look: () => Vector3, fov: number, duration: number, onEnd = () => {}) {
+		this.#heading = null;
 		this.#rig.release();
 		this.#flight.start(this.stage.camera, to, look, fov, duration, onEnd, this.#pivot);
 	}

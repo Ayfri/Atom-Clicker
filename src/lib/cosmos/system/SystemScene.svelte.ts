@@ -130,6 +130,8 @@ export class SystemScene {
 	readonly #emitter: ScanEmitter;
 	readonly #eyepiece: Eyepiece;
 	readonly #flight = new CameraFlight();
+	/** What the flight in progress was asked to reach by `focus`. */
+	#heading: number | null = null;
 	/** Scene distance at which the star lights a world like the Sun lights the Earth. */
 	readonly #habitable: number;
 	readonly #look = new LookAround(SKY_FOV);
@@ -292,8 +294,11 @@ export class SystemScene {
 		this.#flyToBody(this.#system.colony, FLY_SECONDS, onBase ? () => this.#outposts.overBase() : undefined);
 	}
 
+	/** The body the camera is on, or flying to, is not flown to again. */
 	focus(index: number) {
+		if (this.#flight.active ? this.#heading === index : this.mode === 'overview' && this.focused === index && !this.#shipView) return;
 		this.#flyToBody(index, FLY_SECONDS);
+		this.#heading = index;
 	}
 
 	/**
@@ -499,6 +504,7 @@ export class SystemScene {
 	/** Every flight but the one to the sky leaves the sky first, and ends the warp of the flight that asked for it. */
 	#flyTo(to: () => Vector3, look: () => Vector3, duration: number, onEnd: () => void, pivot?: FlightPivot) {
 		if (this.observing) this.#leaveSky();
+		this.#heading = null;
 		this.#warp = null;
 		this.flying = true;
 		this.#rig.release();
