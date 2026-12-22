@@ -10,7 +10,7 @@ import { prefersReducedMotion } from 'svelte/motion';
 
 type ThumbKind = 'flat' | 'globe';
 
-type Pixels = Uint8ClampedArray<ArrayBuffer>;
+export type Pixels = Uint8ClampedArray<ArrayBuffer>;
 
 interface Entry {
 	ctx: CanvasRenderingContext2D;
@@ -115,7 +115,8 @@ class SkyThumbnails {
 	#timer = 0;
 	#turn = 0;
 
-	attach(canvas: HTMLCanvasElement, id: string, kind: ThumbKind, size: number, radius: number, onReady = () => {}) {
+	/** `map` is the surface of a body without a file of its own, `MAP_WIDTH` x `MAP_HEIGHT`. */
+	attach(canvas: HTMLCanvasElement, id: string, kind: ThumbKind, size: number, radius: number, onReady = () => {}, map?: Pixels) {
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return () => {};
 
@@ -133,7 +134,7 @@ class SkyThumbnails {
 		if (!this.#entries.size) this.#start();
 		this.#entries.set(canvas, entry);
 		this.#observer?.observe(canvas);
-		loadSource(id, kind, pixels).then(source => {
+		(map ? Promise.resolve(map) : loadSource(id, kind, pixels)).then(source => {
 			if (!source || this.#entries.get(canvas) !== entry) return;
 
 			/** Ray marching costs a few ms per rock, so it runs as each map decodes instead of all at once. */

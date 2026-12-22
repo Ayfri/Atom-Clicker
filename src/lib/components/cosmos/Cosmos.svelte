@@ -123,6 +123,8 @@
 				const instance = await SystemScene.create(target, {
 					...visiting,
 					hud,
+					/** Only the desktop's rail draws them. */
+					maps: !mobile.current,
 					onSun: () => galaxyManager.findSun(visiting.star),
 					onZoomOut: zoomToMap,
 					orbits: view.orbits ?? true,

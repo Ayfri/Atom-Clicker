@@ -1,4 +1,5 @@
 import { untrack } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import { texture, vec3 } from 'three/tsl';
 import { MathUtils, type Object3D, type Texture, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { SOL, STARS_BY_ID } from '#data/stars.js';
@@ -37,6 +38,7 @@ import { SignalLabels } from './signalLabels.js';
 import { SkyWatch } from './skyWatch.js';
 import { OVERVIEW_FOV, SIGNAL_SIZE, SystemBodies } from './systemBodies.js';
 import { WallPace } from './wallPace.js';
+import type { WorldMap } from './worlds.js';
 
 /** `sky` is the view from the colony world with the reticle up, `sun` the same view once the Sun is found. */
 export type SystemMode = 'intro' | 'overview' | 'sky' | 'sun';
@@ -46,6 +48,8 @@ interface SystemOptions {
 	onSun: () => void;
 	onZoomOut: () => void;
 	orbits: boolean;
+	/** Reads a small copy of every baked surface back into `maps`, for the HUD's thumbnails. */
+	maps: boolean;
 	/** Build share of every colony piece, null while the star has no colony. */
 	pieces: readonly number[] | null;
 	quality?: CosmosQuality;
@@ -111,6 +115,8 @@ export class SystemScene {
 	readonly signalLabels = new SignalLabels();
 	readonly stage: SceneStage;
 	readonly star: string;
+	/** Small copies of the baked surfaces by body, filled as they are baked when `SystemOptions.maps` is set. */
+	readonly maps = new SvelteMap<number, WorldMap>();
 	/** The body the desktop HUD pins its panel or its hologram to. */
 	readonly track = new ScreenTrack<number | string>();
 
@@ -162,7 +168,7 @@ export class SystemScene {
 	private constructor(
 		canvas: HTMLCanvasElement,
 		renderer: WebGPURenderer,
-		{ hud, onSun, onZoomOut, orbits, pieces, quality, realistic = false, scan, shipBody, shipFocus, star, surveyed, trip }: SystemOptions,
+		{ hud, maps, onSun, onZoomOut, orbits, pieces, quality, realistic = false, scan, shipBody, shipFocus, star, surveyed, trip }: SystemOptions,
 		sunMasks: Texture | null,
 		milkyWay: Texture | null,
 	) {
@@ -186,7 +192,7 @@ export class SystemScene {
 		const nearby = STARS_BY_ID[star];
 		this.#habitable = Math.sqrt(luminosityOf(nearby)) * EARTH_ORBIT * ORBIT_SPREAD;
 		const system = generateSystem(nearby);
-		this.#bakes = new BakeQueue(renderer, system.bodies);
+		this.#bakes = new BakeQueue(renderer, system.bodies, maps ? (index, map) => this.maps.set(index, map) : undefined);
 		const { radius, tint } = starLook(system);
 		this.#companion = nearby.kind === 'binary' ? new Companion(system) : null;
 		this.#system = new SystemBodies(this.stage.scene, system, this.#bakes, radius, scan.located, surveyed);

@@ -3,7 +3,7 @@ import { DataTexture, type RenderTarget, SRGBColorSpace, type TextureNode, type 
 import type { GeneratedBody } from '#data/systems.js';
 import type { CosmosQuality } from '../sceneStage.svelte.js';
 import { worldParams } from './palettes.js';
-import { SHARP_WIDTH, WORLD_WIDTH, WorldBaker } from './worlds.js';
+import { SHARP_WIDTH, WORLD_WIDTH, WorldBaker, type WorldMap } from './worlds.js';
 
 /** The textures of a system's bodies, baked on the GPU one per frame in the order they were asked for. */
 export class BakeQueue {
@@ -12,6 +12,7 @@ export class BakeQueue {
 	readonly #baker: WorldBaker;
 	readonly #blank = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
 	readonly #generated: readonly GeneratedBody[];
+	readonly #onMap: ((index: number, map: WorldMap) => void) | undefined;
 	readonly #targets = new Map<number, RenderTarget>();
 	/** The body the camera orbits, baked at `SHARP_WIDTH`, and during a flight also the one it leaves. */
 	readonly #sharp = new Set<number>();
@@ -19,9 +20,10 @@ export class BakeQueue {
 	#compiled = false;
 	#queue: number[] = [];
 
-	constructor(renderer: WebGPURenderer, generated: readonly GeneratedBody[]) {
+	constructor(renderer: WebGPURenderer, generated: readonly GeneratedBody[], onMap?: (index: number, map: WorldMap) => void) {
 		this.#baker = new WorldBaker(renderer);
 		this.#generated = generated;
+		this.#onMap = onMap;
 		this.#blank.colorSpace = SRGBColorSpace;
 		this.#blank.needsUpdate = true;
 		for (const { index } of generated) this.#albedo.set(index, texture(this.#blank));
@@ -64,6 +66,8 @@ export class BakeQueue {
 		this.#albedo.get(index)!.value = target.texture;
 		this.#targets.get(index)?.dispose();
 		this.#targets.set(index, target);
+		/** A rebake only changes the width, one copy per body is enough. Disposing mid-read leaves nothing to report. */
+		if (this.#onMap && !this.#baked.has(index)) this.#baker.read(archetype, worldParams(archetype, seed)).then(map => this.#onMap?.(index, map), () => {});
 		this.#baked.add(index);
 		const reveal = this.#wanted.get(index);
 		if (reveal === undefined) return null;

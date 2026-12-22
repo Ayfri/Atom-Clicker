@@ -17,11 +17,17 @@ import {
 	type WebGPURenderer,
 } from 'three/webgpu';
 import type { WorldArchetype } from '#data/systems.js';
+import { MAP_WIDTH } from '#components/cosmos/skyGlobe.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { edge, surfacePoint } from '../shading.js';
 import { bandedSurface, rockySurface } from '../surfaces.js';
 import { cyclone, fbm, grainStrength, impact, jets, rift, storms } from './features.js';
 import { type WorldParams, worldParams } from './palettes.js';
+
+/** A thumbnail's surface in sRGB bytes, `MAP_WIDTH` wide and half as tall. */
+export type WorldMap = Uint8ClampedArray<ArrayBuffer>;
+/** Baked pixels averaged into one of a `WorldMap`, on each side. */
+const MAP_SAMPLES = 4;
 
 export const WORLD_WIDTH = { high: 1024, low: 512 } as const;
 
@@ -151,6 +157,26 @@ export class WorldBaker {
 		this.#renderer.setRenderTarget(null);
 		perfTracker.track('cosmos:system-bake', start);
 		return target;
+	}
+
+	/** A thumbnail's map in sRGB bytes. Averaged down from a wider bake, one drawn this small would only keep the noise's sparkle. */
+	async read(archetype: WorldArchetype, params: WorldParams): Promise<WorldMap> {
+		const width = MAP_WIDTH * MAP_SAMPLES;
+		const target = this.bake(archetype, params, width);
+		try {
+			const pixels = await this.#renderer.readRenderTargetPixelsAsync(target, 0, 0, width, width / 2);
+			const map = new Uint8ClampedArray((MAP_WIDTH * MAP_WIDTH) / 2 * 4);
+			for (let i = 0; i < map.length; i++) {
+				const [column, row] = [(i >> 2) % MAP_WIDTH, Math.floor((i >> 2) / MAP_WIDTH)];
+				let sum = 0;
+				for (let y = 0; y < MAP_SAMPLES; y++)
+					for (let x = 0; x < MAP_SAMPLES; x++) sum += pixels[((row * MAP_SAMPLES + y) * width + column * MAP_SAMPLES + x) * 4 + (i & 3)];
+				map[i] = sum / MAP_SAMPLES ** 2;
+			}
+			return map;
+		} finally {
+			target.dispose();
+		}
 	}
 
 	/** A target for the bake, with the archetype's material and uniforms set. */

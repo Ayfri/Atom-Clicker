@@ -17,6 +17,7 @@
 	import OrbAction from '#components/cosmos/OrbAction.svelte';
 	import OrbitRail, { type RailStop } from '#components/cosmos/OrbitRail.svelte';
 	import Scanner from '#components/cosmos/Scanner.svelte';
+	import { skyThumbnails } from '#components/cosmos/SkyThumbnails.svelte.js';
 	import Value from '#components/ui/Value.svelte';
 	import { Flag, Hammer, Map as MapIcon, Radar, Rocket, Telescope } from '@lucide/svelte';
 	import { untrack } from 'svelte';
@@ -139,14 +140,21 @@
 		</svg>
 	{:else}
 		{const size = $derived(minor || body.kind === 'comet' ? 11 : discSize(body.radius))}
+		{const map = $derived(scene.maps.get(body.index))}
 		<span
-			style:background="radial-gradient(circle at 32% 32%, color-mix(in oklab, {tint}, white 55%), {tint} 40%, color-mix(in oklab, {tint}, #05070f 78%) 95%)"
+			style:background={map ? undefined : `radial-gradient(circle at 32% 32%, color-mix(in oklab, ${tint}, white 55%), ${tint} 40%, color-mix(in oklab, ${tint}, #05070f 78%) 95%)`}
 			style:height="{size}px"
 			style:width="{size}px"
 			class="relative rounded-full"
 		>
 			{#if body.kind === 'comet'}
 				<span class="absolute top-1/2 left-1/2 h-0.5 w-7 origin-left -rotate-12 bg-linear-to-r from-white/60 to-transparent"></span>
+			{/if}
+			{#if map}
+				<canvas
+					class="pointer-events-none absolute inset-0 z-auto size-full"
+					{@attach canvas => skyThumbnails.attach(canvas, body.id, 'globe', size, size / 2, undefined, map)}
+				></canvas>
 			{/if}
 		</span>
 	{/if}
