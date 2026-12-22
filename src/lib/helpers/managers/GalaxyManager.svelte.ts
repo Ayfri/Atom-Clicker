@@ -22,6 +22,7 @@ import {
 	flightMs,
 	frontier,
 	hasGasGiant,
+	HOP_MS,
 	isBuilt,
 	isDriveId,
 	isPiece,
@@ -351,6 +352,31 @@ class GalaxyManager {
 		return Math.round(COLONY_PIECE_MS * this.timeFactor('colony_build_time'));
 	}
 
+	/** The next stop toward the supported star without a colony the ship reaches first, directly or through a hop home. Null once every one has a colony. */
+	nextLeg(): string | null {
+		let best: { arrival: number; leg: string } | null = null;
+		for (const star of this.frontier) {
+			if (this.homes.includes(star)) continue;
+			let arrival = this.reachable.includes(star) ? this.flightTime(star) : Infinity;
+			let leg = star;
+			for (const home of this.homes) {
+				const viaHome = HOP_MS + this.flightTimeFrom(home, star);
+				if (home !== this.location && viaHome < arrival && this.reachableFrom(home).includes(star)) {
+					arrival = viaHome;
+					leg = home;
+				}
+			}
+			if (!best || arrival < best.arrival) best = { arrival, leg };
+		}
+		return best?.leg ?? null;
+	}
+
+	/** All pieces of the colony here are paid and every body is surveyed, the deep ones included: nothing is left to do in this system. */
+	get systemDone(): boolean {
+		const progress = this.systemProgress(this.location);
+		return progress !== null && progress.pieces === COLONY_PIECES.length && progress.surveyed === progress.bodies;
+	}
+
 	launch(starId: string, now: number): boolean {
 		if (!this.canLaunch(starId)) return false;
 		this.flight = { arrivesAt: now + this.flightTime(starId), departedAt: now, from: this.location, to: starId };
@@ -469,6 +495,14 @@ class GalaxyManager {
 		if (bodyIndex === from || !(this.surveyed[this.location]?.includes(bodyIndex) || this.signals(now).located.includes(bodyIndex))) return false;
 		this.trip = { arrivesAt: now + tripMs(system, from, bodyIndex), departedAt: now, from, to: bodyIndex };
 		return true;
+	}
+
+	/** The located signal with the shortest trip from the ship. */
+	nearestSignal(now: number): number | null {
+		const system = this.currentSystem;
+		if (system === null) return null;
+		const from = this.body ?? system.colony;
+		return this.signals(now).located.sort((a, b) => tripMs(system, from, a) - tripMs(system, from, b))[0] ?? null;
 	}
 
 	findSun(star: string): boolean {

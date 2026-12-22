@@ -197,8 +197,8 @@ export const SKILL_UPGRADES: Record<string, SkillUpgrade> = {
 	colonyAutoProtonize: {
 		...systemSkill(1),
 		branch: 'automation',
-		cost: { amount: 5_000_000, currency: CurrenciesTypes.DECAY_EVENTS },
-		description: 'Adds an Auto toggle to Protonize that fires after 10 minutes once the gain reaches 5x the last one, or after an hour on any better gain',
+		cost: { amount: 300_000, currency: CurrenciesTypes.DECAY_EVENTS },
+		description: 'Auto toggle: fires after 10 min at 5x the last gain, or after 1 h at any better gain',
 		effects: [],
 		feature: FeatureTypes.AUTO_PROTONIZE,
 		icon: 'proton',
@@ -211,8 +211,8 @@ export const SKILL_UPGRADES: Record<string, SkillUpgrade> = {
 	colonyAutoElectronize: {
 		...systemSkill(2),
 		branch: 'automation',
-		cost: { amount: 12_000_000, currency: CurrenciesTypes.DECAY_EVENTS },
-		description: 'Adds an Auto toggle to Electronize that fires after 10 minutes once the gain reaches 5x the last one, or after an hour on any better gain',
+		cost: { amount: 500_000, currency: CurrenciesTypes.DECAY_EVENTS },
+		description: 'Auto toggle: fires after 10 min at 5x the last gain, or after 1 h at any better gain',
 		effects: [],
 		feature: FeatureTypes.AUTO_ELECTRONIZE,
 		icon: 'electron',
@@ -225,8 +225,8 @@ export const SKILL_UPGRADES: Record<string, SkillUpgrade> = {
 	colonyReactorAutopilot: {
 		...systemSkill(3),
 		branch: 'automation',
-		cost: { amount: 500_000, currency: CurrenciesTypes.DECAY_EVENTS },
-		description: 'An Autopilot toggle on Ionize keeps the core on the ionization line, or on the shield test line, with the Electrons you hold. It never Ionizes',
+		cost: { amount: 600_000, currency: CurrenciesTypes.DECAY_EVENTS },
+		description: 'Autopilot toggle: holds the core on the ionization or shield test line, never Ionizes',
 		effects: [],
 		feature: FeatureTypes.REACTOR_AUTOPILOT,
 		icon: 'radiation',
@@ -234,6 +234,34 @@ export const SKILL_UPGRADES: Record<string, SkillUpgrade> = {
 		name: 'Reactor Autopilot',
 		position: gridPos(0.35, 6.2),
 		requires: ['colonyAutoElectronize'],
+	},
+
+	colonySystemAutopilot: {
+		...systemSkill(4),
+		branch: 'automation',
+		cost: { amount: 900_000, currency: CurrenciesTypes.DECAY_EVENTS },
+		description: 'Auto system toggle: builds the colony, then flies to every signal and surveys it',
+		effects: [],
+		feature: FeatureTypes.SYSTEM_AUTOPILOT,
+		icon: 'radar',
+		id: 'colonySystemAutopilot',
+		name: 'System Autopilot',
+		position: gridPos(0.35, 7.05),
+		requires: ['colonyReactorAutopilot'],
+	},
+
+	colonyShipAutopilot: {
+		...systemSkill(8),
+		branch: 'automation',
+		cost: { amount: 1_500_000, currency: CurrenciesTypes.DECAY_EVENTS },
+		description: 'Auto flight toggle: leaves for the nearest measured star once a system is done',
+		effects: [],
+		feature: FeatureTypes.SHIP_AUTOPILOT,
+		icon: 'rocket',
+		id: 'colonyShipAutopilot',
+		name: 'Ship Autopilot',
+		position: gridPos(0.35, 7.9),
+		requires: ['colonySystemAutopilot'],
 	},
 
 	offlineProgress: {

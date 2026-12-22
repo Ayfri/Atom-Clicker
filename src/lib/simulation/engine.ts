@@ -141,6 +141,8 @@ export class SimulationEngine {
 			generators: [...GENERATOR_TYPES],
 			protonize: true,
 			reactor: true,
+			ship: true,
+			system: true,
 			upgrades: true,
 		};
 		this.nextPowerUpTime = this.rollPowerUpInterval();

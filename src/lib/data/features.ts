@@ -16,12 +16,14 @@ export const FeatureTypes = {
 	PURPLE_REALM: 'purple_realm',
 	RADIATION_REALM: 'radiation_realm',
 	REACTOR_AUTOPILOT: 'reactor_autopilot',
+	SHIP_AUTOPILOT: 'ship_autopilot',
 	STABILITY_FIELD: 'stability_field',
 	STABLE_ATOM_AUTO_CLICK: 'stable_atom_auto_click',
 	STABLE_ATOM_CLICK: 'stable_atom_click',
 	STABLE_BONUS_CLICK: 'stable_bonus_click',
 	STABLE_PHOTON_AUTO_CLICK: 'stable_photon_auto_click',
 	STABLE_PHOTON_CLICK: 'stable_photon_click',
+	SYSTEM_AUTOPILOT: 'system_autopilot',
 } as const;
 
 export type FeatureType = (typeof FeatureTypes)[keyof typeof FeatureTypes];

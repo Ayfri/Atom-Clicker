@@ -397,6 +397,8 @@ export interface Settings {
 		generators: GeneratorType[];
 		protonize: boolean;
 		reactor: boolean;
+		ship: boolean;
+		system: boolean;
 		upgrades: boolean;
 	};
 	display: {

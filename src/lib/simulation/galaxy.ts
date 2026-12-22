@@ -4,7 +4,7 @@ import { bestTuning, ELEMENTS, lightCost } from '#data/elements.js';
 import { getRadiationUpgradePrice, RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 import { reactorCeiling } from '#data/rods.js';
 import { NEARBY_STARS, STARS_BY_ID } from '#data/stars.js';
-import { CHARTS_PART, COLONY_PIECES, DRIVE_IDS, HOP_MS, PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIELDS, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
+import { CHARTS_PART, COLONY_PIECES, DRIVE_IDS, PAID_PART_IDS, PAID_PARTS, type PaidPartId, SHIELDS, SURVEY_HOLD_MS } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -229,34 +229,14 @@ export class GalaxyBot {
 
 	/** The fastest arrival (direct or via a home hop), else the study colony unless a signal waits or a study runs, else Sol. */
 	private launchTarget(): string | null {
-		const { flight, frontier, homes, location, reachable, shipReady } = galaxyManager;
-		if (!shipReady || flight !== null || (location !== 'sol' && !this.systemDone())) return null;
-		let best: { arrival: number; leg: string } | null = null;
-		for (const star of frontier) {
-			if (homes.includes(star)) continue;
-			let arrival = reachable.includes(star) ? galaxyManager.flightTime(star) : Infinity;
-			let leg = star;
-			for (const home of homes) {
-				const viaHome = HOP_MS + galaxyManager.flightTimeFrom(home, star);
-				if (home !== location && viaHome < arrival && galaxyManager.reachableFrom(home).includes(star)) {
-					arrival = viaHome;
-					leg = home;
-				}
-			}
-			if (!best || arrival < best.arrival) best = { arrival, leg };
-		}
-		if (best) return best.leg;
+		const { flight, location, shipReady, systemDone } = galaxyManager;
+		if (!shipReady || flight !== null || (location !== 'sol' && !systemDone)) return null;
+		const leg = galaxyManager.nextLeg();
+		if (leg !== null) return leg;
 		const study = cosmosManager.unlocked && cosmosManager.canObserve ? null : this.studyStar;
 		if (study === location) return null;
 		if (study !== null && galaxyManager.studying === null) return study;
 		return location === 'sol' ? null : 'sol';
-	}
-
-	/** All pieces are paid and every body is surveyed: the deep bodies open with the deep scan, so the ship waits for it here. */
-	private systemDone(): boolean {
-		const system = galaxyManager.currentSystem;
-		const colony = this.colony;
-		return system !== null && colony !== undefined && colony.pieces.length === COLONY_PIECES.length && (galaxyManager.surveyed[galaxyManager.location]?.length ?? 0) === system.bodies.length;
 	}
 
 	/** Holds on the body the ship stands on until it is surveyed, otherwise sends the ship to the located signal with the shortest trip. */
@@ -277,8 +257,7 @@ export class GalaxyBot {
 			return;
 		}
 		this.surveyMs = 0;
-		const from = body ?? system.colony;
-		const next = galaxyManager.signals(now).located.sort((a, b) => tripMs(system, from, a) - tripMs(system, from, b))[0];
-		if (next !== undefined && can() && galaxyManager.sendShip(next, now)) details.push(`trip ${location}:${next}`);
+		const next = galaxyManager.nearestSignal(now);
+		if (next !== null && can() && galaxyManager.sendShip(next, now)) details.push(`trip ${location}:${next}`);
 	}
 }

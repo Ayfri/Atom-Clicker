@@ -23,6 +23,7 @@ import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { steerReactor } from '#helpers/managers/reactorAutopilot.js';
+import { flyShip, settleSystem } from '#helpers/managers/shipAutopilot.js';
 import { TutorialManager } from '#helpers/managers/TutorialManager.svelte.js';
 import { clamp } from '#helpers/math.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
@@ -1077,6 +1078,8 @@ export class GameManager {
 		if (starlight > 0) this.dailyStats.starlightEarned = (this.dailyStats.starlightEarned ?? 0) + starlight;
 		periodicManager.tick(deltaTime);
 		galaxyManager.tick(this.tickTime, deltaTime);
+		if (this.features[FeatureTypes.SYSTEM_AUTOPILOT] && this.settings.automation.system) settleSystem(this.tickTime);
+		if (this.features[FeatureTypes.SHIP_AUTOPILOT] && this.settings.automation.ship) flyShip(this.tickTime);
 		currenciesManager.add(CurrenciesTypes.DECAY_EVENTS, periodicManager.decayEventsPerSecond * seconds);
 		for (const color of CHROMATIC_COLORS) currenciesManager.add(CHROMATIC[color].currency, this.passiveLight[color] * seconds);
 		if (this.cherenkovLight > 0) currenciesManager.add(CurrenciesTypes.BLUE_LIGHT, this.cherenkovLight * seconds);

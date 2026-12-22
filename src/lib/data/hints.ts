@@ -60,6 +60,10 @@ const AUTOMATIONS = [
 	[FeatureTypes.AUTO_ELECTRONIZE, 'electronize', '#nav-electronize'],
 	[FeatureTypes.REACTOR_AUTOPILOT, 'reactor', '#nav-ionize'],
 ] as const;
+const SHIP_AUTOMATIONS = [
+	[FeatureTypes.SYSTEM_AUTOPILOT, 'system'],
+	[FeatureTypes.SHIP_AUTOPILOT, 'ship'],
+] as const;
 const idleAutomation = () => AUTOMATIONS.find(([feature, toggle]) => gameManager.features[feature] && !gameManager.settings.automation[toggle]);
 const AFFINITY_ELEMENTS = [...new Set(Object.values(GENERATOR_ELEMENTS).flat())];
 const FAMILY_MEMBERS = FAMILY_IDS.map(family => ELEMENTS.filter(element => element.family === family).map(element => element.z));
@@ -579,6 +583,16 @@ export const HINTS: Hint[] = [
 		targets: ['[data-hint="system-deep-scan"]'],
 		text: 'Every planet is surveyed. Launch a deep scan to find the faint bodies: moons, asteroids, comets.',
 		title: 'Deep scan',
+	},
+	{
+		done: () => SHIP_AUTOMATIONS.every(([, toggle]) => gameManager.settings.automation[toggle]),
+		id: 'system:auto',
+		placement: 'bottom',
+		realm: 'system',
+		show: () => SHIP_AUTOMATIONS.some(([feature, toggle]) => gameManager.features[feature] && !gameManager.settings.automation[toggle]),
+		targets: ['[data-hint="ship-auto"]', '[data-hint="cosmos-ship"]'],
+		text: 'The ship can work alone now. Turn on its autopilot.',
+		title: 'Autopilot',
 	},
 	{
 		done: () => galaxyManager.sunFound.length > 0,

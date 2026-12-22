@@ -13,6 +13,7 @@
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import FillLine from '#components/cosmos/FillLine.svelte';
+	import AutopilotToggles from '#components/cosmos/galaxy/AutopilotToggles.svelte';
 	import BodyCard from '#components/cosmos/galaxy/BodyCard.svelte';
 	import Scanner from '#components/cosmos/Scanner.svelte';
 	import Currency from '#components/ui/Currency.svelte';
@@ -252,6 +253,8 @@
 		currency={CurrenciesTypes.COLONISTS}
 		currencyClass="size-[13px]"
 	/>
+	<!-- A phone has no room left above the bottom stack: they are in the Starship sheet there. -->
+	<div class="max-sm:hidden"><AutopilotToggles /></div>
 	{#if views}
 		<!-- On a phone they stay here only while a panel hides the bottom stack. -->
 		<div class={['pointer-events-auto mt-1 flex gap-2', !stackHidden && 'max-sm:hidden']}>

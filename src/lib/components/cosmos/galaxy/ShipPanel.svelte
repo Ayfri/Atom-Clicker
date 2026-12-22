@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { CURRENCIES } from '#data/currencies.js';
 	import { ELEMENTS, FAMILIES } from '#data/elements.js';
+	import { FeatureTypes } from '#data/features.js';
 	import { STARS_BY_ID } from '#data/stars.js';
 	import {
 		CHARTS_NAME,
@@ -21,6 +22,7 @@
 	import { clamp } from '#helpers/math.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
+	import AutopilotToggles from '#components/cosmos/galaxy/AutopilotToggles.svelte';
 	import DriveList from '#components/cosmos/galaxy/DriveList.svelte';
 	import { flightBar } from '#components/cosmos/galaxy/flightBar.js';
 	import ShieldList from '#components/cosmos/galaxy/ShieldList.svelte';
@@ -299,15 +301,20 @@
 	</header>
 
 	<div class="flex shrink-0 items-center gap-3">
-		<span
-			class="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10"
-			aria-hidden="true"
-		>
+		{#if gameManager.features[FeatureTypes.SYSTEM_AUTOPILOT]}
+			<!-- The ship has long been finished by then, its full bar gives way. -->
+			<div class="flex-1"><AutopilotToggles /></div>
+		{:else}
 			<span
-				class={['block h-full origin-left', galaxyManager.shipReady ? 'bg-cosmos-reticle' : 'bg-cosmos-workshop']}
-				style:transform="scaleX({overall})"
-			></span>
-		</span>
+				class="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10"
+				aria-hidden="true"
+			>
+				<span
+					class={['block h-full origin-left', galaxyManager.shipReady ? 'bg-cosmos-reticle' : 'bg-cosmos-workshop']}
+					style:transform="scaleX({overall})"
+				></span>
+			</span>
+		{/if}
 		<span class={['shrink-0 text-xs font-semibold tabular-nums', galaxyManager.shipReady ? 'text-cosmos-reticle' : 'text-white/60']}>
 			{galaxyManager.shipReady ? 'Ready' : `${builtCount} / ${PART_IDS.length} parts`}
 		</span>

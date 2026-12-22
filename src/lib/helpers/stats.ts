@@ -93,7 +93,7 @@ export const statsConfig = {
 	},
 	settings: {
 		defaultValue: {
-			automation: { autoClick: false, autoClickPhotons: false, electronize: false, generators: [], protonize: false, reactor: false, upgrades: false },
+			automation: { autoClick: false, autoClickPhotons: false, electronize: false, generators: [], protonize: false, reactor: false, ship: false, system: false, upgrades: false },
 			display: { notation: 'suffix' },
 			gameplay: { goalLine: true, keepScreenOn: false, offlineProgressEnabled: true },
 			upgrades: { displayAlreadyBought: false },

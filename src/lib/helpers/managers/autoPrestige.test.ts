@@ -164,6 +164,8 @@ describe('colony skills', () => {
 			[PROTONIZE, 1],
 			[ELECTRONIZE, 2],
 			['colonyReactorAutopilot', 3],
+			['colonySystemAutopilot', 4],
+			['colonyShipAutopilot', 8],
 		]);
 		expect(gameManager.purchaseSkill(PROTONIZE)).toBe(false);
 		settle(1);
@@ -187,7 +189,7 @@ describe('colony skills', () => {
 		expect(colony.done!()).toBe(false);
 		settle(2);
 		expect(colony.show!()).toBe(true);
-		gameManager.skillUpgrades = ['autoClicker', PROTONIZE, ELECTRONIZE, 'colonyReactorAutopilot'];
+		gameManager.skillUpgrades = ['autoClicker', ...SYSTEM_SKILLS.map(({ id }) => id)];
 		expect(colony.done!()).toBe(true);
 	});
 
