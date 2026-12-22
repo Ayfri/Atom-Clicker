@@ -132,7 +132,10 @@
 	const flight = $derived(galaxyManager.flight);
 	/** The 1 s game tick, the same clock as the flight screen, so every countdown agrees and no frame loop runs for it. */
 	const now = $derived(gameManager.tickTime);
-	const destinations = $derived(galaxyManager.reachable.map(id => STARS_BY_ID[id].name).join(' or '));
+	/** Named while they fit on a line, dozens of stars are in reach later. */
+	const destinations = $derived(
+		galaxyManager.reachable.length > 2 ? `${galaxyManager.reachable.length} stars in reach` : `Destination: ${galaxyManager.reachable.map(id => STARS_BY_ID[id].name).join(' or ')}`,
+	);
 	const shortest = $derived(flightLabel(Math.min(...galaxyManager.reachable.map(id => galaxyManager.flightTime(id)))));
 
 	onMount(() => {
@@ -471,7 +474,7 @@
 				></span>
 			</span>
 		{:else if galaxyManager.home}
-			{@render mapLink(`Destination: ${destinations} · ${shortest} flight`)}
+			{@render mapLink(`${destinations} · from ${shortest}`)}
 		{:else}
 			<p class="text-xs text-white/50">The ship is at {STARS_BY_ID[galaxyManager.location].name}.</p>
 			{@render mapLink('Open the star map')}

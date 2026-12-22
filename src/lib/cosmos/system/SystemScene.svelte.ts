@@ -571,6 +571,9 @@ export class SystemScene {
 		this.faint = false;
 		this.#eyepiece.hide();
 		this.#signal.visible = false;
+		/** The way to the clear sky ran the bodies ahead of the wall clock, which the scanner beam still follows. */
+		this.#warp = null;
+		this.#simTime = sceneTime(Date.now(), REALISTIC_PACE ** realism.value);
 		this.#look.clear();
 		this.#system.showOrbitLines(this.orbits);
 		this.stage.camera.fov = OVERVIEW_FOV;

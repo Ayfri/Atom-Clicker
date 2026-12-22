@@ -6,6 +6,7 @@
 	import { ELEMENTS, FAMILIES } from '#data/elements.js';
 	import { CHAINS, DECAY_SITES, MAX_UNREAD, SITES, type SiteId } from '#data/sites.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
+	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { periodicManager, type SiteStatus } from '#helpers/managers/PeriodicManager.svelte.js';
 
 	interface Props {
@@ -79,7 +80,8 @@
 			{@render cosmosButton(table, 'Open the Cosmos')}
 		{/if}
 	{/if}
-	{#if site.object && cosmosManager.unlocked && cosmosManager.discovered.includes(site.object)}
+	<!-- The objects live in the Solar System's sky, a ship parked at another star shows its own. -->
+	{#if site.object && galaxyManager.visiting === null && cosmosManager.unlocked && cosmosManager.discovered.includes(site.object)}
 		{@render cosmosButton(table, 'Show in the Cosmos', site.object)}
 	{/if}
 </div>

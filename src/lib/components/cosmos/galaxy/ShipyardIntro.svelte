@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
+	import { ui } from '#stores/ui.svelte.js';
 	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
 	import { onMount } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -78,7 +79,7 @@
 
 <svelte:window
 	onkeydown={event => {
-		if (event.key !== 'Escape') return;
+		if (event.key !== 'Escape' || ui.activeModal !== null) return;
 		if (final) end(false);
 		else settle();
 	}}

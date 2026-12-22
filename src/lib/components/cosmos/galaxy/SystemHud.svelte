@@ -134,6 +134,8 @@
 
 	/** Reads the fixed panels over the scene (`data-hud-obstacle`, each the box around its children) into the label obstacles, again whenever one resizes. */
 	const obstacles: Attachment<HTMLElement> = layer => {
+		/** The realm switcher unmounts while the Table is open and comes back as another element. */
+		void realmManager.tableOpen;
 		const panels = [...document.querySelectorAll<HTMLElement>('[data-hud-obstacle]')];
 		const boxes = scene.signalLabels.obstacles;
 		const read = () => {

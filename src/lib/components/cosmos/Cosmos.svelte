@@ -79,9 +79,13 @@
 
 	const shipDrawn = $derived(galaxyManager.unlocked && galaxyManager.introSeen && galaxyManager.home);
 
+	/** A ship that lands mid-observation waits for its end, or the atoms paid and the discovery would be lost with the scene. Only Sol's scene observes. */
+	const shownStar = $derived(scene?.mode === 'observe' || scene?.mode === 'discovery' ? null : galaxyManager.visiting);
+
 	/** The canvas is keyed on what is visited: a second renderer on one canvas would inherit stale GL state. */
 	$effect(() => {
 		if (!arrow || !canvas || !progressRing) return;
+		failure = null;
 		const hud = { arrow, progress: progressRing };
 		const target = canvas;
 		const visiting = untrack(() => {
@@ -287,7 +291,7 @@
 	/** An object asked for while the scene is up. A scene still loading reads it at creation, and the effect drops what it can't fly to now. */
 	$effect(() => {
 		const id = realmManager.cosmosFocus;
-		if (!id || !scene) return;
+		if (!id || !view) return;
 		realmManager.cosmosFocus = null;
 		untrack(() => scene?.focus(id));
 	});
@@ -374,7 +378,7 @@
 	out:lookUp|global={{ duration: 600, easing: cubicIn }}
 >
 	<div class="absolute inset-0 overflow-hidden">
-		{#key `${galaxyManager.visiting ?? 'sol'}:${attempt}`}
+		{#key `${shownStar ?? 'sol'}:${attempt}`}
 			<canvas
 				bind:this={canvas}
 				class={['pointer-events-auto z-0 h-full w-full touch-none', (hovered || (scene?.shipHovered && !shipOpen) || system?.hovered) && 'cursor-pointer']}
