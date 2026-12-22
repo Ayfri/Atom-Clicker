@@ -7,7 +7,7 @@ import { loadShipOcclusion } from './shipOcclusion.js';
 export type ShipParts = Readonly<Record<PartId, number>>;
 
 /** Far out of scale on purpose, so the ship can be seen next to the Earth. */
-export const SHIP_LENGTH = 0.75;
+export const SHIP_LENGTH = 0.5;
 /** Angles around the ship's axis (0 is +Y, a quarter turn +Z) of the parts between the axes. */
 const DIAGONALS = [1, 3, 5, 7].map(i => (i * Math.PI) / 4);
 const AXES = [0, 1, 2, 3].map(i => i * QUARTER_TURN);
