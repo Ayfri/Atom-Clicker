@@ -156,6 +156,12 @@ export interface ScoreAudit {
 	warnings: string[];
 }
 
+/**
+ * Relative rounding error left to totals built from millions of additions. A purchase under 1e-16 of the bank doesn't even change it, so
+ * without this margin a huge bank reads as nothing spent and nothing earned before the run.
+ */
+const FLOAT_DRIFT = 1e-9;
+
 const LIGHTS: Record<LightColor, CurrencyName> = { blue: CurrenciesTypes.BLUE_LIGHT, green: CurrenciesTypes.GREEN_LIGHT, red: CurrenciesTypes.RED_LIGHT };
 
 /**
@@ -204,7 +210,7 @@ function discoveryIssues(state: GameState, since: number, galaxy: AuditedGalaxy 
 	check(guestStars <= since / (GUEST_STAR_INTERVAL_MS[0] / 1000) + 1, 'guestStars');
 	check(neutrinos <= Math.floor(since / (NEUTRINO_MIN_INTERVAL_MS / 1000)) + 1, 'neutrinos');
 
-	const earned = (currency: CurrencyName) => (state.currencies[currency]?.earnedAllTime ?? 0) * (1 + 1e-9) + 1;
+	const earned = (currency: CurrencyName) => (state.currencies[currency]?.earnedAllTime ?? 0) * (1 + FLOAT_DRIFT) + 1;
 	const starlightLimit = earned(CurrenciesTypes.STARLIGHT);
 	const shipyard =galaxy ? galaxySpending(galaxy, starlightLimit) : {};
 	let starlight = shipyard[CurrenciesTypes.STARLIGHT] ?? 0;
@@ -465,20 +471,20 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 	if (starlightEarned > starlightCap) fail('starlightEarned', starlightEarned, starlightCap, 'Starlight earned all time vs what the Cosmos could radiate since the save start');
 	const cap = maxRunAtoms(bounds, seconds, state.totalClicksRun);
 	if (atoms.earnedRun > cap) fail('production', atoms.earnedRun, cap, 'Atoms earned this run');
-	const heldLimit = atoms.earnedRun * (1 + 1e-9) + 1;
+	const heldLimit = atoms.earnedRun * (1 + FLOAT_DRIFT) + 1;
 	if (atoms.amount > heldLimit) fail('atoms', atoms.amount, heldLimit, 'Atoms held vs earned this run');
 	const xpLimit = atoms.earnedRun * bounds.xpPerAtom * RUN_BOUND_SLACK + 1;
 	if (state.totalXP > xpLimit) fail('xp', state.totalXP, xpLimit, 'Total XP vs XP from atoms earned this run');
 	/** Only a run started since runStartedAt exists has an earned total that counts every purchase from zero. */
 	if (state.runStartedAt > 0) {
 		const spent = runSpending(state);
-		const spendingLimit = (atoms.earnedRun - atoms.amount) * RUN_BOUND_SLACK + 1e4;
+		const spendingLimit = (atoms.earnedRun * (1 + FLOAT_DRIFT) - atoms.amount) * RUN_BOUND_SLACK + 1e4;
 		if (spent > spendingLimit) fail('spending', spent, spendingLimit, 'Atoms spent this run vs earned minus held');
 	}
 	/** Generators carried in from earlier runs were paid with atoms earned before this one, so they fit what it did not earn. */
 	const keptCost = keptSpending(state);
 	if (keptCost > 0) {
-		const keptLimit = (atoms.earnedAllTime - atoms.earnedRun) * RUN_BOUND_SLACK + 1e4;
+		const keptLimit = (atoms.earnedAllTime * (1 + FLOAT_DRIFT) - atoms.earnedRun) * RUN_BOUND_SLACK + 1e4;
 		if (keptCost > keptLimit) fail('kept', keptCost, keptLimit, 'Kept generators vs atoms earned before this run');
 	}
 
@@ -488,7 +494,7 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 		if (growth > growthLimit) fail('growth', growth, growthLimit, 'Atoms gained since the previous submission');
 		/** Within a run the kept generators only ever stay the same, so a rising cost means the client added to them. */
 		if (typeof previousSnapshot.keptCost === 'number') {
-			const keptGrowthLimit = previousSnapshot.keptCost * (1 + 1e-9) + 1;
+			const keptGrowthLimit = previousSnapshot.keptCost * (1 + FLOAT_DRIFT) + 1;
 			if (keptCost > keptGrowthLimit) fail('kept', keptCost, keptGrowthLimit, 'Kept generators vs the previous submission');
 		}
 	}

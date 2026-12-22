@@ -1383,6 +1383,25 @@ describe('kept generators', () => {
 		expect(audit(unrecorded).issues).toContain('spending');
 	});
 
+	test('a bank too large for a float to show what was spent is not refused, spending it could show still is', () => {
+		const huge = (entry: Capture) => {
+			const copy = structuredClone(entry);
+			Object.assign(atomsOf(copy.state), { amount: 3.7354e100, earnedAllTime: 3.7354e100, earnedRun: 3.7354e100 });
+			return copy;
+		};
+		expect(runSpending(lateRun().state)).toBeGreaterThan(1e5);
+		expect(audit(huge(lateRun())).issues).not.toContain('spending');
+		expect(keptSpending(retained(lateRun()).state)).toBeGreaterThan(1e5);
+		expect(audit(huge(retained(lateRun()))).issues).not.toContain('kept');
+
+		const forged = huge(lateRun());
+		forged.state.generators.blackHole = { count: 1500, level: 15, unlocked: true };
+		expect(audit(forged).issues).toContain('spending');
+		forged.state.keptGenerators = { blackHole: 1500 };
+		forged.state.upgrades.push(MATTER);
+		expect(audit(forged).issues).toContain('kept');
+	});
+
 	test('a run that keeps its generators passes end to end', () => {
 		let nowMs = 0;
 		gameManager.clock = () => nowMs;
