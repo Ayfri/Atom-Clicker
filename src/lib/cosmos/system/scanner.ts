@@ -40,6 +40,8 @@ type Float = ReturnType<typeof uniform<'float'>>;
 
 interface Beam {
 	angle: Float;
+	/** Where the beam starts, in shares of its radius. */
+	from: Float;
 	mesh: Mesh;
 	start: number;
 }
@@ -51,7 +53,7 @@ interface Ping {
 }
 
 /**
- * The colony's scanner: a beam turns from the ship emitter (pass 1) or the world (pass 2), a detected body is a bearing, a located one a
+ * The colony's scanner: a beam turns from the ship emitter (pass 1, while the ship is parked there) or the world, a detected body is a bearing, a located one a
  * silhouette. Idle once every body is surveyed.
  * @see GalaxyManager.signals
  */
@@ -227,13 +229,18 @@ export class Scanner {
 		this.#active = busy;
 	}
 
-	/** Pass 1 turns around the ship's parking spot by the colony world (its beam leaves the dish), pass 2 around the world, both following it as it orbits. */
+	/**
+	 * Both passes follow the colony world as it orbits. Pass 1 leaves the dish of the parked ship and the world once the ship is gone: from the
+	 * ship's new place the beam would no longer cross the bodies when they are detected.
+	 */
 	#aim() {
 		const { colony } = this.#bodies;
 		const world = this.#bodies.positionOf(colony);
-		parkingSpot(world, this.#bodies.radiusOf(colony), this.#origins[0]);
+		if (this.#dish) parkingSpot(world, this.#bodies.radiusOf(colony), this.#origins[0]);
+		else this.#origins[0].copy(world);
 		this.#origins[1].copy(world);
 		this.#beams[0].mesh.position.copy(this.#dish ?? this.#origins[0]);
+		this.#beams[0].from.value = this.#dish ? 0 : (WORLD_START * this.#bodies.looks[colony].radius) / this.#radii[0];
 		this.#beams[1].mesh.position.copy(world);
 	}
 

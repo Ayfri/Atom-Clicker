@@ -50,7 +50,8 @@ function tube(radius: number) {
 
 /**
  * A scan beam `radius` long turning around the vertical axis: a flat cone clamped to `SPREAD` of its range and `THIN_PX` on screen, with
- * rings and lines antialiased by derivative and a scanline (none with `still`). `angle` and `pixel` are written every frame.
+ * rings and lines antialiased by derivative and a scanline (none with `still`). `angle` and `pixel` are written every frame,
+ * `start` (a share of the range) when the beam changes origin.
  * @see Scanner
  */
 export function scanBeam(radius: number, still: boolean, { from, mouth }: BeamStart, pixel: Float) {
@@ -65,15 +66,15 @@ export function scanBeam(radius: number, still: boolean, { from, mouth }: BeamSt
 	const wide = px.mul(THIN_PX).max(mouth).min(tall);
 	material.positionNode = center.add(vec3(along.z.negate(), 0, along.x).mul(cos(turn).mul(wide))).add(vec3(0, sin(turn).mul(tall), 0));
 	material.colorNode = color(SIGNAL);
-	const start = from / radius;
+	const start: Float = uniform(from / radius);
 	const rings = gridLine(range.mul(RINGS));
 	const lines = gridLine(shape.y.mul(LENGTH_LINES));
 	const scanline = oneMinus(smoothstep(0, 0.05, range.sub(fract(time.mul(0.22))).abs())).mul(still ? 0 : 0.35);
 	/** A sharp start, softened over a pixel, then a curved fade to nothing at the far end: half way out it is down to 18%, a straight fade read as solid until the last fifth. */
-	const ends = smoothstep(start, start + 1e-3, range).mul(oneMinus(range.sub(start).div(1 - start).clamp(0, 1)).pow(2.5));
+	const ends = smoothstep(start, start.add(1e-3), range).mul(oneMinus(range.sub(start).div(oneMinus(start)).clamp(0, 1)).pow(2.5));
 	material.opacityNode = rings.max(lines).mul(0.13).add(0.18).add(scanline.mul(0.35)).mul(ends);
 	const mesh = new Mesh(tube(radius), material);
 	mesh.frustumCulled = false;
 	mesh.visible = false;
-	return { angle, mesh };
+	return { angle, from: start, mesh };
 }

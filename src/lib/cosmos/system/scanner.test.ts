@@ -58,17 +58,16 @@ describe('Scanner', () => {
 		expect(radius).toBeLessThan(bodies.reach);
 	});
 
-	test('pass 1 turns around the ship parked by the colony world from its emitter dish, pass 2 around the world, and both follow it as it orbits', () => {
+	test('pass 1 leaves the dish of the ship parked by the colony world, or the world once the ship is gone, pass 2 the world, and both follow it as it orbits', () => {
 		const { bodies, scanner } = built({ beams: [START, START], starts: [START, START] });
 		const { beams } = parts(scanner);
-		const parked = new Vector3();
 		for (const time of [0, 90]) {
 			bodies.place(time);
 			scanner.update(at(START), camera, 600, false, null);
-			expect(beams[0].position.distanceTo(parkingSpot(bodies.positionOf(system.colony), bodies.radiusOf(system.colony), parked))).toBeLessThan(1e-9);
+			expect(beams[0].position.distanceTo(bodies.positionOf(system.colony))).toBeLessThan(1e-9);
 			expect(beams[1].position.distanceTo(bodies.positionOf(system.colony))).toBeLessThan(1e-9);
 		}
-		const dish = parked.clone().add(new Vector3(0, 0.3, 0));
+		const dish = parkingSpot(bodies.positionOf(system.colony), bodies.radiusOf(system.colony), new Vector3()).add(new Vector3(0, 0.3, 0));
 		scanner.update(at(START), camera, 600, false, dish);
 		expect(beams[0].position.distanceTo(dish)).toBeLessThan(1e-9);
 	});
