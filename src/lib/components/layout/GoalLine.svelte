@@ -32,7 +32,12 @@
 
 	let { placement = 'page' }: Props = $props();
 
-	let shown = $state.raw<{ goal: Goal; step: GoalStep } | null>(null);
+	/** The goal is read once per game tick, and the bar takes as long to glide to its new share. */
+	const TICK_MS = 1000;
+	/** A smaller share of the bar is under a pixel on a phone: not worth keeping the compositor busy. */
+	const VISIBLE_SHARE = 0.002;
+
+	let shown = $state.raw<{ glideMs: number; goal: Goal; share: number; step: GoalStep } | null>(null);
 	let label = $state<HTMLElement>();
 
 	/** The realms' line is hidden by the Table and, with no room for it on desktop, by the Cosmos, which shows its own. The Cosmos line also hides under the map and the Table. */
@@ -56,7 +61,9 @@
 			const goal = currentGoal();
 			const step = goal.step();
 			perfTracker.track('goals:evaluate', start);
-			return { goal, step };
+			const share = step.progress ? clamp(fraction(step.progress), 0, 1) : 0;
+			const moved = share - (shown?.goal.id === goal.id ? shown.share : 0);
+			return { glideMs: Math.abs(moved) < VISIBLE_SHARE ? 0 : moved < 0 ? 200 : TICK_MS, goal, share, step };
 		});
 	});
 
@@ -86,9 +93,10 @@
 		realmManager.selectRealm(place.realm);
 	}
 
+	/** A timer aims where it will be at the next tick, so the gliding bar is on time and full when it ends. */
 	function fraction(progress: GoalProgress) {
 		if ('share' in progress) return progress.share;
-		if ('leftMs' in progress) return progress.totalMs > 0 ? 1 - progress.leftMs / progress.totalMs : 0;
+		if ('leftMs' in progress) return progress.totalMs > 0 ? 1 - (progress.leftMs - TICK_MS) / progress.totalMs : 0;
 		return progress.target > 0 ? progress.current / progress.target : 0;
 	}
 
@@ -130,11 +138,11 @@
 			class={['pointer-events-none absolute inset-x-0 overflow-hidden bg-white/10', placement === 'page' && mobile.current ? 'top-0 h-px' : 'bottom-0 h-0.5']}
 			aria-hidden="true"
 		>
-			<!-- It moves once a second, so a transition would only restart. -->
 			<span
-				class="block h-full origin-left bg-accent-400"
+				class="block h-full origin-left [transform:scaleX(var(--share))] bg-accent-400 transition-transform ease-linear motion-reduce:transition-none starting:[transform:scaleX(0)]"
+				style:--share={shown?.share}
 				style:background-color={color}
-				style:transform="scaleX({clamp(fraction(progress), 0, 1)})"
+				style:transition-duration="{shown?.glideMs}ms"
 			></span>
 		</span>
 	{/if}
