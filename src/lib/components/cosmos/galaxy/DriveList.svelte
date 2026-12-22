@@ -10,41 +10,38 @@
 </script>
 
 <section
-	class="flex shrink-0 flex-col gap-1 pb-2"
+	class="flex shrink-0 flex-col gap-1"
 	aria-labelledby="drives-title"
 >
-	<div class="flex items-baseline justify-between gap-2 px-3">
-		<h3
-			id="drives-title"
-			class="text-sm font-semibold text-white"
-		>
-			Drives
-		</h3>
-		<p class="truncate text-[11px] text-white/50">How far and how fast the ship flies</p>
-	</div>
+	<h3
+		id="drives-title"
+		class="text-[11px] font-semibold tracking-[0.14em] text-white/50 uppercase"
+	>
+		Drives
+	</h3>
 
 	{#each DRIVE_IDS as id (id)}
 		{const drive = $derived(DRIVES[id])}
+		{const flying = $derived(galaxyManager.drive === drive)}
 		{const owned = $derived(drive.price === null || galaxyManager.drives.includes(id))}
-		<div class="flex min-h-11 items-center gap-3 px-3">
+		{const speed = $derived(DRIVES.orion.msPerLy / drive.msPerLy)}
+		<div class={['flex items-center gap-3', owned ? 'min-h-9' : 'min-h-14 rounded-lg bg-white/5 px-3 py-1.5']}>
+			<Rocket
+				class="shrink-0 {flying ? 'text-cosmos-workshop' : 'text-white/40'}"
+				aria-hidden="true"
+				size={16}
+			/>
 			<span class="flex min-w-0 flex-1 flex-col">
-				<span class="flex items-center gap-1.5 truncate text-sm text-white/80">
-					<Rocket
-						class="shrink-0 text-cosmos-workshop"
-						aria-hidden="true"
-						size={13}
-					/>
-					{drive.name}
-				</span>
-				<span class="text-[11px] text-white/50">{drive.title} · reach {drive.reach} ly</span>
+				<span class="truncate text-sm {owned && !flying ? 'text-white/60' : 'font-semibold text-white'}">{drive.name}</span>
+				<span class="text-[11px] text-white/60 tabular-nums">Reach {drive.reach} ly{speed > 1 ? `, ${speed}x faster` : ''}</span>
 			</span>
 			{#if owned}
-				<span class="flex items-center gap-1 text-xs font-semibold text-cosmos-reticle">
+				<span class="flex items-center gap-1 text-xs font-semibold {flying ? 'text-cosmos-reticle' : 'text-white/50'}">
 					<Check
 						aria-hidden="true"
 						size={14}
 					/>
-					{galaxyManager.drive === drive ? 'Flying' : 'Owned'}
+					{flying ? 'Flying' : 'Owned'}
 				</span>
 			{:else if !fuelled}
 				<span class="text-right text-xs text-white/70">Survey a gas giant<br /><span class="text-[11px] text-white/50">for its helium 3</span></span>

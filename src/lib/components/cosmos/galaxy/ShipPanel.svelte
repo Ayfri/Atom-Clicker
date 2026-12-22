@@ -28,7 +28,7 @@
 	import { flightBar } from '#components/cosmos/galaxy/flightBar.js';
 	import ShieldList from '#components/cosmos/galaxy/ShieldList.svelte';
 	import Value from '#components/ui/Value.svelte';
-	import { Antenna, Atom, BatteryCharging, BedDouble, Check, Clock, Cpu, Crosshair, Disc, Flame, Hammer, HeartPulse, Lock, Map as MapIcon, Network, Radiation, Shield, ShieldHalf, Telescope, Thermometer, X, Zap } from '@lucide/svelte';
+	import { Antenna, Atom, BatteryCharging, BedDouble, Clock, Cpu, Crosshair, Disc, Flame, Hammer, HeartPulse, Map as MapIcon, Network, Radiation, Shield, ShieldHalf, Telescope, Thermometer, X, Zap } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -70,7 +70,7 @@
 	/** A hold pays nothing for this long, so the start of a scroll on a phone costs nothing: the browser cancels the pointer first. */
 	const HOLD_DELAY_MS = 150;
 	const NOTICE_MS = 1800;
-	const ICONS: Record<PartId, typeof Check> = {
+	const ICONS: Record<PartId, typeof Antenna> = {
 		antenna: Antenna,
 		battery: BatteryCharging,
 		cabin: BedDouble,
@@ -95,14 +95,13 @@
 	let frame = 0;
 	let hold: Press | null = null;
 	let last = 0;
-	let list: HTMLElement;
 	let noticeTimer = 0;
 
 	/** The part a hold or a short press is paying right now, for the pressed row and its glowing gauge edge. */
 	let building = $state<PaidPartId | null>(null);
 	/** Why a part took no more payment, shown in its row for a moment. */
 	let notice = $state.raw<{ id: PaidPartId; text: string } | null>(null);
-	/** The part that just reached 100 %: its built row plays the completion pop once. */
+	/** The part that just reached 100 %: its icon in the header plays the completion pop once. */
 	let popped = $state<PartId | null>(null);
 
 	/** Over a star system the scene is not the Solar System's, which is where the stars are measured from. */
@@ -128,8 +127,8 @@
 		}),
 	);
 	const builtCount = $derived(lines.filter(line => line.state === 'built').length);
-	const firstOpen = $derived(lines.find(line => line.state === 'open')?.id);
-	const overall = $derived(PART_IDS.reduce((sum, id) => sum + galaxyManager.progress[id], 0) / PART_IDS.length);
+	const locked = $derived(lines.filter(line => line.state === 'locked'));
+	const open = $derived(lines.filter(line => line.state === 'open'));
 	/** The hint only shows until the first payment, any part with a paid amount means the player found the gesture. */
 	const showHint = $derived(Object.keys(galaxyManager.parts).length === 0);
 	const flight = $derived(galaxyManager.flight);
@@ -142,8 +141,6 @@
 	const shortest = $derived(flightLabel(Math.min(...galaxyManager.reachable.map(id => galaxyManager.flightTime(id)))));
 
 	onMount(() => {
-		/** The list is the offset parent of its rows, so a row's `offsetTop` is its place in the scrolled content. */
-		list.scrollTop = list.querySelector<HTMLElement>('[data-first-open]')?.offsetTop ?? 0;
 		return () => {
 			hold = null;
 			chunks.clear();
@@ -157,11 +154,6 @@
 
 	const pop: Attachment<HTMLElement> = node => {
 		if (!prefersReducedMotion.current) node.animate([{ opacity: 0, transform: 'scale(0.3)' }, { offset: 0.6, opacity: 1, transform: 'scale(1.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 450, easing: 'ease-out' });
-	};
-
-	/** A light flash over the row, which is transparent without it. */
-	const flash: Attachment<HTMLElement> = node => {
-		if (!prefersReducedMotion.current) node.animate([{ opacity: 0.9 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });
 	};
 
 	/** A part that takes no more payment says why in its row, and the row shakes. */
@@ -286,11 +278,11 @@
 {/snippet}
 
 <!-- Same shell as the object panel. Only the list scrolls, so the header with the close button and the destination stay in reach on a small phone. -->
-<article class="flex min-h-0 flex-col gap-2 overflow-hidden rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
+<article class="flex min-h-0 flex-col gap-3 overflow-hidden rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
 	<header class="flex shrink-0 items-start gap-2">
 		<div class="min-w-0 flex-1">
 			<h2 class="text-xl font-bold">{galaxyManager.drive.name}</h2>
-			<p class="text-xs text-white/50">{galaxyManager.drive.title} · reach {galaxyManager.drive.reach} ly</p>
+			<p class="text-xs text-white/50 tabular-nums">{galaxyManager.shipReady ? `${galaxyManager.drive.title} · reach ${galaxyManager.drive.reach} ly` : `${builtCount} / ${PART_IDS.length} parts built`}</p>
 		</div>
 		<button
 			class="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-white/50 transition-colors hover:bg-white/10 hover:text-white"
@@ -301,29 +293,43 @@
 		</button>
 	</header>
 
-	<div class="flex shrink-0 items-center gap-3">
-		{#if gameManager.features[FeatureTypes.SYSTEM_AUTOPILOT]}
-			<!-- The ship has long been finished by then, its full bar gives way. -->
-			<div class="flex-1"><AutopilotToggles /></div>
-		{:else}
-			<span
-				class="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10"
-				aria-hidden="true"
-			>
-				<span
-					class={['block h-full origin-left', galaxyManager.shipReady ? 'bg-cosmos-reticle' : 'bg-cosmos-workshop']}
-					style:transform="scaleX({overall})"
-				></span>
-			</span>
-		{/if}
-		<span class={['shrink-0 text-xs font-semibold tabular-nums', galaxyManager.shipReady ? 'text-cosmos-reticle' : 'text-white/60']}>
-			{galaxyManager.shipReady ? 'Ready' : `${builtCount} / ${PART_IDS.length} parts`}
-		</span>
-	</div>
+	{#if gameManager.features[FeatureTypes.SYSTEM_AUTOPILOT]}
+		<div class="shrink-0"><AutopilotToggles /></div>
+	{:else if !galaxyManager.shipReady}
+		<!-- The whole ship at a glance, so the list below only holds what is left to build. -->
+		<ul class="grid shrink-0 grid-cols-17 pb-1">
+			{#each lines as line (line.id)}
+				{const Icon = $derived(ICONS[line.id])}
+				<li
+					class={['flex flex-col items-center gap-1.5', { built: 'text-cosmos-reticle', locked: 'text-white/25', open: 'text-cosmos-workshop' }[line.state]]}
+					title={line.name}
+				>
+					<span
+						class="inline-flex"
+						{@attach popped === line.id ? pop : undefined}
+					>
+						<Icon
+							aria-hidden="true"
+							size={14}
+						/>
+					</span>
+					<span
+						class="h-0.5 w-3/4 overflow-hidden rounded-full bg-white/10"
+						aria-hidden="true"
+					>
+						<span
+							class="block h-full origin-left bg-current"
+							style:transform="scaleX({line.fraction})"
+						></span>
+					</span>
+					<span class="sr-only">{line.name}, {{ built: 'built', locked: 'locked', open: 'to build' }[line.state]}</span>
+				</li>
+			{/each}
+		</ul>
+	{/if}
 
 	<div
-		bind:this={list}
-		class="custom-scrollbar relative flex min-h-0 flex-col gap-1 overflow-x-hidden overflow-y-auto overscroll-contain pr-1"
+		class={['custom-scrollbar flex min-h-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pr-1', galaxyManager.shipReady ? 'gap-4' : 'gap-1']}
 	>
 		{#if galaxyManager.shipReady}
 			<!-- In the scrolled part: above it, a small phone has no room left for the drives. -->
@@ -331,49 +337,11 @@
 			<DriveList />
 			<ShieldList />
 		{/if}
-		{#each lines as line (line.id)}
+		{#each open as line (line.id)}
 			{const Icon = $derived(ICONS[line.id])}
-			{#if line.state === 'built'}
-				<div class="relative flex min-h-9 shrink-0 items-center gap-2 overflow-hidden rounded-lg px-3">
-					{#if popped === line.id}
-						<span
-							class="pointer-events-none absolute inset-0 bg-cosmos-reticle/25 opacity-0"
-							{@attach flash}
-							aria-hidden="true"
-						></span>
-					{/if}
-					<Icon
-						class="shrink-0 text-white/40"
-						aria-hidden="true"
-						size={14}
-					/>
-					<span class="min-w-0 flex-1 truncate text-sm text-white/60">{line.name}</span>
-					<span
-						class="inline-flex shrink-0 text-cosmos-reticle"
-						{@attach popped === line.id ? pop : undefined}
-					>
-						<Check
-							aria-hidden="true"
-							size={16}
-						/>
-					</span>
-					<span class="sr-only">ready</span>
-				</div>
-			{:else if line.state === 'locked'}
-				<div class="flex min-h-9 shrink-0 items-center gap-2 px-3">
-					<Lock
-						class="shrink-0 text-white/30"
-						aria-hidden="true"
-						size={14}
-					/>
-					<span class="min-w-0 flex-1 truncate text-sm text-white/40">{line.name}</span>
-					<span class="shrink-0 whitespace-nowrap font-mono text-xs text-white/70">{line.status}</span>
-					{@render chips(line.missing)}
-				</div>
-			{:else if line.id === 'charts'}
+			{#if line.id === 'charts'}
 				<button
 					class="relative isolate flex min-h-14 w-full shrink-0 cursor-pointer touch-pan-y items-center gap-3 overflow-hidden rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-left select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white enabled:hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60 motion-safe:enabled:active:scale-[0.98]"
-					data-first-open={firstOpen === 'charts' ? '' : undefined}
 					data-hint="ship-charts"
 					disabled={abroad}
 					onclick={onChart}
@@ -407,7 +375,6 @@
 				<button
 					class="group relative isolate flex min-h-14 w-full shrink-0 cursor-pointer touch-pan-y items-center gap-3 overflow-hidden rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-left select-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-safe:active:scale-[0.98] motion-safe:data-building:scale-[0.98]"
 					data-building={building === id ? '' : undefined}
-					data-first-open={id === firstOpen ? '' : undefined}
 					onblur={() => cancel(id)}
 					onkeydown={event => keyPress(event, id)}
 					onkeyup={event => (event.key === ' ' || event.key === 'Enter') && release(id)}
@@ -463,6 +430,22 @@
 				</button>
 			{/if}
 		{/each}
+		{#if locked.length}
+			<h3 class="pt-2 text-[11px] font-semibold tracking-[0.14em] text-white/50 uppercase">Locked</h3>
+			{#each locked as line (line.id)}
+				{const Icon = $derived(ICONS[line.id])}
+				<div class="flex min-h-7 shrink-0 items-center gap-3 text-white/45">
+					<Icon
+						class="shrink-0"
+						aria-hidden="true"
+						size={14}
+					/>
+					<span class="min-w-0 flex-1 truncate text-sm">{line.name}</span>
+					<span class="shrink-0 text-xs whitespace-nowrap text-white/60">{line.status}</span>
+					{@render chips(line.missing)}
+				</div>
+			{/each}
+		{/if}
 	</div>
 
 	<!-- The hint sits under the list: it goes away on the first payment, and above the list its absence would move the row being pressed. -->
