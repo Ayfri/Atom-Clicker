@@ -1,8 +1,5 @@
 <script lang="ts">
 	import { dev } from '$app/env';
-	import { CurrenciesTypes } from '#data/currencies.js';
-	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
-	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
@@ -11,12 +8,10 @@
 	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
 	import type { CosmosQuality } from '#lib/cosmos/sceneStage.svelte.js';
 	import type { SystemScene } from '#lib/cosmos/system/SystemScene.svelte.js';
-	import { formatNumber } from '#lib/utils.js';
 	import { mobile } from '#stores/ui.svelte.js';
 	import HudButton, { type HudButtonProps } from '#components/cosmos/HudButton.svelte';
-	import { rateFlash } from '#components/cosmos/transitions.js';
+	import StarlightBalance from '#components/cosmos/StarlightBalance.svelte';
 	import GoalLine from '#components/layout/GoalLine.svelte';
-	import Currency from '#components/ui/Currency.svelte';
 	import Switch from '#components/ui/Switch.svelte';
 	import { Contrast, FlaskRound, Gauge, List, Map as MapIcon, Orbit, Rocket, Settings2 } from '@lucide/svelte';
 	import { fly } from 'svelte/transition';
@@ -34,8 +29,6 @@
 	}
 
 	let { bodiesOpen = $bindable(), mapOpen, onMap, quality = $bindable(), scene, settingsOpen = $bindable(), shipOpen, skyOpen = $bindable(), view }: Props = $props();
-
-	const starlight = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT));
 </script>
 
 {#snippet setting(Icon: HudButtonProps['icon'], label: string, checked: boolean, onchange: (on: boolean) => void)}
@@ -61,30 +54,10 @@
 	in:fly|global={{ delay: 450, duration: 400, y: -12 }}
 >
 	{#if dev && view}
-		<p class="font-mono text-[10px] text-white/35 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">{view.stage.backend} · {view.stage.fps} fps</p>
+		<!-- A phone shows the system's name there. -->
+		<p class={['font-mono text-[10px] text-white/35 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]', !scene && 'max-sm:hidden']}>{view.stage.backend} · {view.stage.fps} fps</p>
 	{/if}
-	<div
-		class="order-last flex w-full flex-col items-center text-center [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:absolute sm:inset-x-0 sm:top-0 sm:order-none sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]"
-		data-hud-obstacle
-	>
-		<p class="flex items-center gap-2.5 text-3xl font-black tabular-nums text-cosmos-starlight sm:text-4xl [text-shadow:0_1px_3px_rgb(0_0_0/0.8),0_0_24px_rgb(207_232_255/0.35)]">
-			<Currency
-				class="shrink-0 max-sm:size-7"
-				name={CurrenciesTypes.STARLIGHT}
-				size={32}
-			/>
-			{formatNumber(starlight)}
-		</p>
-		<span class="text-[11px] font-bold uppercase tracking-[0.3em] text-white/50">Starlight</span>
-		{#key cosmosManager.starlightPerSecond}
-			<p
-				class="font-mono text-lg font-bold tabular-nums text-white/50"
-				in:rateFlash
-			>
-				+{formatNumber(cosmosManager.starlightPerSecond)}<span class="text-sm">/s</span>
-			</p>
-		{/key}
-	</div>
+	<StarlightBalance class="order-last w-full sm:absolute sm:inset-x-0 sm:top-0 sm:order-none sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]" />
 	<!-- Before the buttons in the markup, so their settings menu stays above it. Phones show the dock row instead. -->
 	{#if view && !mobile.current && gameManager.settings.gameplay.goalLine}
 		<GoalLine placement="cosmos" />

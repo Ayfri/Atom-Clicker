@@ -185,6 +185,8 @@ export const COLONY_PIECE_MS = 4 * 60_000;
 /** The shortest trip. The audit reads the live value to bound how fast a system is surveyed, so it never goes up. */
 export const MOON_TRIP_MS = 60_000;
 export const TRIP_MAX_MS = 12 * 60_000;
+/** A measure costs a lot of Starlight, holding keeps a stray tap from paying it. */
+export const MEASURE_HOLD_MS = 3_000;
 /** Only paces the gesture: the audit bounds surveys by the trips. */
 export const SURVEY_HOLD_MS = 3_000;
 const TRIP_BASE_MS = 90_000;

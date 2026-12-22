@@ -26,10 +26,12 @@
 <script lang="ts">
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { STAR_KINDS } from '#data/stars.js';
-	import { COLONY_PIECES, flightLabel } from '#data/starship.js';
+	import { COLONY_PIECES, flightLabel, MEASURE_HOLD_MS } from '#data/starship.js';
+	import { Hold } from '#helpers/Hold.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
+	import FillLine from '#components/cosmos/FillLine.svelte';
 	import Value from '#components/ui/Value.svelte';
 	import { X } from '@lucide/svelte';
 
@@ -53,6 +55,13 @@
 		].join(' · '),
 	);
 
+	const hold = new Hold(MEASURE_HOLD_MS, () => galaxyManager.measure(starId));
+	/** The sheet stays mounted from one star to the next: a hold started on the last one must not pay for this one. */
+	$effect(() => {
+		void starId;
+		return hold.stop;
+	});
+
 	function launch() {
 		perfTracker.action('galaxy:launch');
 		galaxyManager.launch(starId, gameManager.clock());
@@ -68,13 +77,20 @@
 		{#if galaxyManager.measurable(starId)}
 			{const price = $derived(galaxyManager.chartPrice(starId))}
 			<button
-				class="-mt-1.5 flex min-h-11 flex-col items-center justify-center rounded-lg bg-cosmos-reticle px-4 leading-tight font-semibold text-cosmos-sky transition-colors hover:bg-cosmos-reticle/80 disabled:cursor-not-allowed disabled:opacity-40"
+				class="relative -mt-1.5 flex min-h-11 min-w-38 shrink-0 touch-none flex-col items-center justify-center overflow-hidden rounded-lg bg-cosmos-reticle px-3 leading-tight font-semibold text-cosmos-sky transition-colors select-none hover:bg-cosmos-reticle/80 disabled:cursor-not-allowed disabled:opacity-40"
 				data-hint="map-measure"
 				disabled={currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) < price}
-				onclick={() => galaxyManager.measure(starId)}
 				type="button"
+				{...hold.events}
 			>
-				Measure
+				{#if hold.active}
+					<FillLine
+						color="var(--color-cosmos-sky)"
+						duration={MEASURE_HOLD_MS}
+						full
+					/>
+				{/if}
+				{hold.active ? 'Measuring…' : 'Hold to measure'}
 				<!-- The pale Starlight icon vanishes on the reticle cyan, black matches the label. -->
 				<Value
 					class="text-[10px] font-medium"

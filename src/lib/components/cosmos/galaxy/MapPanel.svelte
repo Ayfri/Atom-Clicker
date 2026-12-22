@@ -11,6 +11,7 @@
 	import { ui } from '#stores/ui.svelte.js';
 	import FlightPanel from '#components/cosmos/galaxy/FlightPanel.svelte';
 	import StarSheet, { blocker } from '#components/cosmos/galaxy/StarSheet.svelte';
+	import StarlightBalance from '#components/cosmos/StarlightBalance.svelte';
 	import { X } from '@lucide/svelte';
 	import { untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
@@ -289,6 +290,11 @@
 				</ul>
 			{/if}
 		</div>
+		<!-- Where the Cosmos shows it, whose header is hidden under the map. -->
+		<StarlightBalance
+			class="max-sm:items-end sm:absolute sm:inset-x-0 sm:top-0 sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]"
+			compact
+		/>
 		<button
 			class="pointer-events-auto -mt-1 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-white/60 transition-colors hover:bg-white/10 hover:text-white"
 			aria-label="Close the map"
