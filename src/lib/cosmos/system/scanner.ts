@@ -16,7 +16,7 @@ import { type GeneratedSystem, passOf } from '#data/systems.js';
 import { TURN, wrap } from '#helpers/kepler.js';
 import type { GalaxyScan } from '#lib/types/game.js';
 import { fresnel } from '../shading.js';
-import { type BeamStart, scanBeam } from './scanBeam.js';
+import { type BeamStart, beamSpread, scanBeam } from './scanBeam.js';
 import { type Extent, extentAt, ScanTracks } from './scanTracks.js';
 import { parkingSpot, type RouteClock } from './shipRoute.js';
 import type { SystemBodies } from './systemBodies.js';
@@ -43,6 +43,7 @@ interface Beam {
 	/** Where the beam starts, in shares of its radius. */
 	from: Float;
 	mesh: Mesh;
+	spread: Float;
 	start: number;
 }
 
@@ -197,10 +198,11 @@ export class Scanner {
 		const viewHeight = 2 * Math.tan(MathUtils.degToRad(camera.fov) / 2);
 		this.#pixel.value = viewHeight / height;
 		let busy = false;
-		for (const beam of this.#beams) {
+		for (const [pass, beam] of this.#beams.entries()) {
 			if (!beam.mesh.visible) continue;
 			busy = true;
 			if (!this.#still) beam.angle.value = beamAngle(beam.start, now);
+			beam.spread.value = beamSpread(beam.mesh.position, beam.angle.value, this.#radii[pass], camera.position, this.#pixel.value);
 		}
 		this.#tracks.begin(camera, height);
 		for (const index of this.detected) {
