@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { CHROMATIC_UPGRADES } from '#data/chromatic.js';
 import { CurrenciesTypes } from '#data/currencies.js';
-import { TOP_RODS } from '#data/rods.js';
+import { reactorCeiling, TOP_RODS } from '#data/rods.js';
 import { SHIELD_HOLD_MS, SHIELDS } from '#data/starship.js';
+import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -101,16 +103,29 @@ describe('the hold', () => {
 		for (let i = 1; i < inserts.length; i++) expect(inserts[i] - inserts[i - 1]).toBeGreaterThan(3);
 	});
 
-	test('keeps the line for the whole minute then stops fuelling, and never Ionizes', () => {
+	test('keeps the line past the minute an Ionize needs, and never Ionizes', () => {
 		electrons(1_000_000);
 		for (let second = 0; second <= IONIZE_HOLD_SECONDS; second++) tick();
 		expect(radiationManager.ionizeReady).toBe(true);
 		expect(gameManager.totalIonizesAllTime).toBe(0);
 
-		const spent = gameManager.electrons;
-		for (let second = 0; second < 30; second++) tick();
-		expect(gameManager.electrons).toBe(spent);
+		for (let second = 0; second < 5 * IONIZE_HOLD_SECONDS; second++) {
+			tick();
+			expect(radiationManager.currentCpm).toBeGreaterThanOrEqual(radiationManager.ionizeCpm);
+		}
 		expect(gameManager.totalIonizesAllTime).toBe(0);
+	});
+
+	test('holds the ceiling of the fitted rods once the line is out of their reach for good', () => {
+		electrons(1e9);
+		radiationManager.ionizes = 1000;
+		tick();
+		expect(radiationManager.mass).toBe(0);
+
+		radiationManager.upgradeLevels = { coolant_pumps: 20, fusion_ignition: 10 };
+		chromaticManager.upgradeLevels = { blue_coolant: CHROMATIC_UPGRADES.blue_coolant.maxLevel };
+		for (let second = 0; second < 30; second++) tick();
+		expect(radiationManager.currentCpm).toBeCloseTo(reactorCeiling(radiationManager.rods));
 	});
 
 	test('an Ionize still empties the Electrons and the core, so the next run starts from nothing', () => {

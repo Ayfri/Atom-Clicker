@@ -1,3 +1,4 @@
+import { reactorCeiling } from '#data/rods.js';
 import { SHIELDS } from '#data/starship.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import type { GameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -12,19 +13,22 @@ const HOLD_MARGIN = 1.03;
 /** Fuel is added up to this far over the line, so inserts (and the intake burst they replay) come every ~10 s, not every second. */
 const REFUEL_MARGIN = 1.2;
 
-/** The ionization line, or the CPM of the shield under test once the fuel in the core reaches it. */
+/**
+ * The ionization line, or the CPM of the shield under test once the fuel in the core reaches it. The line outgrows the best rods after
+ * 153 Ionizes: past what the fitted rods can ever reach, the target is their ceiling, so the reactor keeps running.
+ */
 export function reactorTarget(): number {
-	const line = radiationManager.ionizeCpm;
+	const line = Math.min(radiationManager.ionizeCpm, reactorCeiling(radiationManager.rods));
 	const id = galaxyManager.testing;
 	if (id === undefined) return line;
 	const { cpm } = SHIELDS[id];
 	return radiationManager.cpmFor(radiationManager.mass, 1) >= cpm ? Math.max(line, cpm) : line;
 }
 
-/** Keeps the core on `reactorTarget()`, refueling only when the next tick would drop under it. Never Ionizes nor keeps Electrons past one. */
+/** Keeps the core on `reactorTarget()`, refueling only when the next tick would drop under it. Never Ionizes, and keeps running once an Ionize is ready. */
 export function steerReactor(manager: GameManager) {
 	const target = reactorTarget();
-	if (!radiationManager.unlocked || radiationManager.maxCpm < target || (radiationManager.ionizeReady && target === radiationManager.ionizeCpm)) return;
+	if (!radiationManager.unlocked || radiationManager.maxCpm < target) return;
 
 	const output = 10 * radiationManager.enrichmentBonus;
 	const { mass, massPerElectron } = radiationManager;
