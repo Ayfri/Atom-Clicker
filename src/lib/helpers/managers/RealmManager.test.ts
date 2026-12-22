@@ -43,6 +43,14 @@ describe('cosmosPanel', () => {
 		expect(realmManager.cosmosPanel).toBeNull();
 	});
 
+	test('a hard reset closes the panel and the Table, whose locked view would freeze the new game', () => {
+		openShipPanel();
+		realmManager.tableOpen = true;
+		gameManager.reset();
+		expect(realmManager.cosmosPanel).toBeNull();
+		expect(realmManager.tableOpen).toBe(false);
+	});
+
 	test('survives the Cosmos being opened again and the Table being closed while it is up', () => {
 		openShipPanel();
 		realmManager.cosmosOpen = true;

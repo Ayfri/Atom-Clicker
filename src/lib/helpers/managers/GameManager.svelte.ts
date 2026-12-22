@@ -964,6 +964,7 @@ export class GameManager {
 	}
 
 	reset() {
+		this.beforeLoad();
 		this.resetAll();
 		this.saveIntegrityWarnings = [];
 		this.startDate = this.runStartedAt = Date.now();
