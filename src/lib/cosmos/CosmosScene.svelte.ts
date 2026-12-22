@@ -174,12 +174,14 @@ export class CosmosScene {
 				loadSurfaces(options.live ?? []).finally(() => performance.measure('cosmos:textures', { start })),
 				renderer.init().finally(() => performance.measure('cosmos:device', { start })),
 			]);
+			options.signal.throwIfAborted();
 			const building = performance.now();
 			const built = new CosmosScene(canvas, renderer, options, maps);
 			scene = built;
 			const constructed = performance.now();
 			/** Build and first render are two tasks (one task blocked 1.3 s at 4x throttle), the 1 ms delay queues the render behind the due timers, 0 runs before them. */
 			await new Promise<void>(resolve => setTimeout(resolve, 1));
+			options.signal.throwIfAborted();
 			const compiling = performance.now();
 			await built.#compileHidden();
 			/** Only now: a tab shown again during the compile would start the loop, which draws into the pass target the compile holds. */

@@ -26,6 +26,8 @@ export interface CosmosOptions {
 	realistic: boolean;
 	/** Set when the ship is already built at startup, so its shaders compile with the first frame. */
 	ship?: ShipParts;
+	/** Aborted once the canvas is gone: a scene built late would write the uniforms the one on screen shares. */
+	signal: AbortSignal;
 	/** GPU time of every render pass, for the benchmark. */
 	timestamps?: boolean;
 }

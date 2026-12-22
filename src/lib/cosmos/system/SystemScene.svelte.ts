@@ -52,6 +52,8 @@ interface SystemOptions {
 	shipBody: number;
 	/** The view opens on the ship and follows it, instead of opening on the body it is at. */
 	shipFocus: boolean;
+	/** Aborted once the canvas is gone: a scene built late would write the uniforms the one on screen shares. */
+	signal: AbortSignal;
 	star: string;
 	surveyed: readonly number[];
 	trip: GalaxyTrip | null;
@@ -230,10 +232,12 @@ export class SystemScene {
 		let scene: SystemScene | undefined;
 		try {
 			const [sunMasks, milkyWay] = await Promise.all([loadSurface('sun').catch(() => null), loadSurface('sky').catch(() => null), renderer.init()]);
+			options.signal.throwIfAborted();
 			const built = new SystemScene(canvas, renderer, options, sunMasks, milkyWay);
 			scene = built;
 			/** Splits the build and the first render into two tasks, queueing the render behind the timers that came due. */
 			await new Promise<void>(resolve => setTimeout(resolve, 1));
+			options.signal.throwIfAborted();
 			await built.#compileHidden();
 			/** Only now: a tab shown again during the compile would start the loop, which draws into the pass target the compile holds. */
 			built.stage.listen({

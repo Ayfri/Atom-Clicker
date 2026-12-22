@@ -109,7 +109,8 @@
 		const focus = untrack(() => realmManager.cosmosFocus) ?? getItem(FOCUS_KEY, 'sessionStorage') ?? undefined;
 		untrack(() => (realmManager.cosmosFocus = null));
 		let created: CosmosScene | SystemScene | null = null;
-		let disposed = false;
+		const abort = new AbortController();
+		const { signal } = abort;
 		let uninstall: (() => void) | undefined;
 		(async () => {
 			const tools = dev ? await import('#lib/cosmos/devTools.svelte.js') : null;
@@ -126,9 +127,10 @@
 					orbits: view.orbits ?? true,
 					quality: view.quality,
 					realistic: view.realistic,
+					signal,
 					webgl: tools?.webglSwitch(),
 				});
-				if (disposed) return instance.dispose();
+				if (signal.aborted) return instance.dispose();
 				created = instance;
 				system = instance;
 				cosmosFx.canvas = target;
@@ -155,9 +157,10 @@
 				onZoomOut: zoomToMap,
 				...getJSON<CosmosView>(VIEW_KEY, { orbits: true, realistic: false }),
 				ship,
+				signal,
 				timestamps: dev,
 			});
-			if (disposed) return instance.dispose();
+			if (signal.aborted) return instance.dispose();
 			created = instance;
 			scene = instance;
 			cosmosFx.canvas = target;
@@ -167,13 +170,13 @@
 				tick().then(zoomToMap);
 			});
 		})().catch((error: unknown) => {
-			if (disposed) return;
+			if (signal.aborted) return;
 			failure = error instanceof Error ? error : new Error(String(error));
 			console.error('The 3D view failed to start', error);
 			void reportError(failure);
 		});
 		return () => {
-			disposed = true;
+			abort.abort();
 			uninstall?.();
 			created?.dispose();
 			cosmosFx.canvas = null;
