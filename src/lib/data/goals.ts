@@ -8,6 +8,7 @@ import {
 	colonyStep,
 	cosmosStep,
 	daedalusStep,
+	electronizeStep,
 	elementsStep,
 	familyStep,
 	type GoalPlace,
@@ -31,7 +32,7 @@ import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
-import { ELECTRONS_PROTONS_REQUIRED, PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
+import { PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
 
 export interface Goal {
 	/** Reads only what survives every prestige, so a goal never comes back once passed. */
@@ -53,16 +54,6 @@ const protonizeStep = (): GoalStep =>
 	gameManager.atoms >= PROTONS_ATOMS_REQUIRED ?
 		{ label: 'Protonize now', place: { modal: 'protonise' } }
 	:	{ label: 'Gather Atoms to Protonize', place: ATOM_REALM, progress: { current: gameManager.atoms, currency: CurrenciesTypes.ATOMS, target: PROTONS_ATOMS_REQUIRED } };
-
-/** Protons only come from Protonizing, so the Protonize reset is where to go while they run short. */
-const electronizeStep = (): GoalStep => {
-	if (gameManager.protons >= ELECTRONS_PROTONS_REQUIRED) return { label: 'Electronize now', place: { modal: 'electronize' } };
-	return {
-		label: 'Protonize for more Protons to Electronize',
-		place: gameManager.atoms >= PROTONS_ATOMS_REQUIRED ? { modal: 'protonise' } : ATOM_REALM,
-		progress: { current: gameManager.protons, currency: CurrenciesTypes.PROTONS, target: ELECTRONS_PROTONS_REQUIRED },
-	};
-};
 
 const hasStudy = () => Object.keys(cosmosManager.studies).length > 0 || cosmosManager.studying !== null;
 const FLARE_KINDS = survivableKinds(['flare_1']);

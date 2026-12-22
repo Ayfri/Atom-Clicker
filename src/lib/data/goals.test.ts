@@ -4,6 +4,8 @@ import { CurrenciesTypes } from '#data/currencies.js';
 import { ELEMENT_COUNT, ELEMENTS, zs } from '#data/elements.js';
 import { elementStep, skillStep } from '#data/goalSteps.js';
 import { currentGoal, type Goal, GOALS } from '#data/goals.js';
+import { getRadiationUpgradeCost, RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
+import { RealmTypes } from '#data/realms.js';
 import { SKILL_UPGRADES } from '#data/skillTree.js';
 import { PAID_PART_IDS, PAID_PARTS, SHIELD_HOLD_MS, SHIELD_IDS, SHIELDS, SHIPYARD_ELEMENTS, STAR_CHART_TARGETS } from '#data/starship.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
@@ -199,7 +201,10 @@ describe('Ionize goal', () => {
 
 		radiationManager.mass = 10;
 		radiationManager.setControlRodLevel(1);
-		expect(step()).toMatchObject({ label: expect.stringContaining('cap'), progress: { target: IONIZE_CPM, unit: 'CPM' } });
+		const pumps = getRadiationUpgradeCost(RADIATION_UPGRADES.coolant_pumps, 0);
+		expect(step()).toMatchObject({ label: expect.stringContaining('Electronize for Coolant Pumps'), progress: { currency: CurrenciesTypes.ELECTRONS, target: pumps } });
+		currenciesManager.add(CurrenciesTypes.ELECTRONS, pumps);
+		expect(step()).toMatchObject({ label: expect.stringContaining('Buy Coolant Pumps'), place: { realm: RealmTypes.RADIATION } });
 
 		radiationManager.upgradeLevels = { coolant_pumps: 18 };
 		expect(step()).toMatchObject({ label: expect.stringContaining('past the line'), progress: { target: IONIZE_CPM } });

@@ -4,19 +4,19 @@ import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { ELEMENTS, FAMILIES, zs } from '#data/elements.js';
 import { familyProgress } from '#data/hints.js';
 import { RealmTypes, type RealmType } from '#data/realms.js';
-import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
+import { getRadiationUpgradeCost, RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 import { reactorCeiling, RODS_ELEMENT } from '#data/rods.js';
 import { CHAINS, FORGED_BY, SITES, type SiteId } from '#data/sites.js';
 import { SKILL_UPGRADES } from '#data/skillTree.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import { CHARTS_NEEDED, COLONY_PIECES, DRIVES, flightLeft, hasGasGiant, PAID_PARTS, PART_IDS, SHIELD_HOLD_MS, type ShieldId, SHIELDS } from '#data/starship.js';
-import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager, type SiteStatus } from '#helpers/managers/PeriodicManager.svelte.js';
 import { IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+import { ELECTRONS_PROTONS_REQUIRED, PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
 import type { GalaxyFlight, SkillUpgrade } from '#lib/types/game.js';
 import { formatNumber } from '#lib/utils.js';
 
@@ -61,15 +61,36 @@ export function skillStep(id: string): GoalStep {
 }
 
 /** Blue Coolant sits in the Prism, the next place to go once the reactor's own cap upgrades are maxed. */
-function capStep(target: number): GoalStep {
-	const { coolant_pumps, fusion_ignition } = RADIATION_UPGRADES;
-	const prism =
-		chromaticManager.level('blue_coolant') < CHROMATIC_UPGRADES.blue_coolant.maxLevel &&
-		[coolant_pumps, fusion_ignition].every(({ id, maxLevel }) => radiationManager.getUpgradeEffect(id) >= maxLevel);
+/** Protons only come from Protonizing, so the Protonize reset is where to go while they run short. */
+export function electronizeStep(): GoalStep {
+	if (gameManager.protons >= ELECTRONS_PROTONS_REQUIRED) return { label: 'Electronize now', place: { modal: 'electronize' } };
 	return {
-		label: prism ? `Raise the reactor cap with ${CHROMATIC_UPGRADES.blue_coolant.name} in the Prism` : 'Raise the reactor cap with its upgrades',
-		place: { realm: prism ? RealmTypes.PHOTONS : RealmTypes.RADIATION },
-		progress: { current: radiationManager.maxCpm, target, unit: CPM },
+		label: 'Protonize for more Protons to Electronize',
+		place: gameManager.atoms >= PROTONS_ATOMS_REQUIRED ? { modal: 'protonise' } : { realm: RealmTypes.ATOMS },
+		progress: { current: gameManager.protons, currency: CurrenciesTypes.PROTONS, target: ELECTRONS_PROTONS_REQUIRED },
+	};
+}
+
+/** Names the cheapest upgrade that raises the cap, the other reactor upgrades leave it where it is. With none left to buy, the Prism is the last way up. */
+function capStep(target: number): GoalStep {
+	const [next] = [RADIATION_UPGRADES.coolant_pumps, RADIATION_UPGRADES.fusion_ignition]
+		.map(upgrade => ({ level: radiationManager.getUpgradeEffect(upgrade.id), upgrade }))
+		.filter(({ level, upgrade }) => level < upgrade.maxLevel && radiationManager.ionizes >= (upgrade.ionizes ?? 0))
+		.map(({ level, upgrade }) => ({ cost: getRadiationUpgradeCost(upgrade, level), name: upgrade.name }))
+		.sort((a, b) => a.cost - b.cost);
+	if (!next) {
+		return {
+			label: `Raise the reactor cap with ${CHROMATIC_UPGRADES.blue_coolant.name} in the Prism`,
+			place: { realm: RealmTypes.PHOTONS },
+			progress: { current: radiationManager.maxCpm, target, unit: CPM },
+		};
+	}
+	const { cost, name } = next;
+	const affordable = gameManager.electrons >= cost;
+	return {
+		label: `${affordable ? 'Buy' : 'Electronize for'} ${name} to raise the reactor cap`,
+		place: affordable ? { realm: RealmTypes.RADIATION } : electronizeStep().place,
+		progress: { current: gameManager.electrons, currency: CurrenciesTypes.ELECTRONS, target: cost },
 	};
 }
 
