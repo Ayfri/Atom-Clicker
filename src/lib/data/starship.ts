@@ -269,21 +269,21 @@ export const flightLabel = (ms: number) => {
 
 /** Each price is under a day of its currency's income when a balanced run identifies the part's elements, so the elements pace the ship. */
 export const PAID_PARTS: Record<PaidPartId, PaidPart> = {
-	antenna: { elements: zs('Au'), name: 'High-gain antenna', price: { amount: 28e9, currency: CurrenciesTypes.BLUE_LIGHT } },
-	battery: { elements: zs('Li'), name: 'Battery bank', price: { amount: 3.5e9, currency: CurrenciesTypes.BLUE_LIGHT } },
+	antenna: { elements: zs('Au'), name: 'High-gain antenna', price: { amount: 19e9, currency: CurrenciesTypes.BLUE_LIGHT } },
+	battery: { elements: zs('Li'), name: 'Battery bank', price: { amount: 2.3e9, currency: CurrenciesTypes.BLUE_LIGHT } },
 	cabin: { elements: zs('Fe Ni'), name: 'Crew module', price: { amount: 2e15, currency: CurrenciesTypes.STARLIGHT } },
-	clock: { elements: zs('Cs'), name: 'Atomic clock', price: { amount: 35e9, currency: CurrenciesTypes.RED_LIGHT } },
-	computer: { elements: zs('Si'), name: 'Flight computer', price: { amount: 4e9, currency: CurrenciesTypes.RED_LIGHT } },
+	clock: { elements: zs('Cs'), name: 'Atomic clock', price: { amount: 17.5e9, currency: CurrenciesTypes.RED_LIGHT } },
+	computer: { elements: zs('Si'), name: 'Flight computer', price: { amount: 2e9, currency: CurrenciesTypes.RED_LIGHT } },
 	life: { elements: zs('C N O'), name: 'Life support', price: { amount: 1e9, currency: CurrenciesTypes.GREEN_LIGHT } },
 	plate: { elements: zs('W'), name: 'Pusher plate', price: { amount: 4e15, currency: CurrenciesTypes.STARLIGHT } },
 	pulse: { elements: zs('U'), name: 'Pulse units', price: { amount: 6e5, currency: CurrenciesTypes.DECAY_EVENTS } },
 	radiators: { elements: zs('Cu Ag'), name: 'Radiators', price: { amount: 2.5e15, currency: CurrenciesTypes.STARLIGHT } },
 	rods: { elements: zs('Gd Hf'), name: 'Control rods', price: { amount: 20e9, currency: CurrenciesTypes.GREEN_LIGHT } },
-	rtg: { elements: zs('Po'), name: 'RTG power', price: { amount: 17e9, currency: CurrenciesTypes.BLUE_LIGHT } },
-	shadow: { elements: zs('Pb'), name: 'Shadow shield', price: { amount: 80e9, currency: CurrenciesTypes.RED_LIGHT } },
+	rtg: { elements: zs('Po'), name: 'RTG power', price: { amount: 11e9, currency: CurrenciesTypes.BLUE_LIGHT } },
+	shadow: { elements: zs('Pb'), name: 'Shadow shield', price: { amount: 40e9, currency: CurrenciesTypes.RED_LIGHT } },
 	shield: { elements: zs('B'), name: 'Neutron shield', price: { amount: 5e9, currency: CurrenciesTypes.GREEN_LIGHT } },
-	telescope: { elements: zs('Be'), name: 'Telescope', price: { amount: 13e9, currency: CurrenciesTypes.RED_LIGHT } },
-	thrusters: { elements: zs('Xe'), name: 'Ion thrusters', price: { amount: 10e9, currency: CurrenciesTypes.BLUE_LIGHT } },
+	telescope: { elements: zs('Be'), name: 'Telescope', price: { amount: 6.5e9, currency: CurrenciesTypes.RED_LIGHT } },
+	thrusters: { elements: zs('Xe'), name: 'Ion thrusters', price: { amount: 6.7e9, currency: CurrenciesTypes.BLUE_LIGHT } },
 	truss: { elements: zs('Al Ti'), name: 'Truss', price: { amount: 1e15, currency: CurrenciesTypes.STARLIGHT } },
 };
 
