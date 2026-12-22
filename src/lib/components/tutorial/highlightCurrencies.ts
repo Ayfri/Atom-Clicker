@@ -5,9 +5,8 @@ function escapeHtml(text: string): string {
 }
 
 /**
- * The `<strong>` attributes of every spelling prose uses for a currency: a multi-word name also matches with its other words in lowercase
- * ("Decay events") and in the other number ("Higgs Bosons", "Excited Photon"). One-word names keep their exact plural, so "Photon Realm" or
- * "Atom Clicker" never light up. Quarks live on the account, outside CURRENCIES, and take the `quark-wordmark` of `QuarkLabel`.
+ * Multi-word names also match with a lowercase tail ("Decay events") and in the other number ("Higgs Bosons"), one-word names only exactly.
+ * Quarks live outside CURRENCIES and use the `quark-wordmark` of `QuarkLabel`.
  */
 const spellings = new Map<string, string>([
 	...Object.values(CURRENCIES).flatMap(({ color, name }) => {

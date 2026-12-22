@@ -1,11 +1,10 @@
-import { browser } from '$app/env';
 import { getJSON, setItem } from '#helpers/safeLocalStorage.js';
 import { supabaseAuth } from '#stores/supabaseAuth.svelte.js';
 import type { GameMessage } from '#lib/types/supabase.js';
 
 class RemoteMessageStore {
-	message = $state<GameMessage | null>(null);
-	dismissedIds = $state<string[]>([]);
+	message = $state.raw<GameMessage | null>(null);
+	dismissedIds = $state.raw<string[]>([]);
 	isVisible = $state(true);
 
 	/** Banner height in rem, one 1.5rem row per 100 visible characters, so a long message does not overflow the bar. Zero when nothing is shown. */
@@ -15,24 +14,20 @@ class RemoteMessageStore {
 		return 1.5 * Math.max(1, Math.ceil(visibleLength / 100));
 	});
 
-	private interval: ReturnType<typeof setInterval> | null = null;
+	/** Polls the active message once the Supabase client exists. */
+	init() {
+		this.dismissedIds = getJSON<string[]>('dismissed_messages', []);
 
-	constructor() {
-		if (browser) {
-			this.dismissedIds = getJSON<string[]>('dismissed_messages', []);
-
-			$effect.root(() => {
-				$effect(() => {
-					if (supabaseAuth.supabase) {
-						this.fetchMessage();
-					}
-				});
-			});
-		}
+		$effect(() => {
+			if (!supabaseAuth.supabase) return;
+			this.#fetchMessage();
+			const timer = setInterval(() => this.#fetchMessage(), 30_000);
+			return () => clearInterval(timer);
+		});
 	}
 
-	async fetchMessage() {
-		if (!browser || !supabaseAuth.supabase) return;
+	async #fetchMessage() {
+		if (!supabaseAuth.supabase) return;
 
 		try {
 			const { data, error } = await supabaseAuth.supabase
@@ -68,29 +63,12 @@ class RemoteMessageStore {
 		if (!this.message) return;
 		const newDismissedIds = [...new Set([...this.dismissedIds, this.message.id])];
 		this.dismissedIds = newDismissedIds;
-		if (browser) {
-			setItem('dismissed_messages', JSON.stringify(newDismissedIds));
-		}
+		setItem('dismissed_messages', JSON.stringify(newDismissedIds));
 		this.isVisible = false;
 	}
 
 	show() {
 		this.isVisible = true;
-	}
-
-	startPolling() {
-		if (!browser) return;
-		if (this.interval) return;
-
-		this.fetchMessage();
-		this.interval = setInterval(() => this.fetchMessage(), 30_000);
-	}
-
-	stopPolling() {
-		if (this.interval) {
-			clearInterval(this.interval);
-			this.interval = null;
-		}
 	}
 }
 

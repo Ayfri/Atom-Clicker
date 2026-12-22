@@ -1,6 +1,7 @@
 <script lang="ts">
 	import AutoButton from '#components/ui/AutoButton.svelte';
 	import Currency from '#components/ui/Currency.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { formatNumber } from '#lib/utils.js';
@@ -22,10 +23,7 @@
 	{#if sideCurrencies.length > 0}
 		<div class="mb-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-lg font-bold tabular-nums">
 			{#each sideCurrencies as type (type)}
-				<span class="flex items-center gap-1.5" style:color={CURRENCIES[type].color} title={type}>
-					<Currency name={type} size={20} />
-					{formatNumber(gameManager.currencies[type].amount)}
-				</span>
+				<Value class="gap-1.5" currency={type} currencyClass="size-5" style="color: {CURRENCIES[type].color}" />
 			{/each}
 		</div>
 	{/if}

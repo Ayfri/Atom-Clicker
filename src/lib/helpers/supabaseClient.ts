@@ -8,12 +8,7 @@ interface AuthOptions {
 	persistSession: boolean;
 }
 
-/**
- * The part of `@supabase/supabase-js` the game uses, `auth` and PostgREST (`from`, `rpc`), without Realtime, Storage and Functions, which
- * halves the client chunk. It wires them like `SupabaseClient` does, so sessions stored by supabase-js keep working: same
- * `sb-<project ref>-auth-token` storage key, `apikey` header on every request, and a bearer that is the session's access token, or the key
- * itself when signed out.
- */
+/** Auth and PostgREST only (halves the client chunk), wired like `SupabaseClient` so stored supabase-js sessions keep working. */
 export class SupabaseLite extends PostgrestClient<Database> {
 	readonly auth: GoTrueClient;
 

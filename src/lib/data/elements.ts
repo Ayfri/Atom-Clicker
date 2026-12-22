@@ -1,5 +1,6 @@
 import type { GeneratorType } from '#data/generators.js';
 import type { SiteId } from '#data/sites.js';
+import { clamp } from '#helpers/math.js';
 import type { EffectStat } from '#lib/types/game.js';
 
 export type Family = 'actinide' | 'alkali' | 'alkaline' | 'halogen' | 'lanthanide' | 'metalloid' | 'noble' | 'nonmetal' | 'post' | 'transition';
@@ -62,6 +63,8 @@ export const STAT_LABELS: Partial<Record<EffectStat, string>> = {
 	generator: 'Generator output',
 	global: 'Production',
 	green_light_gain: 'Green Light gain',
+	photon_value: 'Photon value',
+	power_up_duration: 'Power-up duration',
 	power_up_multiplier: 'Power-up strength',
 	proton_gain: 'Proton gain',
 	red_light_gain: 'Red Light gain',
@@ -360,7 +363,7 @@ export function bestTuning(lines: number[]): number {
 	let best: { center: number; total: number } | null = null;
 	for (const nm of lines) {
 		for (const edge of [Math.ceil(nm - TUNING.width / 2), Math.floor(nm + TUNING.width / 2)]) {
-			const center = Math.min(Math.max(edge, TUNING.min), TUNING.max);
+			const center = clamp(edge, TUNING.min, TUNING.max);
 			const total = weight(center);
 			if (!best || total < best.total) best = { center, total };
 		}
@@ -368,7 +371,7 @@ export function bestTuning(lines: number[]): number {
 	return best?.center ?? TUNING.min;
 }
 
-export const tuneX = (nm: number): number => ((Math.min(Math.max(nm, TUNING_RANGE.min), TUNING_RANGE.max) - TUNING_RANGE.min) / (TUNING_RANGE.max - TUNING_RANGE.min)) * 100;
+export const tuneX = (nm: number): number => ((clamp(nm, TUNING_RANGE.min, TUNING_RANGE.max) - TUNING_RANGE.min) / (TUNING_RANGE.max - TUNING_RANGE.min)) * 100;
 
 /** An identified element's lamp pays back its Light cost in this long. */
 export const LAMP_PAYBACK_SECONDS = 25 * 86_400;
@@ -380,7 +383,7 @@ export const decayCost = (element: Element): number => (element.lines.length ? 0
 
 /** Dan Bruton's wavelength to RGB approximation, dimmed at the edges of vision. */
 function wavelengthRgb(nm: number): [number, number, number] {
-	const w = Math.min(Math.max(nm, 380), 780);
+	const w = clamp(nm, 380, 780);
 	const [r, g, b] =
 		w < 440 ? [(440 - w) / 60, 0, 1]
 		: w < 490 ? [0, (w - 440) / 50, 1]
@@ -396,7 +399,7 @@ export const wavelengthColor = (nm: number): string => `rgb(${wavelengthRgb(nm).
 
 export const wavelengthHex = (nm: number): string => `#${wavelengthRgb(nm).map(channel => channel.toString(16).padStart(2, '0')).join('')}`;
 
-export const lineX = (nm: number) => ((Math.min(Math.max(nm, 380), 780) - 380) / 400) * 100;
+export const lineX = (nm: number) => ((clamp(nm, 380, 780) - 380) / 400) * 100;
 
 export function spectrumGradient(lines: number[]): string {
 	if (!lines.length) return 'none';

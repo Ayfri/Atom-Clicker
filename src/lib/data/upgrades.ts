@@ -3,12 +3,14 @@ import { FeatureTypes } from '#data/features.js';
 import { GENERATOR_TYPES, GENERATORS, type GeneratorType } from '#data/generators.js';
 import { GENERATOR_ICON_NAMES, type IconName } from '#data/iconNames.js';
 import { add, mul, sum } from '#helpers/effects.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import type { GameManager } from '#helpers/managers/GameManager.svelte.js';
+import { clamp } from '#helpers/math.js';
 import type { Effect, Upgrade } from '#lib/types/game.js';
 import { capitalize, formatNumber, shortNumberText } from '#lib/utils.js';
 
 /** Panel sections in display order. */
-export const UPGRADE_CATEGORIES = ['Generators', 'Click', 'Production', 'Utility', 'Stability Field', 'Electrons', 'Automation'] as const;
+export const UPGRADE_CATEGORIES = ['Generators', 'Click', 'Production', 'Utility', 'Stability Field', 'Electrons', 'Automation', 'Starship'] as const;
 
 export type UpgradeCategory = (typeof UPGRADE_CATEGORIES)[number];
 
@@ -77,7 +79,7 @@ function boostTierProtonises(tier: number): number {
 export function boostTiersUnlockedByNextProtonise(manager: GameManager): number {
 	const unlockedGenerators = GENERATOR_TYPES.filter(type => manager.generators[type]?.unlocked).length;
 	const remaining = GENERATOR_BOOST_TIERS - GENERATOR_BOOST_TIERS_PER_PROTONISE * (manager.totalProtonisesAllTime + 1);
-	return unlockedGenerators * Math.max(0, Math.min(GENERATOR_BOOST_TIERS_PER_PROTONISE, remaining));
+	return unlockedGenerators * clamp(remaining, 0, GENERATOR_BOOST_TIERS_PER_PROTONISE);
 }
 
 const isGeneratorUnlocked = (generatorType: GeneratorType) => (state: GameManager) => state.generators[generatorType]?.unlocked === true;
@@ -673,6 +675,58 @@ function createElectronUpgrades(): Upgrade[] {
 	];
 }
 
+/**
+ * Paid in currencies the audit doesn't bound, and kept through every prestige. The audit's floors (`MIN_FLIGHT_FACTOR`, `PIECE_MS_FLOOR`)
+ * hold the product of every level here, so a stronger level or a new one means lowering them first. Ids are never renamed.
+ */
+function createStarshipUpgrades(): Upgrade[] {
+	const chained = (id: string) => (i: number, state: GameManager) => galaxyManager.unlocked && (i === 1 || state.upgrades.includes(`${id}_${i - 1}`));
+	const levels = [
+		{
+			costs: [1e29, 2e29, 4e29, 8e29, 1.6e30],
+			currency: CurrenciesTypes.PROTONS,
+			description: '10% shorter flights',
+			effect: mul('flight_time', 0.9),
+			familyName: 'Pulse Yield',
+			icon: 'proton',
+			id: 'proton_pulse_yield',
+		},
+		{
+			costs: [2.7e5, 5.4e5, 5.4e5],
+			currency: CurrenciesTypes.ELECTRONS,
+			description: '15% shorter flights',
+			effect: mul('flight_time', 0.85),
+			familyName: 'Drive Tuning',
+			icon: 'electron',
+			id: 'electron_drive_tuning',
+		},
+		{
+			costs: [1.35e5, 2.7e5],
+			currency: CurrenciesTypes.ELECTRONS,
+			description: 'Colony pieces build in half the time',
+			effect: mul('colony_build_time', 0.5),
+			familyName: 'Prefab Modules',
+			icon: 'electron',
+			id: 'electron_prefab_modules',
+		},
+	] as const;
+	return levels.flatMap(({ costs, currency, description, effect, familyName, icon, id }) =>
+		createUpgrades({
+			category: 'Starship',
+			condition: chained(id),
+			cost: i => costs[i - 1],
+			count: costs.length,
+			currency,
+			description: () => description,
+			effects: () => [effect],
+			familyName,
+			icon,
+			id,
+			name: i => `${familyName} ${i}`,
+		}),
+	);
+}
+
 const upgrades = [
 	...GENERATOR_TYPES.flatMap(createGeneratorUpgrades),
 	...createGeneratorGroupUpgrades(),
@@ -683,6 +737,7 @@ const upgrades = [
 	...createLevelBoostUpgrades(),
 	...createProtonUpgrades(),
 	...createElectronUpgrades(),
+	...createStarshipUpgrades(),
 ];
 
 export const UPGRADES = Object.fromEntries(upgrades.map(upgrade => [upgrade.id, upgrade]));

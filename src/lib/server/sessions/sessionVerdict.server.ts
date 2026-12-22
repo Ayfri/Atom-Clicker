@@ -175,8 +175,8 @@ function buildSummary(perf: SessionPerf, game: SessionGame, problem: SessionProb
 }
 
 /**
- * The problem, its cause and a readable summary of a session, written here so the SQL trigger only has to throttle and post them.
- * The problem is the kind of block that took the most time once a second of it was seen, otherwise the steady lag or frame jank.
+ * The problem, cause and summary of a session, computed here so the SQL trigger only throttles and posts.
+ * The problem is the most blocked kind past 1 s, else steady lag or jank.
  */
 export function judgeSession(perf: SessionPerf, game: SessionGame): SessionVerdict {
 	const { blocked, commitLagP95Ms, jankRatio } = perf.totals;

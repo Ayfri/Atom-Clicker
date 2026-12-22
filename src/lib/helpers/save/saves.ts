@@ -9,7 +9,7 @@ import type { GameState } from '#lib/types/game.js';
 import type { SaveErrorType } from '#stores/saveRecovery.svelte.js';
 
 export const SAVE_KEY = 'atomic-clicker-save';
-export const SAVE_VERSION = 31;
+export const SAVE_VERSION = 32;
 
 interface LoadSaveResult {
 	errorDetails?: string;

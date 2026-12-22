@@ -2,7 +2,7 @@
 	import { PHOTON_UPGRADES, EXCITED_PHOTON_UPGRADES } from '#data/photonUpgrades.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
-	import { photonUpgradesTab } from '#stores/ui.svelte.js';
+	import { ui } from '#stores/ui.svelte.js';
 	import Currency from '#components/ui/Currency.svelte';
 	import CurrencyLabel from '#components/ui/CurrencyLabel.svelte';
 	import HelpIcon from '#components/ui/HelpIcon.svelte';
@@ -11,7 +11,7 @@
 	import PrismUpgrades from './PrismUpgrades.svelte';
 	import { Eye, EyeOff, Triangle } from '@lucide/svelte';
 
-	const selectedCurrency = $derived(photonUpgradesTab.selected);
+	const selectedCurrency = $derived(ui.photonTab);
 	const showMaxed = $derived(gameManager.settings.upgrades.displayAlreadyBought);
 
 	const availableUpgrades = $derived.by(() => {
@@ -68,7 +68,7 @@
 		accent={selectedCurrency === 'prism' ? 'var(--color-realm-200)' : CURRENCIES[selectedCurrency].color}
 		buttonClass="p-1.5"
 		class="mb-1 self-start"
-		onselect={tab => (photonUpgradesTab.selected = tab)}
+		onselect={tab => (ui.photonTab = tab)}
 		selected={selectedCurrency}
 		tabs={[
 			{ id: CurrenciesTypes.PHOTONS, title: CURRENCIES[CurrenciesTypes.PHOTONS].name },

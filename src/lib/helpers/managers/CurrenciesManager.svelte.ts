@@ -3,7 +3,7 @@ import { type LayerType, LAYERS } from '#helpers/stats.js';
 import type { CurrencyStateMap } from '#lib/types/game.js';
 
 export class CurrenciesManager {
-	currencies = $state<CurrencyStateMap>({} as CurrencyStateMap);
+	currencies = $state.deep<CurrencyStateMap>({} as CurrencyStateMap);
 
 	constructor() {
 		this.hardReset();

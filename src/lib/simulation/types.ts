@@ -147,6 +147,7 @@ export type SimulationActionType =
 	| 'cosmos'
 	| 'currency_boost'
 	| 'electronize'
+	| 'galaxy'
 	| 'generator'
 	| 'ionize'
 	| 'overdrive'

@@ -3,6 +3,7 @@
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { realmManager, type RealmConfig } from '#helpers/managers/RealmManager.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import { reveal } from '#helpers/reveals.svelte.js';
 	import { formatNumber } from '#lib/utils.js';
 	import { mobile } from '#stores/ui.svelte.js';
@@ -46,7 +47,7 @@
 	const starlight = $derived(formatNumber(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)));
 
 	/** One-shot overlay of a player-triggered switch, a new `id` remounts it so back-to-back switches restart it. */
-	let warp = $state<{ color: string; direction: 1 | -1; id: number } | null>(null);
+	let warp = $state.raw<{ color: string; direction: 1 | -1; id: number } | null>(null);
 	let lastSwitchTime = -SWITCH_COOLDOWN_MS;
 
 	/** Pill offset from the selected tab while dragging, in tabs. */
@@ -55,7 +56,7 @@
 	/** Set when a drag ends, so the click the browser fires after it never lands on the tab under the finger. */
 	let dragged = false;
 
-	const pillPosition = $derived(dragOffset === null ? selectedIndex : Math.max(0, Math.min(realms.length - 1, selectedIndex + dragOffset)));
+	const pillPosition = $derived(dragOffset === null ? selectedIndex : clamp(selectedIndex + dragOffset, 0, realms.length - 1));
 	const pillColor = $derived(realms[Math.round(pillPosition)]?.color);
 
 	function switchRealm(realm: RealmConfig, index: number) {
@@ -106,7 +107,7 @@
 		dragged = true;
 		if (event.type === 'pointercancel' || Math.abs(offset) * tabWidth < FLICK_PX) return;
 
-		const index = Math.max(0, Math.min(realms.length - 1, selectedIndex + Math.sign(offset) * Math.max(1, Math.round(Math.abs(offset)))));
+		const index = clamp(selectedIndex + Math.sign(offset) * Math.max(1, Math.round(Math.abs(offset))), 0, realms.length - 1);
 		switchRealm(realms[index], index);
 	}
 
@@ -230,15 +231,15 @@
 	</div>
 {/snippet}
 
-<!-- One crossfade key: the panel travels between its realm spot and the Cosmos dock, the only way out of the Cosmos, so it
-     shows even with a single realm. The dock sits above the Cosmos (z-46), below the modals. No backdrop blur: the realm
-     behind animates every frame, so the blur would be recomputed every frame too. -->
+<!-- One crossfade key between the realm spot and the Cosmos dock, which shows even with one realm.
+     Dock at z-46, under modals, no backdrop blur over an animating realm. -->
 {#if inCosmos}
 	<!-- The Periodic Table covers the Cosmos with its own close button. -->
 	{#if !realmManager.tableOpen}
 		<nav
 			aria-label="Realms"
 			class={desktop ? 'pointer-events-none fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-46' : 'fixed inset-x-0 bottom-(--mobile-dock-height) z-46'}
+			data-hud-obstacle
 			id={desktop ? undefined : 'realm-dock'}
 			transition:fade={{ duration: prefersReducedMotion.current ? 0 : 200 }}
 		>
@@ -254,9 +255,8 @@
 		</nav>
 	{/if}
 {:else if realms.length > 1}
-	<!-- Phones dock it above the nav, where `#realm-bar` adds its height to `--mobile-nav-height`, desktop keeps a
-	     click-through column at the top right where only the tabs take clicks. The Periodic Table (z-47) covers it, phones
-	     included, where the Table ends at the nav. -->
+	<!-- Phones: `#realm-bar` above the nav adds to `--mobile-nav-height`. Desktop: click-through column, only tabs take clicks.
+	     The Table (z-47) covers it. -->
 	<div
 		class={desktop ?
 			'pointer-events-none fixed right-4 top-[calc(var(--banner-height)+5rem)] z-30 rounded-xl border border-white/10 bg-accent-950/80 p-1'

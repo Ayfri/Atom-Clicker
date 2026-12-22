@@ -5,7 +5,7 @@ function createDefaultTutorialState(): TutorialState {
 }
 
 export class TutorialManager {
-	state = $state<TutorialState>(createDefaultTutorialState());
+	state = $state.raw<TutorialState>(createDefaultTutorialState());
 	/** Prefix of the hints replayed on demand, shown even when their action is done, never saved. */
 	tour = $state<string | null>(null);
 

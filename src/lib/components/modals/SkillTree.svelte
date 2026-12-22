@@ -44,10 +44,7 @@
 	const DEEPEST_LEVEL = Math.max(...SKILLS.map(depthOf));
 	const LEVEL_MS = 70;
 
-	/**
-	 * Background stars stay fixed while the dot grid pans with the tree, which gives the view some depth.
-	 * Each layer paints its stars once as gradients and twinkles as a whole, one animated element per star cost far more.
-	 */
+	/** Star layers stay fixed for depth while the grid pans. One gradient layer twinkles per layer instead of one element per star. */
 	const STAR_LAYERS = Array.from({ length: 3 }, (_, layer) => ({
 		delay: layer * -2.3,
 		duration: 5 + layer * 1.7,
@@ -77,6 +74,7 @@
 	import { SKILL_BRANCH_COLORS } from '#data/skillTree.js';
 	import { pixelRatio } from '#helpers/canvas/CanvasLoop.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { PanZoom } from '#helpers/PanZoom.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
@@ -97,6 +95,7 @@
 		CurrenciesTypes.ELECTRONS,
 		CurrenciesTypes.PHOTONS,
 		CurrenciesTypes.HIGGS_BOSON,
+		CurrenciesTypes.DECAY_EVENTS,
 	];
 
 	const panZoom = new PanZoom({ bounds: TREE_BOUNDS, home: { ...ROOT_CENTER, zoom: mobile.current ? 0.6 : 0.8 }, maxZoom: 2, minZoom: 0.15 });
@@ -109,10 +108,7 @@
 		return () => running.forEach((animation) => animation.play());
 	};
 
-	/**
-	 * The dot grid pans and shrinks with the tree on its own canvas: as a background of the tree layer it leaves no empty tile in it,
-	 * and each pinch step re-rasters hundreds of tiles, which phones show as flickering squares.
-	 */
+	/** The grid has its own canvas: as a layer background it left empty tiles and pinch re-rastered them (flicker on phones). */
 	const drawGrid: Attachment<HTMLCanvasElement> = (canvas) => {
 		const tile = new OffscreenCanvas(1, 1);
 		const context = canvas.getContext('2d');
@@ -173,7 +169,7 @@
 	const enterDelays = new Map<string, number>();
 
 	function isCurrencyKnown(currency: CurrencyName): boolean {
-		return currency === CurrenciesTypes.ATOMS || currency === CurrenciesTypes.PROTONS && gameManager.canProtonise || currency === CurrenciesTypes.ELECTRONS && gameManager.totalElectronizesAllTime > 0 || (currency === CurrenciesTypes.PHOTONS || currency === CurrenciesTypes.EXCITED_PHOTONS) && gameManager.realms[RealmTypes.PHOTONS].unlocked || currency === CurrenciesTypes.HIGGS_BOSON && currenciesManager.getEarnedAllTime(currency) > 0;
+		return currency === CurrenciesTypes.ATOMS || currency === CurrenciesTypes.PROTONS && gameManager.canProtonise || currency === CurrenciesTypes.ELECTRONS && gameManager.totalElectronizesAllTime > 0 || (currency === CurrenciesTypes.PHOTONS || currency === CurrenciesTypes.EXCITED_PHOTONS) && gameManager.realms[RealmTypes.PHOTONS].unlocked || (currency === CurrenciesTypes.HIGGS_BOSON || currency === CurrenciesTypes.DECAY_EVENTS) && currenciesManager.getEarnedAllTime(currency) > 0;
 	}
 
 	const balances = $derived(SKILL_CURRENCIES.filter(isCurrencyKnown).map((currency) => ({ amount: currenciesManager.getAmount(currency), currency })));
@@ -191,7 +187,7 @@
 				currencyKnown: isCurrencyKnown(skill.cost.currency),
 				owned: owned.includes(skill.id),
 				progress: Math.min(1, amount / skill.cost.amount),
-				visible: dev && showHiddenSkills || owned.includes(skill.id) || !skill.requires?.length || skill.requires.some((id) => owned.includes(id))
+				visible: dev && showHiddenSkills || owned.includes(skill.id) || !skill.requires?.length || skill.requires.some((id) => owned.includes(id)) && (!skill.systems || galaxyManager.colonies.length > 0)
 			};
 			if (status.visible && !enterDelays.has(skill.id)) enterDelays.set(skill.id, firstRefresh ? 0 : FILL_MS + 250);
 			return [skill.id, status];
@@ -208,12 +204,7 @@
 		if (gameManager.purchaseSkill(skill.id)) refresh();
 	}
 
-	/**
-	 * The tree mounts one depth level per `LEVEL_MS`, the first one a frame after the modal, and each level starts its entrance animation as it mounts.
-	 * The wait lets the modal paint first: the tree's hundreds of elements would otherwise delay the first paint of the click's flush.
-	 * Mounting all 894 elements (380 of them SVG) in one task took 296 to 504 ms on a 412x915 viewport at 4x CPU throttle: 138 to 205 ms of script,
-	 * then 128 to 256 ms of style and layout.
-	 */
+	/** One depth level mounts per `LEVEL_MS` after the modal paints: mounting all 894 elements at once blocked 296-504 ms on a throttled phone. */
 	let mountedLevels = $state(-1);
 
 	refresh();

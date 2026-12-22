@@ -29,8 +29,8 @@ const TRAIL_SEGMENTS = 14;
 const VIEW_WIDTH = 120;
 
 /**
- * Draws the Collider injection: two beams accelerate around the ring in opposite directions while the request runs, then collide at the top
- * with a flash, a shockwave, debris jets and energy running back down the ring. The loop only runs during the animation.
+ * Draws the Collider injection: beams circle during the request, then collide at the top with flash, shockwave and debris.
+ * The loop runs only during the animation.
  */
 export class ColliderRenderer extends CanvasLoop {
 	/** x, y, vx, vy, remaining life, lifespan per slot, a spent life marks a free slot. */

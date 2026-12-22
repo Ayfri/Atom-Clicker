@@ -36,12 +36,9 @@ export const CHROMATIC: Record<ChromaticColor, ChromaticDefinition> = {
 
 /** A broken Blue photon splits into two halves, each with this share of its HP and paying one base drop. */
 export const BLUE_HALF = { drop: 1, hp: 0.4, lifetime: 5000, size: 0.65 };
-/** Blue photons dropped per second by a reactor running at its output cap (Cherenkov radiation), in proportion to the output below it. Not the `cherenkov_glow` upgrade. */
+/** Blue photons dropped per second by a reactor running at its output cap without control rods (Cherenkov radiation), in proportion to the output below it. Not the `cherenkov_glow` upgrade. */
 export const CHERENKOV_DROP = 0.00003;
-/**
- * Blue Light per second a reactor at its cap makes at least. Without Prism upgrades the drop above pays about one photon every 9 hours, so players
- * get this readable rate until their Blue Light per photon passes ~330× (the bench bot passes it on its first day after Ionizing).
- */
+/** Floor Blue Light per second of a capped reactor, kept until Blue Light per photon passes ~330× (the drop alone pays one photon per 9 hours). */
 export const CHERENKOV_MIN = 0.01;
 export const CHROMATIC_BASE_SPAWN_INTERVAL = 8000;
 export const CHROMATIC_MAX_ON_SCREEN = 5;
@@ -50,11 +47,7 @@ export const CHROMATIC_AUTO_DAMAGE = 0.25;
 export const KILLS_PER_SPECTRUM_LEVEL = 10;
 /** Kills keep counting past it, so raising the cap later needs no save migration. */
 export const SPECTRUM_MAX = 50;
-/**
- * Below the drop growth, so pushing a color always pays. At +18% per level, maxed Focus and Persistence players stall around spectrum 30-38
- * and only external autoclickers pass 45 (10-11-2026 cloud saves). At +10% a maxed player breaks every color at SPECTRUM_MAX by hand,
- * Red being the tightest: ~3.5k HP in 22 s of life, about 6.2 taps per second, less with the photon auto-clicker.
- */
+/** Stays below the drop growth so pushing a color always pays: at +18% per level maxed players stall around spectrum 30-38. */
 export const SPECTRUM_HP_GROWTH = 1.1;
 export const SPECTRUM_DROP_GROWTH = 1.12;
 /** Ionize counts that raise colored Light, each one sets the bonus to 2% per Ionize: +10% at 5, +100% at 50. */
@@ -151,10 +144,7 @@ export const CHROMATIC_UPGRADES: Record<string, ChromaticUpgrade> = Object.fromE
 			costMultiplier: 1.4,
 			currencies: ALL_LIGHTS,
 			description: (level: number) => `Colored photons last ${formatNumber(0.5 * level, 1)}s longer`,
-			/**
-			 * Read by `chromaticManager.lifetimeBonus`. It leaves the circles alone: at +7.5 s they fill the 100-circle cap and a phone spends
-			 * ~3x longer per frame drawing the field (5 ms to 11-16 ms at 4x CPU throttling, 10-11-2026).
-			 */
+			/** Read by `chromaticManager.lifetimeBonus`. It leaves circles alone: longer-lived circles tripled phone frame time. */
 			id: 'prism_afterglow',
 			maxLevel: 15,
 			name: 'Afterglow',
@@ -234,10 +224,7 @@ export const CHROMATIC_UPGRADES: Record<string, ChromaticUpgrade> = Object.fromE
 			id: 'green_charge',
 			name: 'Green Charge',
 		}),
-		/**
-		 * The reactor reads these two levels itself, its formulas don't go through the effect system. Blue Coolant goes past 20 levels:
-		 * each one adds about one Ionize step of cap, and the ionization line keeps rising past what Pumps and Fusion Ignition reach.
-		 */
+		/** The reactor reads these two levels itself. Blue Coolant goes past 20 levels to keep up with the rising ionization line. */
 		colorBoost(ChromaticColors.BLUE, {
 			baseCost: 100,
 			description: level => `+${level * 10}% reactor output`,

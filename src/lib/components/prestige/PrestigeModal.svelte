@@ -2,21 +2,27 @@
 	import PrestigeEntry from '#components/prestige/PrestigeEntry.svelte';
 	import PrestigeHoldButton from '#components/prestige/PrestigeHoldButton.svelte';
 	import ResetKeepGrid from '#components/prestige/ResetKeepGrid.svelte';
+	import AutoButton from '#components/ui/AutoButton.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import Modal from '#components/ui/Modal.svelte';
 	import Tooltip from '#components/ui/Tooltip.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { CURRENCIES, CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 	import { FeatureTypes } from '#data/features.js';
 	import { RealmTypes } from '#data/realms.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { effectBreakdown } from '#helpers/effects.js';
+	import { GAIN_RATIO, MIN_AUTO_RUN_MS, PLATEAU_RUN_MS } from '#helpers/managers/autoPrestige.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import { LAYERS } from '#helpers/stats.js';
 	import type { EffectStat, PrestigeListItem } from '#lib/types/game.js';
 	import { formatNumber } from '#lib/utils.js';
+	import { clock } from '#stores/clock.svelte.js';
 	import { prestigeStore } from '#stores/prestige.svelte.js';
 	import { Info, Sparkles } from '@lucide/svelte';
+	import { untrack } from 'svelte';
 
 	interface Props {
 		animation: 'electronize' | 'protonise';
@@ -42,6 +48,12 @@
 	let { animation, base, count, currency, formula, gain, layer, next, onClose, onPrestige, perks, required, source, stat, tagline }: Props = $props();
 
 	const title = $derived(animation === 'protonise' ? 'Protonize' : 'Electronize');
+	const auto = $derived(animation === 'protonise' ? ({ feature: FeatureTypes.AUTO_PROTONIZE, key: 'protonize' } as const) : ({ feature: FeatureTypes.AUTO_ELECTRONIZE, key: 'electronize' } as const));
+	/** Read once a second: the gain moves at 50 Hz. */
+	const forecast = $derived.by(() => {
+		void clock.now;
+		return untrack(() => gameManager.autoPrestige.forecast(gameManager, auto.key));
+	});
 	const color = $derived(CURRENCIES[currency].color);
 	const shade = (percent: number) => `color-mix(in oklab, ${color} ${percent}%, black)`;
 	const buttonGradient = $derived(`linear-gradient(100deg, ${shade(38)}, ${shade(68)}, ${shade(38)})`);
@@ -54,7 +66,7 @@
 	const earnedAllTime = $derived(currenciesManager.getEarnedAllTime(currency));
 	const sourceAmount = $derived(currenciesManager.getAmount(source));
 	/** Whole percents, so the ring transition only restarts when a step changes rather than on every 50 Hz atom commit. */
-	const ringProgress = $derived(Math.floor(Math.min(Math.max(ready ? (next?.progress ?? 1) : sourceAmount / required, 0), 1) * 100) / 100);
+	const ringProgress = $derived(Math.floor(clamp(ready ? (next?.progress ?? 1) : sourceAmount / required, 0, 1) * 100) / 100);
 
 	const breakdown = $derived({
 		boost: gameManager.getCurrencyBoostMultiplier(currency),
@@ -93,7 +105,7 @@
 	]);
 
 	function handlePrestige() {
-		prestigeStore.trigger(animation);
+		prestigeStore.animation = animation;
 		/** The reset waits for the flash to cover the screen. */
 		setTimeout(onPrestige, 2000);
 		onClose();
@@ -223,7 +235,7 @@
 				</span>
 				<p class="text-xs text-white/50">
 					{#if !ready}
-						Reach <span class="text-white/80">{formatNumber(required, 0)} {CURRENCIES[source].name}</span> to {title}, {formatNumber(
+						Reach <Value class="text-white/80" currency={source} currencyClass="size-3" precision={0} value={required} /> to {title}, {formatNumber(
 							Math.min(sourceAmount / required, 1) * 100,
 							0,
 						)}% there.
@@ -238,8 +250,8 @@
 				</p>
 				{#if ready && next}
 					<p class="text-xs text-white/50">
-						<span class="font-semibold text-white/85">+{formatNumber(next.gain)}</span> at {formatNumber(next.at)}
-						{CURRENCIES[source].name}
+						<span class="font-semibold text-white/85">+{formatNumber(next.gain)}</span> at
+						<Value currency={source} currencyClass="size-3" value={next.at} />
 					</p>
 				{/if}
 			</div>
@@ -275,6 +287,18 @@
 			{keeps}
 			{resets}
 		/>
+
+		{#if gameManager.features[auto.feature]}
+			<div class="flex items-center gap-2 text-xs text-white/50" data-hint="auto-toggle">
+				<AutoButton
+					description="{title} on its own once the gain reaches {GAIN_RATIO}x the last one, or beats it at all after {PLATEAU_RUN_MS / 60_000} minutes. A run always lasts {MIN_AUTO_RUN_MS / 60_000} minutes at least"
+					onClick={() => (gameManager.settings.automation[auto.key] = !gameManager.settings.automation[auto.key])}
+					status={forecast}
+					toggled={gameManager.settings.automation[auto.key]}
+				/>
+				at {GAIN_RATIO}x the last gain, after {MIN_AUTO_RUN_MS / 60_000} min
+			</div>
+		{/if}
 
 		<PrestigeHoldButton
 			disabled={!ready}

@@ -17,6 +17,7 @@ import {
 	zs,
 } from '#data/elements.js';
 import { GENERATOR_TYPES } from '#data/generators.js';
+import { ROD_TIERS, RODS_ELEMENT } from '#data/rods.js';
 import {
 	BASE_RATES,
 	CHAINS,
@@ -36,12 +37,10 @@ import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+import { clamp } from '#helpers/math.js';
 import type { EffectSource, EffectStat, PeriodicState, SiteForge } from '#lib/types/game.js';
 
-/**
- * `forging`, `full` and `waiting` only describe sources holding a forge, an open source without one is `idle` whatever its next element needs.
- * `full` wins over `waiting` because reading is the step the player can take.
- */
+/** `forging`, `full` and `waiting` need a forge, an open source without one is `idle`. `full` wins over `waiting`. */
 export type SiteStatus =
 	| { kind: 'done' | 'locked' }
 	| { kind: 'forging'; progress: number; z: number }
@@ -90,6 +89,9 @@ class PeriodicManager {
 
 	/** The next forge is buyable once enough elements are identified. */
 	nextForgeUnlocked = $derived(this.forges < MAX_FORGES && this.identified.length >= FORGE_MILESTONES[this.forges - 1]);
+
+	/** The next control rod tier, null until Lead is identified and at the top tier. */
+	nextRods = $derived(this.identifiedSet.has(RODS_ELEMENT) ? (ROD_TIERS[radiationManager.rods] ?? null) : null);
 
 	/** About `FORGE_COST_SECONDS` of Starlight production right now without the currency boost, never free. */
 	forgeCost = $derived(Math.max(1, Math.ceil(cosmosManager.unboostedStarlightPerSecond * FORGE_COST_SECONDS)));
@@ -190,7 +192,7 @@ class PeriodicManager {
 
 	setTuning(nm: number) {
 		if (Number.isNaN(nm)) return;
-		this.tuning = Math.min(Math.max(Math.round(nm), TUNING.min), TUNING.max);
+		this.tuning = clamp(Math.round(nm), TUNING.min, TUNING.max);
 	}
 
 	/** Pays what is left of the reading at once. The `> 0` matters: `canAfford` ignores elements that are not ready. */
@@ -251,11 +253,21 @@ class PeriodicManager {
 		return true;
 	}
 
+	/** Fits the next control rod tier, paid in Light once its absorber elements are identified. Returns whether it was fitted. */
+	fitRods(): boolean {
+		const next = this.nextRods;
+		if (!next || !next.elements.every(z => this.identifiedSet.has(z))) return false;
+		if (currenciesManager.getAmount(next.price.currency) < next.price.amount) return false;
+		currenciesManager.remove(next.price.currency, next.price.amount);
+		radiationManager.rods++;
+		return true;
+	}
+
 	/**
-	 * Advances every active source by `deltaMs` (online ticks and offline catch-up alike), frees the forge of a finished chain and returns the elements forged.
-	 * A source stops once it holds `MAX_UNREAD` unread elements and the rest of the gap is lost.
-	 * Each source runs on its own clock and passes repeat while one finishes an element, so a step waiting on another source starts when that element is made, whatever the order of `active`.
-	 * `reactor` is the reactor factor of the whole gap, offline passes its time-weighted average because the live power is the one at the end of the gap.
+	 * Advances every active source by `deltaMs` (online and offline), frees the forge of a finished chain and returns the elements forged.
+	 * Each source has its own clock and passes repeat so a step waiting on another source starts when that element is made.
+	 * A source stops at `MAX_UNREAD`.
+	 * `reactor` is the reactor factor of the gap, offline the time-weighted average.
 	 */
 	tick(deltaMs: number, reactor?: number): number[] {
 		if (!this.unlocked || !this.active.length) return [];
@@ -310,16 +322,15 @@ class PeriodicManager {
 	}
 
 	/**
-	 * Drops what a tampered or future save can't hold: unknown sites and Z, identified elements the chain never forged,
-	 * paid shares that are not a part of a ready element's cost (outside (0, 1), or of an identified or unforged element),
-	 * and forges on sources that are closed, finished or beyond the forges owned.
+	 * Drops unknown sites and Z, identified elements never forged, invalid paid shares,
+	 * and forges on closed or finished sources or beyond the forges owned.
 	 */
 	loadState(state: PeriodicState) {
 		const sites: Partial<Record<SiteId, SiteForge>> = {};
 		for (const id of SITE_IDS) {
 			const forge = state.sites?.[id];
 			if (!forge) continue;
-			const index = Number.isInteger(forge.index) ? Math.min(Math.max(forge.index, 0), CHAINS[id].steps.length) : 0;
+			const index = Number.isInteger(forge.index) ? clamp(forge.index, 0, CHAINS[id].steps.length) : 0;
 			const level = Number.isInteger(forge.level) ? Math.max(forge.level, 0) : 0;
 			const progress = Number.isFinite(forge.progress) ? Math.max(forge.progress, 0) : 0;
 			sites[id] = { index, level, progress };
@@ -337,7 +348,7 @@ class PeriodicManager {
 		const caught = state.neutrinos ?? 0;
 		this.neutrinos = Number.isSafeInteger(caught) && caught > 0 ? caught : 0;
 		const { active, forges } = state;
-		this.forges = typeof forges === 'number' && Number.isInteger(forges) ? Math.min(Math.max(forges, 1), MAX_FORGES) : 1;
+		this.forges = typeof forges === 'number' && Number.isInteger(forges) ? clamp(forges, 1, MAX_FORGES) : 1;
 		/** The Table's lock depends on the Ionize count, which loads after it: only what the sources themselves ask for is checked here. */
 		this.active = [...new Set(Array.isArray(active) ? active : [])]
 			.filter(id => SITE_IDS.includes(id) && this.meetsGate(id) && this.forge(id).index < CHAINS[id].steps.length)

@@ -33,7 +33,7 @@ class LeaderboardStore {
 	entries = $state.raw<LeaderboardEntry[]>([]);
 	/** Bumped on every successful fetch, restarts the header's refresh countdown. */
 	fetchedAt = $state(0);
-	stats = $state<LeaderboardStats>({ rankedPlayers: 0, totalUsers: 0 });
+	stats = $state.raw<LeaderboardStats>({ rankedPlayers: 0, totalUsers: 0 });
 	isUpdating = $state(false);
 	onlineCount = $derived(this.entries.reduce((count, entry) => count + (entry.is_online ? 1 : 0), 0));
 	playerIndex = $derived(this.entries.findIndex((entry) => entry.self));
@@ -42,11 +42,11 @@ class LeaderboardStore {
 	/** Ranks from the previous time the leaderboard was open, null on a first visit so no row claims to be new. */
 	previousRanks = $state.raw<Record<string, number> | null>(null);
 
-	private hasFetched = false;
+	#hasFetched = false;
 	/** Pushed back by every submission and by the server's answers (429 delay, 409 outdated game), the effect waits for it. */
-	private nextSubmitAt = 0;
-	private notified = new Set<ScoreVerdict>();
-	private visiting = false;
+	#nextSubmitAt = 0;
+	#notified = new Set<ScoreVerdict>();
+	#visiting = false;
 
 	/** Rank 1 of 100 is the top 1%, never shown as 0%. */
 	percentile(rank: number | null): number | null {
@@ -62,26 +62,26 @@ class LeaderboardStore {
 	}
 
 	startVisit() {
-		this.visiting = true;
+		this.#visiting = true;
 		this.previousRanks = getJSON<Record<string, number> | null>(RANKS_KEY, null);
 	}
 
 	endVisit() {
-		this.visiting = false;
+		this.#visiting = false;
 	}
 
-	private saveRanks() {
+	#saveRanks() {
 		setItem(RANKS_KEY, JSON.stringify(Object.fromEntries(this.entries.filter((entry) => entry.userId).map((entry) => [entry.userId, entry.rank]))));
 	}
 
 	/** Nothing on the main screen shows leaderboard data, so the list is only pulled once a panel asks for it. */
 	async ensureLoaded() {
-		if (this.hasFetched) return;
+		if (this.#hasFetched) return;
 		await this.fetchLeaderboard();
 	}
 
 	async fetchLeaderboard() {
-		this.hasFetched = true;
+		this.#hasFetched = true;
 		try {
 			const response = await fetch('/api/leaderboard');
 			if (!response.ok) throw new Error('Failed to fetch leaderboard');
@@ -92,7 +92,7 @@ class LeaderboardStore {
 			this.stats = data.stats;
 			gameManager.totalUsers = data.stats.totalUsers;
 			this.fetchedAt = Date.now();
-			if (this.visiting) this.saveRanks();
+			if (this.#visiting) this.#saveRanks();
 		} catch (error) {
 			console.error('Error fetching leaderboard:', error);
 		}
@@ -109,9 +109,9 @@ class LeaderboardStore {
 	}
 
 	/** A run that fails keeps failing on every submission until the next Protonize, so each verdict is told once per session. */
-	private notifyOnce(key: ScoreVerdict, message: string) {
-		if (this.notified.has(key)) return;
-		this.notified.add(key);
+	#notifyOnce(key: ScoreVerdict, message: string) {
+		if (this.#notified.has(key)) return;
+		this.#notified.add(key);
 		toastStore.warning({ duration: 15_000, message, title: 'Leaderboard' });
 	}
 
@@ -127,7 +127,7 @@ class LeaderboardStore {
 
 			const headers = await supabaseAuth.authHeaders();
 			if (!('Authorization' in headers)) return;
-			this.nextSubmitAt = Date.now() + MIN_UPDATE_INTERVAL;
+			this.#nextSubmitAt = Date.now() + MIN_UPDATE_INTERVAL;
 
 			const data = {
 				picture: supabaseAuth.avatarUrl ?? undefined,
@@ -142,27 +142,27 @@ class LeaderboardStore {
 			});
 
 			if (response.status === 409) {
-				this.nextSubmitAt = Infinity;
-				this.notifyOnce('outdated', 'The game was updated, reload the page to keep submitting your score.');
+				this.#nextSubmitAt = Infinity;
+				this.#notifyOnce('outdated','The game was updated, reload the page to keep submitting your score.');
 				return;
 			}
 			if (response.status === 429) {
 				const { nextUpdateIn } = (await response.json()) as { nextUpdateIn: number };
-				this.nextSubmitAt = Date.now() + nextUpdateIn * 1000;
+				this.#nextSubmitAt = Date.now() + nextUpdateIn * 1000;
 				return;
 			}
 			if (!response.ok) throw new Error('Failed to update leaderboard');
 
 			const { issues, status } = (await response.json()) as { issues: string[]; status: ScoreVerdict };
-			if (status !== 'valid') this.nextSubmitAt = Date.now() + REJECTED_RETRY_INTERVAL;
+			if (status !== 'valid') this.#nextSubmitAt = Date.now() + REJECTED_RETRY_INTERVAL;
 			if (status === 'rolled_back') {
-				this.notifyOnce(status, "This run couldn't be verified, so your leaderboard entry went back to your last verified score. Your next Protonize starts a run that counts again.");
+				this.#notifyOnce(status,"This run couldn't be verified, so your leaderboard entry went back to your last verified score. Your next Protonize starts a run that counts again.");
 			} else if (status === 'rejected') {
-				this.notifyOnce(status, "This run couldn't be verified, so it isn't submitted. Your leaderboard entry stays as it was.");
+				this.#notifyOnce(status, "This run couldn't be verified, so it isn't submitted. Your leaderboard entry stays as it was.");
 			}
 			if (issues.length > 0) console.warn('Leaderboard checks failed:', issues);
 
-			if (this.hasFetched) await this.fetchLeaderboard();
+			if (this.#hasFetched) await this.fetchLeaderboard();
 		} catch (error) {
 			console.error('Error updating leaderboard:', error);
 		} finally {
@@ -170,26 +170,24 @@ class LeaderboardStore {
 		}
 	}
 
-	constructor() {
-		if (browser && !dev) {
-			let lastAtoms = 0;
-			let lastLevel = 0;
+	/** Submits the score on its own as atoms or the level move. */
+	init() {
+		if (dev) return;
+		let lastAtoms = 0;
+		let lastLevel = 0;
 
-			$effect.root(() => {
-				$effect(() => {
-					const atoms = gameManager.atoms;
-					const level = gameManager.playerLevel;
-					if (!supabaseAuth.isAuthenticated || this.isUpdating || Date.now() < this.nextSubmitAt) return;
+		$effect(() => {
+			const atoms = gameManager.atoms;
+			const level = gameManager.playerLevel;
+			if (!supabaseAuth.isAuthenticated || this.isUpdating || Date.now() < this.#nextSubmitAt) return;
 
-					const atomsChange = Math.abs(atoms - lastAtoms) / Math.max(lastAtoms, 1);
-					if (lastAtoms !== 0 && atomsChange <= MIN_ATOMS_CHANGE_PERCENT && level === lastLevel) return;
+			const atomsChange = Math.abs(atoms - lastAtoms) / Math.max(lastAtoms, 1);
+			if (lastAtoms !== 0 && atomsChange <= MIN_ATOMS_CHANGE_PERCENT && level === lastLevel) return;
 
-					lastAtoms = atoms;
-					lastLevel = level;
-					this.updateScore();
-				});
-			});
-		}
+			lastAtoms = atoms;
+			lastLevel = level;
+			this.updateScore();
+		});
 	}
 }
 

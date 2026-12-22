@@ -11,9 +11,10 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { type FamilyView, upgradeFamilies } from '#helpers/managers/UpgradeFamilies.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import { bloomPurchase, buyAllFamilies } from '#helpers/upgradeFx.js';
 	import { autoUpgradeManager } from '#stores/autoUpgrade.svelte.js';
-	import { Bot, ChevronDown, Eye, EyeOff, Factory, MousePointerClick, ShieldCheck, TrendingUp, Wrench, Zap } from '@lucide/svelte';
+	import { Bot, ChevronDown, Eye, EyeOff, Factory, MousePointerClick, Rocket, ShieldCheck, TrendingUp, Wrench, Zap } from '@lucide/svelte';
 	import { untrack } from 'svelte';
 
 	const CATEGORY_ICONS = {
@@ -23,14 +24,15 @@
 		Generators: Factory,
 		Production: TrendingUp,
 		'Stability Field': ShieldCheck,
+		Starship: Rocket,
 		Utility: Wrench,
 	} as const satisfies Record<UpgradeCategory, typeof Factory>;
 
 	let selectedCurrency: CurrencyName = $state(CurrenciesTypes.ATOMS);
 	/** A currency's list is built the first time its tab opens, then kept so switching back never remounts it. */
-	let visited: CurrencyName[] = $state([CurrenciesTypes.ATOMS]);
+	let visited: CurrencyName[] = $state.deep([CurrenciesTypes.ATOMS]);
 	/** Keyed `currency:category`, a section the player folded. */
-	let collapsed: Record<string, boolean> = $state({});
+	let collapsed: Record<string, boolean> = $state.deep({});
 
 	const hasProtonUpgrades = $derived(gameManager.upgrades.some(id => id.startsWith('proton')));
 	const showProtons = $derived(gameManager.protons > 0 || gameManager.totalProtonisesAllTime > 0 || hasProtonUpgrades);
@@ -39,16 +41,13 @@
 	const showElectrons = $derived(gameManager.electrons > 0 || gameManager.totalElectronizesAllTime > 0 || hasElectronUpgrades);
 
 	const currencyTabs = $derived(
-		[CurrenciesTypes.ATOMS, ...(showProtons ? [CurrenciesTypes.PROTONS] : []), ...(showElectrons ? [CurrenciesTypes.ELECTRONS] : [])].map(id => ({ id, title: CURRENCIES[id].name })),
+		[CurrenciesTypes.ATOMS, ...(showProtons ? [CurrenciesTypes.PROTONS] : []), ...(showElectrons ? [CurrenciesTypes.ELECTRONS] : [])].map(id => ({ hint: `upgrades-${id}`, id, title: CURRENCIES[id].name })),
 	);
 
 	const hasAutomation = $derived(gameManager.effects.has('auto_upgrade'));
 	/** Shared with the Photon and Prism panels, off by default so the list only holds what is left to buy. */
 	const showMaxed = $derived(gameManager.settings.upgrades.displayAlreadyBought);
-	/**
-	 * Families maxed when the toggle or the tab last changed. A row maxed since then stays as a dim line, so the rows below never
-	 * slide under a fast tap or while auto-upgrade buys.
-	 */
+	/** Families maxed at the last toggle or tab change. Rows maxed since stay dim so nothing slides under a tap or an auto-upgrade. */
 	const hidden = $derived.by((): ReadonlySet<string> => {
 		if (showMaxed) return new Set();
 		void selectedCurrency;
@@ -70,10 +69,7 @@
 	let list = $state<HTMLDivElement>();
 	let seenAuto = new Map<FamilyView, number>();
 
-	/**
-	 * Levels the auto-upgrade buys bloom like a click: from their row, clamped into the visible part of the list when it is
-	 * scrolled away, or from the top of the list when the row sits in a folded section or another currency tab.
-	 */
+	/** Auto-upgrade levels bloom from their row, clamped into the visible list, or from the list top when the row is folded or in another tab. */
 	$effect(() => {
 		const counts = autoBought;
 		const previous = seenAuto;
@@ -94,7 +90,7 @@
 		for (const [view, bought] of gains) {
 			const row = list.querySelector(`[data-family="${view.family.id}"]`);
 			const box = row?.checkVisibility() ? row.getBoundingClientRect() : null;
-			const y = box ? Math.min(Math.max(box.top + box.height / 2, top), bottom) : top;
+			const y = box ? clamp(box.top + box.height / 2, top, bottom) : top;
 			bloomPurchase({ x, y }, view.family.currency, bought);
 		}
 	});
@@ -173,11 +169,11 @@
 		{#each visited as currency (currency)}
 			<div class={['flex flex-col gap-3', currency !== selectedCurrency && 'hidden']}>
 				{#each upgradeFamilies.categories(currency, hidden) as group (group.category)}
-					{@const key = `${currency}:${group.category}`}
-					{@const open = !collapsed[key]}
-					{@const Icon = CATEGORY_ICONS[group.category]}
-					{@const buyable = realmManager.live(RealmTypes.ATOMS, () => group.views.filter(view => view.affordable).length)}
-					<section class="flex flex-col gap-1.5">
+					{const key = $derived(`${currency}:${group.category}`)}
+					{const open = $derived(!collapsed[key])}
+					{const Icon = $derived(CATEGORY_ICONS[group.category])}
+					{const buyable = $derived(realmManager.live(RealmTypes.ATOMS, () => group.views.filter(view => view.affordable).length))}
+					<section class="flex flex-col gap-1.5" data-hint={group.category === 'Starship' ? 'starship-upgrades' : undefined}>
 						<button
 							aria-expanded={open}
 							class="-mb-2 flex min-h-10 cursor-pointer items-center gap-1.5 text-start text-[11px] font-semibold tracking-wider text-white/60 uppercase"

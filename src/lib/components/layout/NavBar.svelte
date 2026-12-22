@@ -137,10 +137,10 @@
 	};
 
 	/**
-	 * The conditions read live currencies, so the mask is re-evaluated on every atom commit, but as a string it only
+	 * The conditions read live currencies, so the mask is re-evaluated at 10 Hz, but as a string it only
 	 * invalidates the link lists, and re-renders the nav, when a link actually appears or disappears.
 	 */
-	const visibleMask = $derived(links.map(link => (!link.condition || link.condition() ? '1' : '0')).join(''));
+	const visibleMask = $derived(realmManager.slow(() => links.map(link => (!link.condition || link.condition() ? '1' : '0')).join('')));
 	const visibleLinks = $derived(links.filter((_, i) => visibleMask[i] === '1'));
 	const menuLinks = $derived(visibleLinks.filter(link => !link.glow));
 	const prestigeLinks = $derived(visibleLinks.filter(link => link.glow));
@@ -156,7 +156,7 @@
 </script>
 
 {#snippet navButton(link: Link)}
-	{const notification = $derived(link.notification?.() ?? false)}
+	{const notification = $derived(realmManager.slow(() => link.notification?.() ?? false))}
 	{const active = $derived(link.load ? ui.activeModalId === link.id : realmManager.tableOpen)}
 	<button
 		aria-label={link.label}

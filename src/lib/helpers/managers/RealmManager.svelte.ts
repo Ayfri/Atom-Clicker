@@ -1,6 +1,7 @@
 import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 import { RealmTypes, type RealmType } from '#data/realms.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
@@ -23,16 +24,47 @@ export interface RealmConfig {
 class RealmManager {
 	/** Cosmos object the scene flies to next, read once. */
 	cosmosFocus = $state<string | null>(null);
-	/** The Cosmos is a view above the realms, opened from any of them, the selected realm stays underneath. */
-	cosmosOpen = $state(false);
+	/**
+	 * The panel the Cosmos shows over its scene. It closes with the Cosmos and on a save load, and stays up under the Table, which gives the player
+	 * back the ship they left. The map covers the scene, which pauses behind it, the shipyard sheet does not.
+	 */
+	cosmosPanel = $state<'map' | 'ship' | null>(null);
 	/** Element the introduction opens the Table on, read once when it ends. */
 	introFocus: number | null = null;
 	/** The Periodic Table's introduction covers the whole page while it plays. */
 	introPlaying = $state(false);
+	/** The shipyard's presentation plays over the Cosmos scene, which keeps rendering behind it. It ends with the Cosmos, the Table and a save load. */
+	shipIntroPlaying = $state(false);
 	/** Element the Table selects on its next mount, read once. */
 	tableFocus = $state<number | null>(null);
+
+	#cosmosOpen = $state(false);
+	/** Bumped every 5th commit: reads through `slow` follow it, not the 50 Hz values they read. */
+	#pulse = $state(0);
+	#tableOpen = $state(false);
+
+	/** The Cosmos is a view above the realms, opened from any of them, the selected realm stays underneath. */
+	get cosmosOpen() {
+		return this.#cosmosOpen;
+	}
+
+	set cosmosOpen(open: boolean) {
+		this.#cosmosOpen = open;
+		if (!open) {
+			this.cosmosPanel = null;
+			this.shipIntroPlaying = false;
+		}
+	}
+
 	/** The Periodic Table is a page-level view above every realm and the Cosmos. */
-	tableOpen = $state(false);
+	get tableOpen() {
+		return this.#tableOpen;
+	}
+
+	set tableOpen(open: boolean) {
+		this.#tableOpen = open;
+		if (open) this.shipIntroPlaying = false;
+	}
 
 	get selectedRealmId() {
 		return gameManager.selectedRealmId;
@@ -81,17 +113,33 @@ class RealmManager {
 		return this.cosmosOpen && cosmosManager.unlocked ? 'cosmos' : this.selectedRealmId;
 	}
 
-	/** What the hints may point at: the Periodic Table covers whatever is on screen, whose controls stay underneath it. */
-	get hintScope(): RealmType | 'cosmos' | 'table' {
-		return this.tableOpen ? 'table' : this.view;
+	/**
+	 * What the hints may point at: the Periodic Table covers whatever is on screen, the shipyard sheet takes over the Cosmos controls under it,
+	 * and the Cosmos of a star system the ship is parked at has its own scope.
+	 */
+	get hintScope(): RealmType | 'cosmos' | 'map' | 'ship' | 'system' | 'table' {
+		if (this.tableOpen) return 'table';
+		if (this.cosmosPanel) return this.cosmosPanel;
+		return this.view === 'cosmos' && galaxyManager.visiting !== null ? 'system' : this.view;
+	}
+
+	pulse() {
+		this.#pulse++;
+	}
+
+	/** For UI that may lag 100 ms: reruns on `pulse()` only, so a click handler recomputes from the game state instead of reading the result. */
+	slow<T>(read: () => T): T {
+		this.#pulse;
+		return untrack(read);
 	}
 
 	/**
 	 * An off-screen realm stays mounted, a value read through this freezes there instead of rerunning on every atom commit.
-	 * The opaque Cosmos and Periodic Table hide the selected realm too.
+	 * The opaque Cosmos and Periodic Table hide the selected realm too. On screen it goes through `slow`, `fast` is for counters.
 	 */
-	live<T>(realm: RealmType, read: () => T): T {
-		return this.selectedRealmId === realm && this.view !== 'cosmos' && !this.tableOpen ? read() : untrack(read);
+	live<T>(realm: RealmType, read: () => T, fast = false): T {
+		if (this.selectedRealmId !== realm || this.view === 'cosmos' || this.tableOpen) return untrack(read);
+		return fast ? read() : this.slow(read);
 	}
 
 	/** `objectId` is the Cosmos object the view flies to once it is up. */
@@ -99,6 +147,22 @@ class RealmManager {
 		perfTracker.action('cosmos:open');
 		this.cosmosFocus = objectId ?? null;
 		this.cosmosOpen = true;
+	}
+
+	/** Opens the star map from anywhere: it lives in the Cosmos, above the Table it closes. */
+	openMap() {
+		perfTracker.action('galaxy:map');
+		this.tableOpen = false;
+		if (!this.cosmosOpen) this.openCosmos();
+		this.cosmosPanel = 'map';
+	}
+
+	/** Opens the shipyard sheet from anywhere, over the Cosmos it opens and the Table it closes. A player who never saw its presentation gets it first, from the Cosmos. */
+	openShip() {
+		perfTracker.action('galaxy:ship');
+		this.tableOpen = false;
+		if (!this.cosmosOpen) this.openCosmos();
+		if (galaxyManager.unlocked && galaxyManager.introSeen) this.cosmosPanel = 'ship';
 	}
 
 	/** `z` is the element the Table selects when it opens, a player who never saw the introduction gets it first. */
@@ -118,6 +182,11 @@ class RealmManager {
 		this.introPlaying = true;
 	}
 
+	playShipIntro() {
+		perfTracker.action('galaxy:intro');
+		this.shipIntroPlaying = true;
+	}
+
 	/** A loaded save can lock the Table, so nothing that shows it stays set. */
 	resetTable() {
 		this.introFocus = null;
@@ -134,4 +203,8 @@ class RealmManager {
 }
 
 export const realmManager = new RealmManager();
-gameManager.beforeLoad = () => realmManager.resetTable();
+gameManager.beforeLoad = () => {
+	realmManager.resetTable();
+	realmManager.cosmosPanel = null;
+	realmManager.shipIntroPlaying = false;
+};

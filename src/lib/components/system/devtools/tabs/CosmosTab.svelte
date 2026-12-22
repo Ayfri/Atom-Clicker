@@ -2,17 +2,18 @@
 	import { CLICKABLE_OBJECTS, COSMOS_INSTRUMENTS, COSMOS_OBJECTS, formatMagnitude, studyCost } from '#data/cosmos.js';
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { ELEMENTS, FAMILIES } from '#data/elements.js';
-	import { CHAINS, FORGED_BY, MAX_FORGES, SITES } from '#data/sites.js';
+	import { FORGED_BY, MAX_FORGES, SITES } from '#data/sites.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
-	import { bakeCosmos, cosmosDev, startCosmosStartupBench } from '#lib/cosmos/devTools.svelte.js';
+	import { bakeCosmos, cosmosDev, cosmosWebGL, setIdentified, showWorlds, startCosmosStartupBench, webglSwitch } from '#lib/cosmos/devTools.svelte.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import { neutrino } from '#stores/neutrino.svelte.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
+	import Switch from '#components/ui/Switch.svelte';
 	import LevelList from '../LevelList.svelte';
 	import NumberInput from '../NumberInput.svelte';
 	import Section from '../Section.svelte';
@@ -47,6 +48,7 @@
 
 	let benchRuns = $state(10);
 	let benching = $state(false);
+	let webgl = $state(webglSwitch());
 
 	const next = $derived(cosmosManager.nextDiscovery);
 	const timersLeft = $derived(Math.max(cosmosManager.wideningMs, cosmosManager.research?.leftMs ?? 0, cosmosManager.studying?.leftMs ?? 0));
@@ -68,20 +70,6 @@
 
 	/** Keeps the data order, `nextDiscovery` walks the objects in it. */
 	const setDiscovered = (ids: string[]) => (cosmosManager.discovered = COSMOS_OBJECTS.filter(object => ids.includes(object.id)).map(object => object.id));
-
-	/** An identified element must be forged: its site's chain moves past it, forging the steps before it too. */
-	function setIdentified(ids: string[]) {
-		const zs = ids.map(Number);
-		let sites = periodicManager.sites;
-		for (const z of zs) {
-			if (periodicManager.forged.has(z)) continue;
-			const site = FORGED_BY[z];
-			const forge = sites[site] ?? periodicManager.forge(site);
-			sites = { ...sites, [site]: { ...forge, index: Math.max(forge.index, CHAINS[site].steps.indexOf(z) + 1), progress: 0 } };
-		}
-		periodicManager.sites = sites;
-		periodicManager.identified = ELEMENTS.filter(element => zs.includes(element.z)).map(element => element.z);
-	}
 
 	/** Owning an instrument means owning every one before it, the game buys them in order. */
 	function setInstrument(index: number) {
@@ -219,17 +207,20 @@
 </Section>
 
 <Section collapsed title="Elements">
-	<ToggleGrid items={elementItems} onChange={setIdentified} owned={periodicManager.identified.map(String)} />
+	<ToggleGrid items={elementItems} onChange={ids => setIdentified(ids.map(Number))} owned={periodicManager.identified.map(String)} />
 </Section>
 
 {#snippet sceneTools(scene: CosmosScene)}
 	<div class="flex flex-col gap-2 text-xs">
-		<span class="font-mono text-white/50">{scene.backend} · {scene.fps} fps · {scene.mode}</span>
+		<span class="font-mono text-white/50">{scene.stage.backend} · {scene.stage.fps} fps · {scene.mode}</span>
 		<div class="flex flex-wrap items-center gap-1.5">
 			<button class={btn} disabled={benching || scene.mode !== 'overview'} onclick={renderBench} title="Times every rendering variant, from the overview">
 				{benching ? 'Benching…' : 'Render bench'}
 			</button>
 			<button class={btn} onclick={() => bakeCosmos(scene)} title="Writes every surface map to static/cosmos/, then reloads">Bake maps</button>
+			<button class={btn} onclick={() => showWorlds(scene)} title="Bakes one world per archetype in a viewer of its own, Escape closes it. cosmosWorlds() in the console takes a star id and a quality">
+				Generated worlds
+			</button>
 		</div>
 		<div class="flex items-center gap-1.5">
 			<NumberInput class="w-16" label="Startup bench runs" onCommit={value => (benchRuns = Math.max(2, Math.round(value)))} value={benchRuns} />
@@ -241,6 +232,10 @@
 {/snippet}
 
 <Section title="Scene">
+	<label class="mb-2 flex items-center justify-between gap-3 text-xs text-white/70" title="Star systems draw with WebGL 2 after a reload, a screenshot captures it and not a WebGPU canvas">
+		WebGL renderer (screenshots)
+		<Switch bind:checked={webgl} label="WebGL renderer" onchange={cosmosWebGL} />
+	</label>
 	{#if cosmosDev.scene}
 		{@render sceneTools(cosmosDev.scene)}
 	{:else}

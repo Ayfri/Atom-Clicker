@@ -1,3 +1,6 @@
+import { clamp } from '#helpers/math.js';
+import { on } from 'svelte/events';
+
 interface Point {
 	x: number;
 	y: number;
@@ -63,20 +66,17 @@ export class PanZoom {
 			this.measured = true;
 		});
 		observer.observe(element);
-		element.addEventListener('click', this.#onClickCapture, true);
-		element.addEventListener('pointerdown', this.#onPointerDown);
-		element.addEventListener('wheel', this.#onWheel, { passive: false });
-		window.addEventListener('pointermove', this.#onPointerMove);
-		window.addEventListener('pointerup', this.#onPointerUp);
-		window.addEventListener('pointercancel', this.#onPointerUp);
+		const removers = [
+			on(element, 'click', this.#onClickCapture, { capture: true }),
+			on(element, 'pointerdown', this.#onPointerDown),
+			on(element, 'wheel', this.#onWheel, { passive: false }),
+			on(window, 'pointermove', this.#onPointerMove),
+			on(window, 'pointerup', this.#onPointerUp),
+			on(window, 'pointercancel', this.#onPointerUp),
+		];
 		return () => {
 			observer.disconnect();
-			element.removeEventListener('click', this.#onClickCapture, true);
-			element.removeEventListener('pointerdown', this.#onPointerDown);
-			element.removeEventListener('wheel', this.#onWheel);
-			window.removeEventListener('pointermove', this.#onPointerMove);
-			window.removeEventListener('pointerup', this.#onPointerUp);
-			window.removeEventListener('pointercancel', this.#onPointerUp);
+			for (const remove of removers) remove();
 			clearTimeout(this.#wheelEnd);
 			this.#stopSlide();
 			this.#element = undefined;
@@ -120,7 +120,7 @@ export class PanZoom {
 
 	/** Zooms by `factor` keeping the view point (`vx`, `vy`) still, pass no point to zoom on the view center. */
 	zoomBy(factor: number, vx = this.#width / 2, vy = this.#height / 2) {
-		const zoom = Math.min(this.#options.maxZoom, Math.max(this.#options.minZoom, this.zoom * factor));
+		const zoom = clamp(this.zoom * factor, this.#options.minZoom, this.#options.maxZoom);
 		const scale = zoom / this.zoom;
 		this.x = vx - (vx - this.x) * scale;
 		this.y = vy - (vy - this.y) * scale;
@@ -140,8 +140,8 @@ export class PanZoom {
 		const { bounds } = this.#options;
 		const halfWidth = this.#width / 2;
 		const halfHeight = this.#height / 2;
-		this.x = Math.min(halfWidth - bounds.minX * this.zoom, Math.max(halfWidth - bounds.maxX * this.zoom, this.x));
-		this.y = Math.min(halfHeight - bounds.minY * this.zoom, Math.max(halfHeight - bounds.maxY * this.zoom, this.y));
+		this.x = clamp(this.x, halfWidth - bounds.maxX * this.zoom, halfWidth - bounds.minX * this.zoom);
+		this.y = clamp(this.y, halfHeight - bounds.maxY * this.zoom, halfHeight - bounds.minY * this.zoom);
 	}
 
 	#onClickCapture = (event: MouseEvent) => {

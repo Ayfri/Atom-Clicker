@@ -9,6 +9,7 @@
 	import { ui } from '#stores/ui.svelte.js';
 	import { X } from '@lucide/svelte';
 	import { untrack } from 'svelte';
+	import { on } from 'svelte/events';
 	import { innerHeight, innerWidth } from 'svelte/reactivity/window';
 	import { fly } from 'svelte/transition';
 
@@ -58,10 +59,13 @@
 	let bubble = $state<HTMLDivElement>();
 
 	function visibleRect(hint: Hint): DOMRect | null {
-		for (const selector of hint.targets ?? []) {
-			const rect = document.querySelector(selector)?.getBoundingClientRect();
-			if (rect && rect.width > 0 && rect.height > 0) return rect;
-		}
+		for (const selector of hint.targets ?? [])
+			for (const target of document.querySelectorAll(selector)) {
+				/** A `visibility: hidden` target keeps its box, the halo would frame an empty spot. */
+				if (!target.checkVisibility({ visibilityProperty: true })) continue;
+				const rect = target.getBoundingClientRect();
+				if (rect.width > 0 && rect.height > 0) return rect;
+			}
 		return null;
 	}
 
@@ -99,15 +103,15 @@
 			pick();
 			perfTracker.track('hints:poll', start);
 		}, POLL_MS);
-		window.addEventListener('scroll', pick, { capture: true, passive: true });
+		const offScroll = on(window, 'scroll', pick, { capture: true, passive: true });
 		return () => {
 			clearInterval(interval);
-			window.removeEventListener('scroll', pick, { capture: true });
+			offScroll();
 		};
 	});
 
 	/** The sign-in welcome plays over the atom, right where the first hints point. */
-	const visible = $derived(current && pending.includes(current) && !ui.activeModal && !realmManager.introPlaying && !supabaseAuth.welcome ? current : null);
+	const visible = $derived(current && pending.includes(current) && !ui.activeModal && !realmManager.introPlaying && !realmManager.shipIntroPlaying && !supabaseAuth.welcome ? current : null);
 
 	/** Space between the target and its halo, a round halo breathes further out. */
 	const pad = $derived(visible?.round ? 14 : 4);

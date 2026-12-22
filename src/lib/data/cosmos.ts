@@ -1,5 +1,6 @@
 import type { LightColor } from '#data/elements.js';
 import { mul } from '#helpers/effects.js';
+import { clamp } from '#helpers/math.js';
 import type { Effect, EffectStat } from '#lib/types/game.js';
 
 export const SPECTROSCOPE_ID = 'spectroscope';
@@ -65,6 +66,7 @@ export const IONIZE_STARLIGHT_STEP = 0.15;
 export const IONIZE_FLASH_SECONDS = 600;
 export const APERTURE_STEP = 0.5;
 export const APERTURE_WIDEN_MS = 10_000;
+/** The leaderboard audit also bounds the study levels of surveyed bodies by it (one study per `STUDY_MS`), so it never goes up. */
 export const STUDY_MS = 10_000;
 /** Seconds of atom production an observation costs, so atoms keep a use once the Cosmos is open. */
 export const OBSERVE_APS_SECONDS = 60;
@@ -750,7 +752,7 @@ export const CLICKABLE_OBJECTS = COSMOS_OBJECTS.filter(object => !object.orbits)
 
 export const SKY_CLICK_TIERS = [10, 500, 10_000] as const;
 
-/** Seconds of the current Starlight income a tap pays: the game counts at most `MAX_CLICKS_PER_SECOND` taps per second (the server's bound), so even macros add only 10 seconds of income per second. */
+/** Seconds of the current Starlight income a tap pays. The game counts at most `MAX_CLICKS_PER_SECOND` taps per second (the server's bound), so macros add 10 s of income per second. */
 export const SKY_CLICK_STARLIGHT_SECONDS = 0.1;
 
 /** Stored in the saves and claimed server-side, never rename. */
@@ -783,7 +785,7 @@ export const SKY_SECTIONS: string[][] = [
 export const formatMagnitude = (magnitude: number): string => `${magnitude > 0 ? '+' : ''}${magnitude.toFixed(1)}`;
 
 /** Share of the bright sky drawn for a limiting magnitude. */
-export const skySight = (limit: number): number => Math.min(1, Math.max(0, (limit + 5) / 13));
+export const skySight = (limit: number): number => clamp((limit + 5) / 13, 0, 1);
 
 /** Each instrument takes over the Aperture at the level where the previous one hits its reach. */
 const APERTURE_ANCHORS = TELESCOPES.map((instrument, i) => {
@@ -806,7 +808,10 @@ export const apertureCost = (level: number): number => {
 
 export const ionizeStarlightMultiplier = (ionizes: number): number => 1 + IONIZE_STARLIGHT_STEP * ionizes;
 
-export const studyCost = (object: CosmosObject, level: number): number => object.starlight * STUDY_COST_SECONDS * STUDY_COST_GROWTH ** level;
+export const studyCost = (object: Pick<CosmosObject, 'starlight'>, level: number): number => object.starlight * STUDY_COST_SECONDS * STUDY_COST_GROWTH ** level;
+
+/** Twice an object's cost for the same Starlight, so the dozens of world studies don't outrun the sky's Starlight. The leaderboard audit prices them through it, so it never goes down. */
+export const bodyStudyCost = (body: Pick<CosmosObject, 'starlight'>, level: number): number => 2 * studyCost(body, level);
 
 /** Discovery counts as the first step, so a freshly discovered object already boosts its stat. */
 export const cosmosEffects = (object: CosmosObject, level: number): Effect[] => [mul(object.boost.stat, 1 + object.boost.amount * (level + 1))];

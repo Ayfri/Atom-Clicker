@@ -2,6 +2,8 @@
 /// <reference types="vite/client" />
 
 declare global {
+	/** Name of the newest big update in this build. */
+	const __BIG_UPDATE__: string;
 	const __CHANGELOG_VERSION__: string;
 
 	namespace App {

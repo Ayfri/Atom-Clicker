@@ -3,6 +3,7 @@
 	import Currency from '#components/ui/Currency.svelte';
 	import { CURRENCIES, type CurrencyName } from '#data/currencies.js';
 	import { POWER_UPS } from '#data/powerUp.js';
+	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { applyOfflineProgress } from '#helpers/save/offlineProgress.js';
@@ -32,11 +33,21 @@
 		['Played', formatDuration(gameManager.inGameTime)],
 	]);
 
+	/** Galaxy timers run on the wall clock, so a skip moves their timestamps back and the next tick lands or pays what is due. */
+	function advanceGalaxy(ms: number) {
+		const { colonies, flight, studying, trip } = galaxyManager;
+		if (studying) galaxyManager.studying = { ...studying, at: studying.at - ms };
+		if (flight) galaxyManager.flight = { ...flight, arrivesAt: flight.arrivesAt - ms, departedAt: flight.departedAt - ms };
+		if (trip) galaxyManager.trip = { ...trip, arrivesAt: trip.arrivesAt - ms, departedAt: trip.departedAt - ms };
+		galaxyManager.colonies = colonies.map(colony => ({ ...colony, at: colony.at - ms, pieces: colony.pieces.map(piece => ({ ...piece, at: piece.at - ms })) }));
+	}
+
 	/**
 	 * Runs the real tick in at most 1000 steps so achievements and reactor decay behave like played time.
 	 * `inGameTime` is put back afterwards, the save plausibility check flags play time longer than the wall clock.
 	 */
 	function skip(ms: number) {
+		advanceGalaxy(ms);
 		const inGameTime = gameManager.inGameTime;
 		const steps = Math.min(1000, ms / 1000);
 		for (let i = 0; i < steps; i++) gameManager.tick(ms / steps);
@@ -44,6 +55,7 @@
 	}
 
 	function simulateOffline() {
+		advanceGalaxy(12 * 3_600_000);
 		const summary = applyOfflineProgress(gameManager, 12 * 3_600_000);
 		if (!summary) return toastStore.info({ message: 'Offline progress is locked or disabled in settings.', title: 'Offline progress' });
 		gameManager.offlineProgressSummary = summary;

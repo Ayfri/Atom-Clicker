@@ -1,17 +1,14 @@
 import { MathUtils, Vector3 } from 'three/webgpu';
+import { EARTH_RADIUS } from '#helpers/kepler.js';
 
 /** Real ratios for planet sizes, planet orbits and orbital periods. Moon distances and the Sun are shrunk to fit a screen, the Sun stays above Jupiter. */
-export const EARTH_RADIUS = 1.6;
-export const EARTH_ORBIT = 260;
-export const SUN_RADIUS = 18.5;
+export { EARTH_ORBIT, EARTH_RADIUS, SUN_RADIUS } from '#helpers/kepler.js';
 export const STAR_DISTANCE = 1500;
 /** Between the stars and the Milky Way dome, so the stars draw over the nebulae. */
 export const DEEP_SKY_DISTANCE = 1650;
 export const SKY_DISTANCE = 1800;
-/** Seconds per turn, compressed so the system visibly moves without turning days into a blur. */
-export const EARTH_YEAR = 720;
+export { EARTH_YEAR, TURN } from '#helpers/kepler.js';
 export const EARTH_DAY = 40;
-export const TURN = Math.PI * 2;
 export const ORIGIN = new Vector3();
 export const UP = new Vector3(0, 1, 0);
 

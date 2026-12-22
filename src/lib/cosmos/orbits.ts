@@ -1,57 +1,16 @@
 import { uniform } from 'three/tsl';
 import { BufferGeometry, Float32BufferAttribute, Line, LineBasicNodeMaterial, MathUtils, Vector3 } from 'three/webgpu';
+import { eccentricToTrue, type Orbit, orbitPoint } from '#helpers/kepler.js';
 import { EARTH_ORBIT, EARTH_YEAR, TURN } from './space.js';
+
+export { type Orbit, orbitPoint, trueAnomaly } from '#helpers/kepler.js';
 
 /** 2000-01-01 12:00, the epoch of the orbital elements: the planets start where they are in the real sky today. */
 export const J2000 = Date.UTC(2000, 0, 1, 12);
 export const DAY_MS = 86_400_000;
 
-/**
- * Keplerian elements, angles in radians, against the ecliptic around the Sun and the Earth and against the planet's equator around
- * the other planets.
- */
-export interface Orbit {
-	/** Real sidereal period in days, which carries `phase` from J2000 to today. Without it the scene starts on `phase`. */
-	days?: number;
-	/** Semi-major axis. */
-	distance: number;
-	eccentricity?: number;
-	inclination?: number;
-	/** Longitude of the ascending node, where the orbit climbs through its reference plane. */
-	node?: number;
-	/** Seconds per orbit. */
-	period: number;
-	/** Longitude of the closest point, counted along the reference plane to the node, then along the orbit. */
-	perihelion?: number;
-	/** Mean longitude at J2000. */
-	phase: number;
-}
-
-export function orbitPoint({ distance, eccentricity = 0, inclination = 0, node = 0, perihelion = 0 }: Orbit, anomaly: number, out: Vector3) {
-	const reach = (distance * (1 - eccentricity ** 2)) / (1 + eccentricity * Math.cos(anomaly));
-	const fromNode = anomaly + perihelion - node;
-	const [x, y] = [Math.cos(fromNode) * reach, Math.sin(fromNode) * reach * Math.cos(inclination)];
-	return out.set(Math.cos(node) * x - Math.sin(node) * y, Math.sin(fromNode) * reach * Math.sin(inclination), -(Math.sin(node) * x + Math.cos(node) * y));
-}
-
 export const orbitNormal = ({ inclination = 0, node = 0 }: Orbit) =>
 	new Vector3(Math.sin(inclination) * Math.sin(node), Math.cos(inclination), Math.sin(inclination) * Math.cos(node));
-
-const eccentricToTrue = (eccentricity: number, eccentric: number) =>
-	2 * Math.atan2(Math.sqrt(1 + eccentricity) * Math.sin(eccentric / 2), Math.sqrt(1 - eccentricity) * Math.cos(eccentric / 2));
-
-/** True anomaly at a mean longitude, Kepler's equation by Newton's method. Danby's starting guess converges where the mean anomaly stalls (Halley, 0.97). */
-export function trueAnomaly({ eccentricity = 0, perihelion = 0 }: Orbit, meanLongitude: number) {
-	const mean = MathUtils.euclideanModulo(meanLongitude - perihelion + Math.PI, TURN) - Math.PI;
-	if (!eccentricity) return mean;
-	let eccentric = mean + 0.85 * eccentricity * Math.sign(Math.sin(mean));
-	for (let i = 0; i < 8; i++) {
-		const step = (eccentric - eccentricity * Math.sin(eccentric) - mean) / (1 - eccentricity * Math.cos(eccentric));
-		eccentric -= step;
-		if (Math.abs(step) < 1e-10) break;
-	}
-	return eccentricToTrue(eccentricity, eccentric);
-}
 
 /** Mean longitude when the scene opens: the real one of today for an orbit with its real period. */
 export const startLongitude = ({ days, phase }: Orbit, sinceJ2000: number) => phase + (days ? (TURN * sinceJ2000) / days : 0);

@@ -1,11 +1,12 @@
 <script lang="ts">
 	import QuarkIcon from '#components/icons/Quark.svelte';
 	import { getJSON, setItem } from '#helpers/safeLocalStorage.js';
-	import { ChartLine, Factory, Gamepad2, Globe, HardDrive, Maximize2, Minimize2, Palette, Telescope, TrendingUp, Trophy, Wrench, X } from '@lucide/svelte';
+	import { ChartLine, Factory, Gamepad2, Globe, HardDrive, Maximize2, Minimize2, Palette, Rocket, Telescope, TrendingUp, Trophy, Wrench, X } from '@lucide/svelte';
 	import type { Component } from 'svelte';
 	import AchievementsTab from './tabs/AchievementsTab.svelte';
 	import CosmosTab from './tabs/CosmosTab.svelte';
 	import GeneratorsTab from './tabs/GeneratorsTab.svelte';
+	import InterstellarTab from './tabs/InterstellarTab.svelte';
 	import PlayTab from './tabs/PlayTab.svelte';
 	import QuarksTab from './tabs/QuarksTab.svelte';
 	import RealmsTab from './tabs/RealmsTab.svelte';
@@ -20,6 +21,7 @@
 		{ component: AchievementsTab, icon: Trophy, id: 'achievements', label: 'Achievements' },
 		{ component: RealmsTab, icon: Globe, id: 'realms', label: 'Realms' },
 		{ component: CosmosTab, icon: Telescope, id: 'cosmos', label: 'Cosmos' },
+		{ component: InterstellarTab, icon: Rocket, id: 'interstellar', label: 'Interstellar' },
 		{ component: QuarksTab, icon: QuarkIcon, id: 'quarks', label: 'Quarks' },
 		{ component: SaveTab, icon: HardDrive, id: 'save', label: 'Save' },
 		{ component: VisualsTab, icon: Palette, id: 'visuals', label: 'Visuals' },
@@ -32,7 +34,7 @@
 	}
 
 	const PREFS_KEY = 'atomic-clicker-devtools';
-	const prefs = $state<Prefs>({ open: false, tab: 'play', wide: false, ...getJSON<Partial<Prefs>>(PREFS_KEY, {}) });
+	const prefs = $state.deep<Prefs>({ open: false, tab: 'play', wide: false, ...getJSON<Partial<Prefs>>(PREFS_KEY, {}) });
 	const active = $derived(TABS.find(tab => tab.id === prefs.tab) ?? TABS[0]);
 
 	$effect(() => {

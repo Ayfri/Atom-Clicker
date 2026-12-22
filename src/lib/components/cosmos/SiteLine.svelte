@@ -10,17 +10,15 @@
 	interface Props {
 		/** One line for an object already found, the discovery card shows the full block. */
 		compact?: boolean;
-		/** The Cosmos object, the line shows when finding it opens a source of the Periodic Table or unblocks a step of one. */
 		objectId: string;
 	}
 
 	interface Item {
-		/** Element the Table selects on "See it in the Table". */
 		focus: number;
 		/** `source` opens the whole source, `step` lets an open one forge more. */
 		kind: 'source' | 'step';
 		site: SiteId;
-		/** Elements the event is about. */
+		/** Atomic numbers. */
 		zs: number[];
 	}
 

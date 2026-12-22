@@ -4,12 +4,7 @@ const APP_FRAME_PATTERN = /\/_app\//;
 /** An injected script (extension content script, devtools snippet) shows up as `<anonymous>:line:col`, native frames as a bare `<anonymous>`. */
 const INJECTED_TOP_FRAME_PATTERN = /\(<anonymous>:\d+:\d+\)/;
 
-/**
- * Nothing to fix on our side, and these arrive without a stack the frame checks below could judge: network failures, tabs left
- * open across a deploy, the "Request timeout <name>Distributor.getValue" family a ChromeOS text-prediction extension rejects with,
- * the "Object Not Found Matching Id" rejections of the CefSharp browser Outlook Safe Links opens emailed links in, iOS
- * WKWebView / Safari extension messaging failures, and SvelteKit's uncaught service worker registration when its fetch drops.
- */
+/** Messages with nothing to fix on our side that arrive without a stack the frame checks below could judge. */
 const IGNORED_MESSAGE_PATTERNS = [
 	/^Failed to fetch$/,
 	/^Load failed$/,

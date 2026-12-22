@@ -2,14 +2,15 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { quarksManager } from '#helpers/managers/QuarksManager.svelte.js';
 	import { supabaseAuth } from '#stores/supabaseAuth.svelte.js';
-
-	/** The NavBar's quest dot, as a number on the app icon. Only read inside the app, so a browser tab never computes it. */
-	const badge = $derived(supabaseAuth.isAuthenticated && quarksManager.hasSynced ? quarksManager.claimableQuestCount : 0);
+	import { on } from 'svelte/events';
 
 	/**
-	 * The save lives in localStorage, which the browser can evict under storage pressure. Chromium and Safari grant persistence to
-	 * installed apps without asking, while Firefox asks with a permission prompt, which a taskbar tab would show on launch, so it's skipped.
+	 * The NavBar's quest dot, as a number on the app icon. Only read inside the app, so a browser tab never computes it.
+	 * Not through `realmManager.slow`: a hidden tab throttles the commit loop that pulses it, to minutes apart at worst.
 	 */
+	const badge = $derived(supabaseAuth.isAuthenticated && quarksManager.hasSynced ? quarksManager.claimableQuestCount : 0);
+
+	/** The save is in localStorage, which can be evicted, so the app asks for persistence. Firefox is skipped: it would prompt on launch. */
 	$effect(() => {
 		if (!gameManager.installedApp || !('storage' in navigator) || /Firefox\//.test(navigator.userAgent)) return;
 		navigator.storage
@@ -44,10 +45,10 @@
 			}
 		};
 		void request();
-		document.addEventListener('visibilitychange', request);
+		const offVisibility = on(document, 'visibilitychange', request);
 		return () => {
 			stopped = true;
-			document.removeEventListener('visibilitychange', request);
+			offVisibility();
 			void lock?.release();
 		};
 	});

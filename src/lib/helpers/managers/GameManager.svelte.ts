@@ -15,12 +15,17 @@ import { KEEP_GENERATOR_UPGRADES, UPGRADES } from '#data/upgrades.js';
 import { checkStatePlausibility } from '#helpers/audit/plausibility.js';
 import { BALANCE_VERSION, maxRunAtoms, measureRunBounds, RUN_BOUND_SLACK, runSeconds } from '#helpers/audit/runBounds.js';
 import { EffectTable, mul } from '#helpers/effects.js';
+import { AutoPrestige } from '#helpers/managers/autoPrestige.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+import { steerReactor } from '#helpers/managers/reactorAutopilot.js';
+import { flyShip, settleSystem } from '#helpers/managers/shipAutopilot.js';
 import { TutorialManager } from '#helpers/managers/TutorialManager.svelte.js';
+import { clamp } from '#helpers/math.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import { setItem } from '#helpers/safeLocalStorage.js';
 import { applyOfflineProgress } from '#helpers/save/offlineProgress.js';
@@ -40,15 +45,12 @@ import {
 	XP_PER_ATOM,
 } from '#lib/constants.js';
 import type {
-	ChromaticState,
-	CosmosState,
 	CurrencyBoosts,
 	EffectSource,
 	GameState,
 	Generator,
 	OfflineProgressSummary,
 	OverdriveSlot,
-	PeriodicState,
 	PowerUp,
 	Price,
 	RealmState,
@@ -64,6 +66,15 @@ const LEGACY_BACKUP_KEY = 'atomic-clicker-save-legacy-backup';
 const AUTO_PURCHASE_MIN_INTERVAL = 1000;
 const STABILITY_BASE_TIME_MS = 600_000;
 
+/** Managers that own a whole save key: loads and resets go to them instead of a `GameManager` field. */
+export const SAVE_OWNERS: Partial<Record<keyof typeof statsConfig, { getState(): unknown; loadState(state: unknown): void }>> = {
+	chromatic: chromaticManager,
+	cosmos: cosmosManager,
+	galaxy: galaxyManager,
+	periodic: periodicManager,
+	radiation: radiationManager,
+};
+
 /** `tick` already drops expired power-ups on `clock`, so this timer only adds sub-second precision and must never hold a headless runtime open. */
 function scheduleExpiry(callback: () => void, delay: number) {
 	const timer = setTimeout(callback, delay) as ReturnType<typeof setTimeout> & { unref?: () => void };
@@ -75,6 +86,7 @@ export class GameManager {
 	activePowerUps = $state.raw<PowerUp[]>([]);
 	/** Guards dailyStats increments during applyOfflineProgress, which reuses purchaseGenerator/purchaseUpgrade directly. */
 	applyingOfflineProgress = false;
+	autoPrestige = new AutoPrestige();
 	balanceVersion = $state(BALANCE_VERSION);
 	/** Set by RealmManager, which GameManager never imports: a loaded save can lock the Table, so what shows it closes first. */
 	beforeLoad: () => void = () => {};
@@ -83,7 +95,7 @@ export class GameManager {
 	/** Pushed in by ColliderManager, it stays at 0 in the simulation, which has no server to read the shared counter from. */
 	colliderBonus = $state(0);
 	currencyBoosts = $state.raw<CurrencyBoosts>({});
-	dailyStats = $state<DailyStats>(structuredClone(statsConfig.dailyStats.defaultValue));
+	dailyStats = $state.deep<DailyStats>(structuredClone(statsConfig.dailyStats.defaultValue));
 	generators = $state.raw<Partial<Record<GeneratorType, Generator>>>({});
 	highestAPS = $state(0);
 	/** Best rate since the last Electronize, which sets the daily atoms quest: the all-time best can sit 60+ orders above a fresh run. */
@@ -97,7 +109,7 @@ export class GameManager {
 	keptGenerators = $state.raw<Partial<Record<GeneratorType, number>>>({});
 	lastInteractionTime = $state(Date.now());
 	lastSave = $state(Date.now());
-	offlineProgressSummary = $state<OfflineProgressSummary | null>(null);
+	offlineProgressSummary = $state.raw<OfflineProgressSummary | null>(null);
 	overdrive = $state.raw<Partial<Record<GeneratorType, OverdriveSlot>>>({});
 	photonUpgrades = $state.raw<Record<string, number>>({});
 	powerUpsCollected = $state(0);
@@ -105,11 +117,11 @@ export class GameManager {
 	quarkBoostSources = $state.raw<EffectSource[]>([]);
 	/** Owned Quark shop item ids, gating prestige-persistence behaviors the effect pipeline can't express. */
 	quarkEntitlements = $state.raw<string[]>([]);
-	realms = $state<Record<string, RealmState>>(structuredClone(statsConfig.realms.defaultValue));
+	realms = $state.deep<Record<string, RealmState>>(structuredClone(statsConfig.realms.defaultValue));
 	runStartedAt = $state(Date.now());
-	saveIntegrityWarnings = $state<string[]>([]);
+	saveIntegrityWarnings = $state.raw<string[]>([]);
 	selectedRealmId = $state<RealmType>(RealmTypes.ATOMS);
-	settings = $state<Settings>(structuredClone(statsConfig.settings.defaultValue));
+	settings = $state.deep<Settings>(structuredClone(statsConfig.settings.defaultValue));
 	skillUpgrades = $state.raw<string[]>([]);
 	startDate = $state(Date.now());
 	/** Clock of the last tick: stability reads this, not the live clock, which every click would move by a few ms and rerun the whole production chain. */
@@ -128,41 +140,18 @@ export class GameManager {
 	tutorialManager = new TutorialManager();
 	upgrades = $state.raw<string[]>([]);
 
-	private gameInterval: ReturnType<typeof setInterval> | null = null;
+	#gameInterval: ReturnType<typeof setInterval> | null = null;
 
 	get atoms() {
 		return currenciesManager.getAmount(CurrenciesTypes.ATOMS);
 	}
 
-	/** ChromaticManager owns the colored photon state, these accessors only expose it to the save and reset loops. */
-	get chromatic(): ChromaticState {
-		return chromaticManager.getState();
-	}
-	set chromatic(state: ChromaticState) {
-		chromaticManager.loadState(state);
-	}
-
+	/** ChromaticManager owns the levels, this accessor only exposes them to the save and reset loops. */
 	get chromaticUpgrades() {
 		return chromaticManager.upgradeLevels;
 	}
 	set chromaticUpgrades(levels: Record<string, number>) {
 		chromaticManager.upgradeLevels = levels;
-	}
-
-	/** CosmosManager owns the discoveries, this accessor only exposes them to the save and reset loops. */
-	get cosmos(): CosmosState {
-		return cosmosManager.getState();
-	}
-	set cosmos(state: CosmosState) {
-		cosmosManager.loadState(state);
-	}
-
-	/** PeriodicManager owns the Table, this accessor only exposes it to the save and reset loops. */
-	get periodic(): PeriodicState {
-		return periodicManager.getState();
-	}
-	set periodic(state: PeriodicState) {
-		periodicManager.loadState(state);
 	}
 
 	get currencies() {
@@ -221,6 +210,7 @@ export class GameManager {
 			...chromaticUpgrades,
 			...cosmosManager.effectSources,
 			...periodicManager.effectSources,
+			...galaxyManager.effectSources,
 			...this.quarkBoostSources,
 			/** Read live, a pinned effect table (the server's audit) never rebuilds when `measureRunBounds` overdrives every generator. */
 			{
@@ -291,10 +281,11 @@ export class GameManager {
 
 	canProtonise = $derived(this.atoms >= PROTONS_ATOMS_REQUIRED || this.protons > 0);
 
-	/** The share of atoms per second stays outside the click multipliers, which would otherwise scale it by ~250,000x late game. */
-	clickPower = $derived(
-		(this.effects.value('click', 1, this) + this.effects.value('click_aps', 0, this) * this.atomsPerSecond) * this.bonusMultiplier,
-	);
+	/**
+	 * The share of atoms per second stays outside the click multipliers, which would otherwise scale it by ~250,000x late game. It also stays
+	 * outside the power-up bonus, already inside atoms per second: applied twice it squares, past what the leaderboard bound allows.
+	 */
+	clickPower = $derived(this.effects.value('click', 1, this) * this.bonusMultiplier + this.effects.value('click_aps', 0, this) * this.atomsPerSecond);
 
 	currentLevelXP = $derived(Math.max(0, this.totalXP - totalXPForLevel(this.playerLevel)));
 
@@ -383,10 +374,13 @@ export class GameManager {
 		red: (periodicManager.lampLight.red + cosmosManager.skyLight.red) * this.lightGain.red,
 	});
 
-	/** Blue Light per second a reactor at `cpm` makes, scaled by its share of the output cap, 0 for a stopped core and before the first Ionize. Offline pays it at the average power. */
+	/**
+	 * Blue Light per second a reactor at `cpm` makes, by its share of the output cap, 0 when stopped or before the first Ionize.
+	 * The share uses the steel cap, so rods never cost Light.
+	 */
 	cherenkovLightAt(cpm: number): number {
 		if (this.totalIonizesAllTime === 0 || cpm <= 0) return 0;
-		return Math.min(1, cpm / radiationManager.maxCpm) * Math.max(CHERENKOV_MIN, chromaticManager.lightFor('blue', CHERENKOV_DROP, this));
+		return Math.min(1, cpm / radiationManager.steelCap) * Math.max(CHERENKOV_MIN, chromaticManager.lightFor('blue', CHERENKOV_DROP, this));
 	}
 
 	cherenkovLight = $derived(this.cherenkovLightAt(radiationManager.currentCpm));
@@ -417,7 +411,7 @@ export class GameManager {
 	stabilityMax = $derived(1 + (this.stabilityMaxBoost - 1) * this.stabilityCapacity);
 
 	/** 0 to 1 share of the idle time needed to fill the field, a click after the last tick clamps it to the same 0 and stops there. */
-	stabilityProgress = $derived.by(() => Math.min(Math.max((this.tickTime - this.lastInteractionTime) / this.stabilityTimeRequired, 0), 1));
+	stabilityProgress = $derived.by(() => clamp((this.tickTime - this.lastInteractionTime) / this.stabilityTimeRequired, 0, 1));
 
 	/** Fills linearly while idle, up to `stabilityMax`, paused while a power-up is live. */
 	stabilityMultiplier = $derived(
@@ -452,7 +446,8 @@ export class GameManager {
 
 	addPowerUp(powerUp: PowerUp) {
 		const newPowerUp = { ...powerUp, startTime: powerUp.startTime || this.clock() };
-		this.activePowerUps = [...this.activePowerUps, newPowerUp];
+		/** A power-up of a type already running restarts it rather than stacking a copy: copies multiply, and long durations kept dozens alive. */
+		this.activePowerUps = [...this.activePowerUps.filter(({ name }) => name !== powerUp.name), newPowerUp];
 		this.powerUpsCollected++;
 		this.dailyStats.powerUpsCollected++;
 		if (!this.features[FeatureTypes.STABLE_BONUS_CLICK]) this.lastInteractionTime = this.clock();
@@ -488,13 +483,13 @@ export class GameManager {
 	}
 
 	cleanup() {
-		if (this.gameInterval) clearInterval(this.gameInterval);
+		if (this.#gameInterval) clearInterval(this.#gameInterval);
 	}
 
 	/** Pays away time at the offline rates, since the last save on load or `awayMs` of a frozen tab, and returns whether any was paid. */
 	catchUpOffline(awayMs?: number): boolean {
 		/** A power-up still live now ran through the whole absence, an expired one must not multiply it. */
-		this.dropExpiredPowerUps();
+		this.#dropExpiredPowerUps();
 		this.applyingOfflineProgress = true;
 		const summary = applyOfflineProgress(this, awayMs);
 		this.applyingOfflineProgress = false;
@@ -562,7 +557,7 @@ export class GameManager {
 	}
 
 	/** Reassigning unconditionally would invalidate the whole production chain on every tick a power-up is live. */
-	private dropExpiredPowerUps() {
+	#dropExpiredPowerUps() {
 		if (this.activePowerUps.length === 0) return;
 		const now = this.clock();
 		const remaining = this.activePowerUps.filter(p => now - (p.startTime ?? 0) < p.duration);
@@ -575,7 +570,9 @@ export class GameManager {
 		this.totalElectronizesAllTime++;
 		this.totalElectronizesRun++;
 		this.dailyStats.electronizes = (this.dailyStats.electronizes ?? 0) + 1;
-		this.prestige(LAYERS.ELECTRONIZE, { amount: this.electronizeElectronsGain, currency: CurrenciesTypes.ELECTRONS });
+		const gain = this.electronizeElectronsGain;
+		this.#prestige(LAYERS.ELECTRONIZE, { amount: gain, currency: CurrenciesTypes.ELECTRONS });
+		this.autoPrestige.electronized(gain);
 		this.save();
 		return true;
 	}
@@ -592,10 +589,11 @@ export class GameManager {
 		const flash = cosmosManager.flashFor(flashCpm, ionizeCpm, this.totalIonizesAllTime);
 		currenciesManager.add(CurrenciesTypes.STARLIGHT, flash);
 		this.dailyStats.starlightEarned = (this.dailyStats.starlightEarned ?? 0) + flash;
-		this.prestige(LAYERS.RADIATION_REALM);
+		this.#prestige(LAYERS.RADIATION_REALM);
 		currenciesManager.remove(CurrenciesTypes.ELECTRONS, this.electrons);
 		this.totalElectronizesRun = 0;
 		radiationManager.reset();
+		this.autoPrestige.ionized();
 		this.save();
 		return true;
 	}
@@ -615,12 +613,13 @@ export class GameManager {
 			achievements: this.achievements,
 			activePowerUps: this.activePowerUps,
 			balanceVersion: this.balanceVersion,
-			chromatic: this.chromatic,
+			chromatic: chromaticManager.getState(),
 			chromaticUpgrades: this.chromaticUpgrades,
-			cosmos: this.cosmos,
+			cosmos: cosmosManager.getState(),
 			currencies: this.currencies,
 			currencyBoosts: this.currencyBoosts,
 			dailyStats: this.dailyStats,
+			galaxy: galaxyManager.getState(),
 			generators: this.generators,
 			highestAPS: this.highestAPS,
 			highestAPSRun: this.highestAPSRun,
@@ -630,7 +629,7 @@ export class GameManager {
 			lastInteractionTime: this.lastInteractionTime,
 			lastSave: this.lastSave,
 			overdrive: this.overdrive,
-			periodic: this.periodic,
+			periodic: periodicManager.getState(),
 			photonUpgrades: this.photonUpgrades,
 			powerUpsCollected: this.powerUpsCollected,
 			radiation: radiationManager.getState(),
@@ -715,7 +714,7 @@ export class GameManager {
 		this.loadSaveData(result.state);
 		this.syncUnlocks();
 		if (result.integrityTampered && !dev) this.integrityFlagged = true;
-		this.reportIntegrity(result.integrityWarnings ?? []);
+		this.#reportIntegrity(result.integrityWarnings ?? []);
 		this.catchUpOffline();
 		this.save();
 	}
@@ -726,7 +725,7 @@ export class GameManager {
 		this.loadSaveData(state);
 		this.integrityFlagged ||= flagged;
 		this.syncUnlocks();
-		this.reportIntegrity(checkStatePlausibility(state));
+		this.#reportIntegrity(checkStatePlausibility(state));
 		this.save();
 	}
 
@@ -734,7 +733,7 @@ export class GameManager {
 	 * Cuts the atoms of a run carried over from an older, more generous balance to what it could earn today (the bound the server checks),
 	 * which the leaderboard would otherwise refuse until the next Protonize. The untouched save is kept aside.
 	 */
-	private rebaseRun() {
+	#rebaseRun() {
 		const now = this.clock();
 		const atoms = this.currencies[CurrenciesTypes.ATOMS];
 		const backup = serializeSaveState(this.getCurrentState());
@@ -766,7 +765,7 @@ export class GameManager {
 	}
 
 	/** Dev saves are edited through the DevTools on purpose, and leaderboard submissions are off in dev. */
-	private reportIntegrity(warnings: string[]) {
+	#reportIntegrity(warnings: string[]) {
 		if (dev) return;
 		this.saveIntegrityWarnings = warnings;
 		if (!this.integrityFlagged && warnings.length === 0) return;
@@ -788,9 +787,6 @@ export class GameManager {
 					break;
 				case 'currencyBoosts':
 					this.currencyBoosts = data.currencyBoosts ?? {};
-					break;
-				case 'radiation':
-					if (data.radiation) radiationManager.loadState(data.radiation);
 					break;
 				case 'radiationUpgrades':
 					this.radiationUpgrades = data.radiationUpgrades ?? {};
@@ -816,12 +812,17 @@ export class GameManager {
 				case 'tutorial':
 					this.tutorialManager.state = { ...statsConfig.tutorial.defaultValue, ...data.tutorial };
 					break;
-				default:
-					Reflect.set(this, key, data[key as keyof GameState]);
+				default: {
+					const owner = SAVE_OWNERS[key as keyof typeof statsConfig];
+					const value = data[key as keyof GameState];
+					if (!owner) Reflect.set(this, key, value);
+					else if (value) owner.loadState(value);
+				}
 			}
 		}
 		if (data.lastInteractionTime) this.lastInteractionTime = data.lastInteractionTime;
-		if (this.balanceVersion < BALANCE_VERSION) this.rebaseRun();
+		if (this.balanceVersion < BALANCE_VERSION) this.#rebaseRun();
+		this.autoPrestige.loaded();
 
 		if (this.activePowerUps.length === 0) return;
 		const now = this.clock();
@@ -837,7 +838,7 @@ export class GameManager {
 	}
 
 	/** Upgrades paid in protons or electrons survive every prestige, like photon upgrades and skills which never reset. */
-	private prestige(layer: LayerType, gain?: Price) {
+	#prestige(layer: LayerType, gain?: Price) {
 		const upgrades = this.upgrades.filter(id => {
 			const currency = UPGRADES[id]?.cost.currency;
 			return currency === CurrenciesTypes.PROTONS || currency === CurrenciesTypes.ELECTRONS;
@@ -862,17 +863,17 @@ export class GameManager {
 		this.totalProtonisesAllTime++;
 		this.totalProtonisesRun++;
 		this.dailyStats.protonises++;
-		this.prestige(LAYERS.PROTONIZER, { amount: this.protoniseProtonsGain, currency: CurrenciesTypes.PROTONS });
+		const gain = this.protoniseProtonsGain;
+		this.#prestige(LAYERS.PROTONIZER, { amount: gain, currency: CurrenciesTypes.PROTONS });
+		this.autoPrestige.protonized(gain);
 		currenciesManager.add(CurrenciesTypes.ATOMS, this.effects.value('start_atoms', 0, this));
 		this.save();
 		return true;
 	}
 
 	/**
-	 * Buys every affordable upgrade (only those paid in `currency` when given), cheapest first, like auto-upgrade does online and offline.
-	 * Returns the purchased ids. Conditions are read once up front: a purchase only opens conditions (owned upgrades, skills, counters),
-	 * never closes one, and none reads a balance, so this matches re-checking each one.
-	 * Decisions follow a local balance and the state is written once, because every write walks all the reactions of its field.
+	 * Buys every affordable upgrade (only those paid in `currency` when given), cheapest first, online and offline. Returns the purchased ids.
+	 * Conditions are read once (a purchase only opens conditions) and the state is written once.
 	 */
 	purchaseAffordableUpgrades(currency?: CurrencyName): string[] {
 		const owned = new Set(this.upgrades);
@@ -952,8 +953,7 @@ export class GameManager {
 
 	/**
 	 * Pays the next Overdrive period once `now` reaches the end of the paid one, and turns it off when the bank cannot pay.
-	 * A gap longer than a period (frozen tab, time away) costs one Higgs Boson, never the skipped periods. A `paidUntil` that is not a
-	 * number (edited save) counts as 0, so it is paid once and rewritten instead of charging every tick.
+	 * A long gap costs one Higgs Boson, never the skipped periods. A `paidUntil` that is not a number counts as 0.
 	 */
 	renewOverdrive(type: GeneratorType, now: number) {
 		const slot = this.overdrive[type];
@@ -965,6 +965,7 @@ export class GameManager {
 	}
 
 	reset() {
+		this.beforeLoad();
 		this.resetAll();
 		this.saveIntegrityWarnings = [];
 		this.startDate = this.runStartedAt = Date.now();
@@ -973,7 +974,8 @@ export class GameManager {
 	}
 
 	resetAll() {
-		for (const [key, config] of Object.entries(statsConfig)) this.resetStat(key, config.defaultValue);
+		for (const [key, config] of Object.entries(statsConfig)) this.#resetStat(key, config.defaultValue);
+		this.autoPrestige.loaded();
 	}
 
 	resetCurrencyBoosts() {
@@ -984,12 +986,12 @@ export class GameManager {
 		const keepBoosts = this.quarkEntitlements.includes('convenience_keep_currency_boosts');
 		for (const [key, config] of Object.entries(statsConfig)) {
 			if (config.layer <= 0 || config.layer > layer || (key === 'currencyBoosts' && keepBoosts)) continue;
-			this.resetStat(key, config.defaultValue);
+			this.#resetStat(key, config.defaultValue);
 		}
 		currenciesManager.reset(layer);
 	}
 
-	private resetStat(key: string, defaultValue: unknown) {
+	#resetStat(key: string, defaultValue: unknown) {
 		switch (key) {
 			/** Its default of 0 is what a save from before it existed reads as, a reset state is already current. */
 			case 'balanceVersion':
@@ -998,14 +1000,15 @@ export class GameManager {
 			case 'currencies':
 				currenciesManager.hardReset();
 				break;
-			case 'radiation':
-				radiationManager.loadState({ ...statsConfig.radiation.defaultValue });
-				break;
 			case 'tutorial':
 				this.tutorialManager.reset();
 				break;
-			default:
-				Reflect.set(this, key, structuredClone(defaultValue));
+			default: {
+				const owner = SAVE_OWNERS[key as keyof typeof statsConfig];
+				const value = structuredClone(defaultValue);
+				if (owner) owner.loadState(value);
+				else Reflect.set(this, key, value);
+			}
 		}
 	}
 
@@ -1016,7 +1019,7 @@ export class GameManager {
 
 	setupInterval() {
 		this.cleanup();
-		this.gameInterval = setInterval(() => {
+		this.#gameInterval = setInterval(() => {
 			const start = performance.now();
 			this.tick(1000, false, true);
 			perfTracker.track('game:tick', start);
@@ -1054,8 +1057,8 @@ export class GameManager {
 	}
 
 	/**
-	 * `skipProduction` is what the browser passes: generator and auto-click atoms are summed per commit in `+page.svelte` for a smooth
-	 * counter and XP bar, so crediting them here too would pay them twice. The simulation has no commit loop and pays here.
+	 * `skipProduction` is what the browser passes: generator atoms, auto-click atoms and Starlight are paid per commit in `+page.svelte` for
+	 * smooth counters and XP bar, so crediting them here too would pay them twice. The simulation has no commit loop and pays here.
 	 */
 	tick(deltaTime = 1000, skipAchievements = false, skipProduction = false) {
 		const seconds = deltaTime / 1000;
@@ -1070,9 +1073,13 @@ export class GameManager {
 		if (this.atomsPerSecond > this.highestAPSRun) this.highestAPSRun = this.atomsPerSecond;
 
 		radiationManager.tick(deltaTime);
-		const starlight = cosmosManager.tick(deltaTime);
+		if (this.features[FeatureTypes.REACTOR_AUTOPILOT] && this.settings.automation.reactor) steerReactor(this);
+		const starlight = cosmosManager.tick(deltaTime, skipProduction);
 		if (starlight > 0) this.dailyStats.starlightEarned = (this.dailyStats.starlightEarned ?? 0) + starlight;
 		periodicManager.tick(deltaTime);
+		galaxyManager.tick(this.tickTime, deltaTime);
+		if (this.features[FeatureTypes.SYSTEM_AUTOPILOT] && this.settings.automation.system) settleSystem(this.tickTime);
+		if (this.features[FeatureTypes.SHIP_AUTOPILOT] && this.settings.automation.ship) flyShip(this.tickTime);
 		currenciesManager.add(CurrenciesTypes.DECAY_EVENTS, periodicManager.decayEventsPerSecond * seconds);
 		for (const color of CHROMATIC_COLORS) currenciesManager.add(CHROMATIC[color].currency, this.passiveLight[color] * seconds);
 		if (this.cherenkovLight > 0) currenciesManager.add(CurrenciesTypes.BLUE_LIGHT, this.cherenkovLight * seconds);
@@ -1084,8 +1091,9 @@ export class GameManager {
 			}
 		}
 
-		this.dropExpiredPowerUps();
+		this.#dropExpiredPowerUps();
 		for (const type of this.overdriveActive) this.renewOverdrive(type, this.tickTime);
+		this.autoPrestige.tick(this);
 	}
 
 	toggleAutoClick() {
@@ -1149,5 +1157,6 @@ export class GameManager {
 }
 
 export const gameManager = new GameManager();
+galaxyManager.timeFactor = stat => gameManager.effects.value(stat, 1, gameManager);
 cosmosManager.currencyBoost = () => gameManager.getCurrencyBoostMultiplier(CurrenciesTypes.STARLIGHT);
 numberNotation.read = () => gameManager.settings.display.notation;

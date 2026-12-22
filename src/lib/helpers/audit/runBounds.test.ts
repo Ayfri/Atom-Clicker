@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { CurrenciesTypes } from '#data/currencies.js';
+import { STARS_BY_ID } from '#data/stars.js';
+import { STAR_CHART_TARGETS } from '#data/starship.js';
+import { generateSystem } from '#data/systems.js';
+import { worldGenerator } from '#data/worldGenerators.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { BALANCE_VERSION, maxRunAtoms, measureRunBounds, runSeconds } from '#helpers/audit/runBounds.js';
 import { validateAndRepairGameState } from '#helpers/save/saves.js';
@@ -97,6 +102,17 @@ describe('bounds', () => {
 		gameManager.skillUpgrades = ['higgsOverdrive'];
 		expect(measureRunBounds(gameManager, Date.now(), 60).rate).toBeCloseTo(plain * OVERDRIVE_MULTIPLIER, 6);
 		expect(gameManager.overdrive).toBe(slots);
+	});
+
+	test('a surveyed world multiplies the tier it feeds, and the bound stays above that production', () => {
+		const { bodies, colony } = generateSystem(STARS_BY_ID.tau_ceti);
+		const feed = worldGenerator(bodies[colony])!;
+		gameManager.generators = { [feed.tier]: { count: 10, level: 0, unlocked: true } };
+		const plain = gameManager.atomsPerSecond;
+
+		galaxyManager.loadState({ ...galaxyManager.getState(), charts: [...STAR_CHART_TARGETS], colonies: [{ at: 1, pieces: [], settled: false, star: 'tau_ceti' }] });
+		expect(gameManager.atomsPerSecond / plain).toBeCloseTo(1 + feed.amount, 6);
+		expect(measureRunBounds(gameManager, Date.now(), 60).rate).toBeGreaterThanOrEqual(gameManager.atomsPerSecond);
 	});
 
 	test('ten molecules and a hundred clicks cannot reach the first Protonize in a minute', () => {

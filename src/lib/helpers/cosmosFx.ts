@@ -1,17 +1,22 @@
 import { COSMOS_OBJECTS_BY_ID } from '#data/cosmos.js';
 import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 import { AmbientField } from '#helpers/canvas/AmbientField.js';
-import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
 
 /** Same as `--color-cosmos-workshop`, the canvas can't read the CSS variable. */
-const WORKSHOP = '#ffd27a';
+export const WORKSHOP = '#ffd27a';
 
 type Point = { x: number; y: number };
+
+/** What the effects read of the open scene, the Solar System's or a star system's. `sun` is the star there. */
+interface FxScene {
+	readonly mode: string;
+	onScreen(): { id: string; x: number; y: number }[];
+}
 
 /** Bursts of the Cosmos HUD, drawn on the Cosmos' own ambient field. Imported by components only. */
 class CosmosFx {
 	canvas: HTMLCanvasElement | null = null;
-	scene: CosmosScene | null = null;
+	scene: FxScene | null = null;
 
 	aperture(origin: MouseEvent) {
 		AmbientField.emit('cosmos', 'bloom', origin, { color: CURRENCIES[CurrenciesTypes.STARLIGHT].color });
@@ -48,6 +53,12 @@ class CosmosFx {
 	study(id: string) {
 		const spot = this.spot(id);
 		if (spot) AmbientField.emit('cosmos', 'bloom', spot, { color: COSMOS_OBJECTS_BY_ID[id].color, surge: 4 });
+	}
+
+	/** A ring and a burst of Colonists orange out of the survey button's tile, which the new world's own flash then follows. */
+	survey(tile: Element) {
+		const { height, left, top, width } = tile.getBoundingClientRect();
+		AmbientField.emit('cosmos', 'bloom', { x: left + width / 2, y: top + height / 2 }, { color: CURRENCIES[CurrenciesTypes.COLONISTS].color, count: 14, surge: 6 });
 	}
 }
 

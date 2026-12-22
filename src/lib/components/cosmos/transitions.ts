@@ -8,11 +8,11 @@ interface HorizonOptions {
 }
 
 interface LookUpOptions extends HorizonOptions {
-	/** Share of the frame height a layer moves back against the frame for depth, 0 for the frame itself. */
+	/** Share of the frame height a layer lags behind the frame for depth, 0 for the frame itself. */
 	lag?: number;
 }
 
-/** The lower edge fades out through a mask while it slides, a gradient hung under it would show a seam against the lit horizon. */
+/** The lower edge fades through a mask while it slides, a gradient under it would show a seam against the lit horizon. */
 export function lookUp(_node: Element, { duration = 950, easing = quartOut, lag = 0 }: LookUpOptions = {}): TransitionConfig {
 	if (prefersReducedMotion.current) return lag ? { duration: 0 } : { css: t => `opacity: ${t}`, duration: 200 };
 	if (lag) return { css: t => `transform: translateY(${(1 - t) * lag * 100}%)`, duration, easing };

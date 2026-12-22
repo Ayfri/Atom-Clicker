@@ -7,14 +7,13 @@
 
 	interface Props {
 		class?: ClassValue;
-		/** The instrument on offer, the line shows what it leads to in the Periodic Table. */
 		instrumentId: string;
 	}
 
 	let { class: className, instrumentId }: Props = $props();
 
 	const links = $derived(instrumentLinks(instrumentId));
-	/** Sources stay hidden until the Spectroscope opens the Table, only the Spectroscope's own line always shows. */
+	/** Sources stay hidden until the Spectroscope opens the Table. */
 	const shown = $derived(links.table || (periodicManager.unlocked && hasSourceLinks(links)));
 	const color = $derived(links.table ? undefined : SITES[links.sites[0] ?? links.steps[0].site].color);
 </script>

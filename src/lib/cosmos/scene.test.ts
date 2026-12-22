@@ -3,7 +3,10 @@ import { vec3 } from 'three/tsl';
 import { MathUtils } from 'three/webgpu';
 import { COSMOS_OBJECTS } from '#data/cosmos.js';
 import { SITE_IDS, SITES } from '#data/sites.js';
+import { STARS_BY_ID } from '#data/stars.js';
+import { STAR_CHART_TARGETS } from '#data/starship.js';
 import { BODY_LOOKS } from './bodies.js';
+import { ChartStar } from './chartStar.js';
 import { trueAnomaly } from './orbits.js';
 import { Sky } from './sky.js';
 
@@ -24,6 +27,10 @@ test('every source opened by an object is ringed on a nebula, and the rings only
 	rings.setObserving(false);
 	rings.set([]);
 	expect(rings.sprite.visible).toBe(false);
+});
+
+test("of the chart targets only Barnard's Star is too faint for the naked eye", () => {
+	expect(STAR_CHART_TARGETS.filter(id => new ChartStar(STARS_BY_ID[id]).faint)).toEqual(['barnards_star']);
 });
 
 test("Kepler's equation holds up to Halley's eccentricity", () => {

@@ -1,6 +1,5 @@
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
-import { browser } from '$app/env';
 import { SvelteSet } from 'svelte/reactivity';
 
 class AutoUpgradeManager {
@@ -20,7 +19,6 @@ class AutoUpgradeManager {
 	}
 
 	init() {
-		if (!browser) return;
 		/** `autoUpgradeInterval` is a derived number, so the timer only restarts when the period itself changes, not on every purchase. */
 		$effect(() => {
 			const interval = gameManager.autoUpgradeInterval;

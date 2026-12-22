@@ -1,25 +1,55 @@
 import { beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { ACHIEVEMENTS } from '#data/achievements.js';
 import { CHROMATIC_UPGRADES } from '#data/chromatic.js';
-import { apertureCost, COSMOS_INSTRUMENTS, COSMOS_OBJECTS_BY_ID, SPECTROSCOPE_ID, studyCost } from '#data/cosmos.js';
+import { apertureCost, bodyStudyCost, COSMOS_INSTRUMENTS, COSMOS_OBJECTS_BY_ID, SPECTROSCOPE_ID, STUDY_MS, studyCost } from '#data/cosmos.js';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
-import { decayCost, ELEMENTS, lightCost, TUNING, type LightColor } from '#data/elements.js';
+import { decayCost, ELEMENTS, lightCost, TUNING, type LightColor, zs } from '#data/elements.js';
 import { GENERATOR_TYPES, GENERATORS } from '#data/generators.js';
 import { GUEST_STAR_INTERVAL_MS } from '#data/guestStars.js';
 import { QUARK_SHOP } from '#data/quarkShop.js';
 import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
+import { reactorCeiling, ROD_MATERIALS, ROD_TIERS, RODS_ELEMENT, rodsSpending, TOP_RODS } from '#data/rods.js';
 import { FORGE_MILESTONES, siteStudyCost } from '#data/sites.js';
+import { SKILL_UPGRADES } from '#data/skillTree.js';
+import { STARS_BY_ID } from '#data/stars.js';
+import {
+	COLONY_COLONISTS,
+	COLONY_PIECE_MS,
+	COLONY_PIECES,
+	deepScanReadyAt,
+	DRIVES,
+	FIRST_FLIGHT_MS,
+	flightMs,
+	HOP_MS,
+	MOON_TRIP_MS,
+	PAID_PART_IDS,
+	PAID_PARTS,
+	SHIELD_HOLD_MS,
+	SHIELDS,
+	STAR_CHART_TARGETS,
+	SWEEP_MS,
+} from '#data/starship.js';
+import { generateSystem, passOf } from '#data/systems.js';
 import { UPGRADES } from '#data/upgrades.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { EffectTable } from '#helpers/effects.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { IONIZE_CPM, IONIZE_CPM_STEP, IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { measureRunBounds } from '#helpers/audit/runBounds.js';
+import { statsConfig } from '#helpers/stats.js';
 import { GENERATOR_COST_MULTIPLIER, PROTONS_ATOMS_REQUIRED } from '#lib/constants.js';
-import { auditScore, inspectScore, keptSpending, type PreviousScore, runSpending, type ScoreAudit } from '#lib/server/audit/scoreAudit.server.js';
-import type { GameState } from '#lib/types/game.js';
+import { type AuditedGalaxy, galaxySpending, MIN_FLIGHT_FACTOR, minNewFlightMs, PIECE_MS_FLOOR, readGalaxy } from '#lib/server/audit/galaxyAudit.server.js';
+import { CLOCK_TOLERANCE_MS, DATE_TOLERANCE_MS } from '#lib/server/audit/guards.server.js';
+import { auditScore, inspectScore, keptSpending, type PreviousScore, runSpending, type ScoreAudit, type ScoreInspection } from '#lib/server/audit/scoreAudit.server.js';
+import type { EffectStat, GalaxyColony, GameState } from '#lib/types/game.js';
+import { floodReactor, payEveryPart } from '../../../../tests/galaxyFixtures.js';
 import { playHonestRun } from '../../../../tests/simulatedRun.js';
+
+/** The flight time the audit allows, with every speed-up owned. */
+const fast = (from: string, to: string) => flightMs(from, to, [], MIN_FLIGHT_FACTOR);
 
 /** The bot plays on a clock starting at 0, its states are moved to a real date so the date checks see a plausible save. */
 const OFFSET = Date.UTC(2026, 0, 1);
@@ -59,6 +89,19 @@ const edited = (edit: (state: GameState) => void) => {
 	const entry = structuredClone(lateRun());
 	edit(entry.state);
 	return audit(entry).issues;
+};
+const atMaxLevel = (registry: Record<string, { maxLevel: number }>) => Object.fromEntries(Object.entries(registry).map(([id, { maxLevel }]) => [id, maxLevel]));
+/** The limit of the `starlightEarned` check on `base` after `edit`, with an earned amount no bound reaches so the check always reports it. */
+const starlightLimit = (edit: (state: GameState) => void, base: Capture = lateRun()) => {
+	const entry = structuredClone(base);
+	entry.state.runStartedAt = 0;
+	edit(entry.state);
+	earn(entry.state, CurrenciesTypes.STARLIGHT, 1e300);
+	const inspection = inspectScore(entry.state, context(entry.now));
+	if (typeof inspection === 'string') throw new Error(inspection);
+	const check = inspection.checks.find(({ id }) => id === 'starlightEarned');
+	expect(check, inspection.issues.join(', ')).toBeDefined();
+	return check!.limit!;
 };
 
 /** Playing six hours takes several seconds, past the default hook timeout on a busy machine. */
@@ -472,7 +515,6 @@ describe('Starlight and Cosmos purchases', () => {
 	const TAPS_PER_TICK = 300;
 	const GUEST_STAR_TICKS = GUEST_STAR_INTERVAL_MS[0] / TICK_MS;
 	const IONIZE_TICKS = (6 * 3_600_000) / TICK_MS;
-	const atMaxLevel = (registry: Record<string, { maxLevel: number }>) => Object.fromEntries(Object.entries(registry).map(([id, { maxLevel }]) => [id, maxLevel]));
 	const sum = (price: (level: number) => number, count: number) => Array.from({ length: count }, (_, level) => price(level)).reduce((total, cost) => total + cost, 0);
 	const cost = (id: string) => COSMOS_INSTRUMENTS.find(instrument => instrument.id === id)!.cost;
 	const issuesOf = (entry: Capture, edit: (state: GameState) => void) => {
@@ -580,19 +622,6 @@ describe('Starlight and Cosmos purchases', () => {
 		).toContain('starlightEarned');
 	});
 
-	/** The limit of the `starlightEarned` check on the late state after `edit`, with an earned amount no bound reaches so the check always reports it. */
-	const starlightLimit = (edit: (state: GameState) => void) => {
-		const entry = structuredClone(lateRun());
-		entry.state.runStartedAt = 0;
-		edit(entry.state);
-		earn(entry.state, CurrenciesTypes.STARLIGHT, 1e300);
-		const inspection = inspectScore(entry.state, context(entry.now));
-		if (typeof inspection === 'string') throw new Error(inspection);
-		const check = inspection.checks.find(({ id }) => id === 'starlightEarned');
-		expect(check, inspection.issues.join(', ')).toBeDefined();
-		return check!.limit!;
-	};
-
 	test('the time since the save start widens the Starlight bound, a start in the future gets the date margin only', () => {
 		/** The date margin is 24 h: a start one hour ahead leaves 23 h of income, a start a full margin ahead leaves none. */
 		const withStart = (ahead: number) =>
@@ -618,6 +647,30 @@ describe('Starlight and Cosmos purchases', () => {
 			});
 		expect(backdated(1e9)).toBeLessThanOrEqual(backdated(maxIonizes));
 		expect(backdated(maxIonizes)).toBeGreaterThan(backdated(1));
+	});
+
+	test('the last control rods lift the Ionize count the Starlight bound allows past the steel wall', () => {
+		const steelWall = Math.floor((reactorCeiling(0) - IONIZE_CPM) / IONIZE_CPM_STEP) + 1;
+		const topWall = Math.floor((reactorCeiling(TOP_RODS) - IONIZE_CPM) / IONIZE_CPM_STEP) + 1;
+		expect(topWall).toBeGreaterThan(steelWall * 2);
+		const backdated = (rods: number, ionizes: number) =>
+			starlightLimit(state => {
+				state.startDate = Date.UTC(2020, 0, 1);
+				state.totalIonizesAllTime = ionizes;
+				state.radiation.rods = rods;
+				/** The rods check wants Lead, their absorbers and the Light that paid them, the Spectroscope is what opens the Table. */
+				state.cosmos.instruments = COSMOS_INSTRUMENTS.slice(0, COSMOS_INSTRUMENTS.findIndex(({ id }) => id === SPECTROSCOPE_ID) + 1).map(({ id }) => id);
+				state.periodic.identified = [RODS_ELEMENT, ...ROD_MATERIALS.flatMap(({ elements }) => elements)].sort((a, b) => a - b);
+				for (const currency of [CurrenciesTypes.BLUE_LIGHT, CurrenciesTypes.DECAY_EVENTS, CurrenciesTypes.GREEN_LIGHT, CurrenciesTypes.RED_LIGHT]) earn(state, currency, 1e300);
+			});
+		expect(backdated(0, steelWall * 2)).toBe(backdated(0, steelWall));
+		expect(backdated(TOP_RODS, steelWall * 2)).toBeGreaterThan(backdated(0, steelWall * 2));
+		expect(backdated(TOP_RODS, topWall * 2)).toBe(backdated(TOP_RODS, topWall));
+	});
+
+	test('a state from a tab opened before the rods, with no rods field, counts as steel and raises no rods, light or shields issue', () => {
+		const issues = edited(state => delete state.radiation.rods);
+		for (const id of ['light', 'rods', 'shields']) expect(issues).not.toContain(id);
 	});
 
 	test('an instrument is only bought after every earlier one, so owning the last alone is priced as the whole chain', () => {
@@ -681,6 +734,575 @@ describe('Starlight and Cosmos purchases', () => {
 				state.periodic.identified = [1];
 			}),
 		).not.toContain('periodic');
+	});
+});
+
+describe('galaxy', () => {
+	const START = Date.UTC(2025, 0, 1);
+	const HOUR = 3_600_000;
+	const LIGHTS = { blue: CurrenciesTypes.BLUE_LIGHT, green: CurrenciesTypes.GREEN_LIGHT, red: CurrenciesTypes.RED_LIGHT } as const satisfies Record<LightColor, CurrencyName>;
+	const TAU_CETI = generateSystem(STARS_BY_ID.tau_ceti);
+	const INDI = generateSystem(STARS_BY_ID.epsilon_indi);
+
+	/**
+	 * A shipyard played through the real managers on explicit clock times: parts and rods, Tau Ceti and Epsilon Indi colonies, a shield, then
+	 * Epsilon Eridani. A `rewind` sets the clock back that long once Tau Ceti's station is bought.
+	 */
+	function playGalaxy(rewind = 0): Capture {
+		let now = Date.UTC(2026, 5, 1);
+		gameManager.resetAll();
+		gameManager.startDate = START;
+		try {
+			const grant = (currency: CurrencyName, amount: number) => currenciesManager.add(currency, amount);
+			/** The Cosmos, whose Starlight pays most of the ship, opens with the first Ionize. */
+			gameManager.totalIonizesAllTime = 1;
+			const elements = [...new Set([...PAID_PART_IDS.flatMap(id => PAID_PARTS[id].elements), ...ROD_MATERIALS.flatMap(({ elements }) => elements)])].sort((a, b) => a - b);
+			periodicManager.identified = elements;
+			cosmosManager.instruments = COSMOS_INSTRUMENTS.slice(0, COSMOS_INSTRUMENTS.findIndex(({ id }) => id === SPECTROSCOPE_ID) + 1)
+				.filter(({ cost }) => cost > 0)
+				.map(({ id }) => id);
+			grant(CurrenciesTypes.STARLIGHT, instrumentsCost(SPECTROSCOPE_ID));
+			for (const element of elements.map(z => ELEMENTS[z - 1])) {
+				grant(CurrenciesTypes.DECAY_EVENTS, decayCost(element));
+				for (const [color, currency] of Object.entries(LIGHTS) as [LightColor, CurrencyName][]) grant(currency, lightCost(element)[color] * TUNING.factorIn);
+			}
+			payEveryPart();
+			expect(PAID_PART_IDS.every(id => galaxyManager.progress[id] === 1)).toBe(true);
+			for (const id of STAR_CHART_TARGETS) expect(galaxyManager.chart(id)).toBe(true);
+			for (const { price } of ROD_TIERS) {
+				grant(price.currency, price.amount);
+				expect(periodicManager.fitRods()).toBe(true);
+			}
+			expect(radiationManager.rods).toBe(TOP_RODS);
+
+			const go = (star: string) => {
+				expect(galaxyManager.launch(star, now)).toBe(true);
+				now = galaxyManager.flight!.arrivesAt;
+				galaxyManager.tick(now);
+				expect(galaxyManager.location).toBe(star);
+			};
+			const fly = (star: string) => {
+				go(star);
+				expect(galaxyManager.foundColony(now)).toBe(true);
+			};
+			const pay = (piece: number) => {
+				grant(CurrenciesTypes.STARLIGHT, COLONY_PIECES[piece].price.amount);
+				expect(galaxyManager.buildPiece(now)).toBe(true);
+				now += COLONY_PIECE_MS;
+				galaxyManager.tick(now);
+			};
+			const sweep = () => {
+				/** Two turns of every beam locate every body it hears. */
+				now += 2 * SWEEP_MS;
+				galaxyManager.tick(now);
+				for (let next = galaxyManager.signals(now).located[0]; next !== undefined; next = galaxyManager.signals(now).located[0]) {
+					expect(galaxyManager.sendShip(next, now)).toBe(true);
+					now = galaxyManager.trip!.arrivesAt;
+					galaxyManager.tick(now);
+					expect(galaxyManager.survey(next)).toBe(true);
+				}
+			};
+			/** The planets first, then the faint bodies once the deep scan can be launched (a colony with its station only has none). */
+			const surveyAll = () => {
+				sweep();
+				if (galaxyManager.startDeepScan(now)) sweep();
+			};
+
+			fly('tau_ceti');
+			expect(galaxyManager.findSun('tau_ceti')).toBe(true);
+			COLONY_PIECES.forEach((_, piece) => {
+				pay(piece);
+				if (piece > 0 || rewind === 0) return;
+				/** The tick moves the station to the new time, `colony.at` stays, and the next piece waits for the station again. */
+				now -= rewind;
+				galaxyManager.tick(now);
+				now += COLONY_PIECE_MS;
+				galaxyManager.tick(now);
+			});
+			surveyAll();
+			const studied = TAU_CETI.bodies[3];
+			grant(CurrenciesTypes.STARLIGHT, bodyStudyCost(studied, 0));
+			expect(galaxyManager.study(studied.id, now)).toBe(true);
+			now += STUDY_MS;
+			galaxyManager.tick(now);
+
+			fly('epsilon_indi');
+			pay(0);
+			surveyAll();
+
+			floodReactor();
+			for (let second = 0; second < SHIELD_HOLD_MS / 1000; second++) {
+				now += 1000;
+				galaxyManager.tick(now, 1000);
+			}
+			expect(galaxyManager.buyShield('flare_1')).toBe(true);
+
+			go('tau_ceti');
+			fly('epsilon_eridani');
+			pay(0);
+
+			const state = JSON.parse(JSON.stringify(gameManager.auditedState())) as GameState;
+			state.startDate = START;
+			state.lastSave = state.lastInteractionTime = now;
+			return { now: now + 60_000, state };
+		} finally {
+			gameManager.resetAll();
+		}
+	}
+
+	let fixture: Capture;
+	beforeAll(() => {
+		fixture = playGalaxy();
+	});
+
+	const issuesOf = (edit: (state: GameState) => void) => {
+		const copy = structuredClone(fixture);
+		edit(copy.state);
+		return audit(copy).issues;
+	};
+	const inspected = (edit: (state: GameState) => void) => {
+		const copy = structuredClone(fixture);
+		edit(copy.state);
+		return inspectScore(copy.state, context(copy.now)) as ScoreInspection;
+	};
+	/** The latest time the audit takes a client timestamp for: the server clock plus the date margin outruns the save clock plus its margin. */
+	const latest = () => fixture.now + DATE_TOLERANCE_MS;
+	/** Moves a colony and its pieces together, so only the founding time changes. */
+	const shift = (colony: GalaxyColony, to: number) => {
+		const delta = to - colony.at;
+		colony.at = to;
+		for (const piece of colony.pieces) piece.at += delta;
+	};
+	const studySlots = (state: GameState) => Math.floor((latest() - state.galaxy.colonies[0].at) / STUDY_MS) + 1;
+	const currency = (state: GameState, name: CurrencyName) => state.currencies[name];
+	/**
+	 * Leaves the first colony with its station only, which has no second-sweep body surveyed, and takes the settlement Colonists and those
+	 * of the second-sweep bodies back out of what was earned and held.
+	 */
+	const unsettle = (state: GameState, stationReady: number) => {
+		const [colony] = state.galaxy.colonies;
+		colony.pieces = [{ at: stationReady - COLONY_PIECE_MS, ms: COLONY_PIECE_MS }];
+		colony.settled = false;
+		delete colony.deepScanAt;
+		const deep = state.galaxy.surveyed.tau_ceti.filter(index => passOf(TAU_CETI.bodies[index]) === 2);
+		state.galaxy.surveyed.tau_ceti = state.galaxy.surveyed.tau_ceti.filter(index => !deep.includes(index));
+		const lost = COLONY_COLONISTS + deep.reduce((sum, index) => sum + TAU_CETI.bodies[index].colonists, 0);
+		const colonists = currency(state, CurrenciesTypes.COLONISTS);
+		colonists.amount -= lost;
+		colonists.earnedAllTime -= lost;
+		colonists.earnedRun -= lost;
+	};
+
+	describe('honest play', () => {
+		test('a shipyard with three colonies, a shield, surveyed bodies and a study passes, and the audit leaves the shipyard empty', () => {
+			const { colonies, shields, studies, surveyed, tested } = fixture.state.galaxy;
+			expect(colonies.map(({ settled, star }) => [star, settled])).toEqual([
+				['tau_ceti', true],
+				['epsilon_indi', false],
+				['epsilon_eridani', false],
+			]);
+			expect(colonies.map(({ pieces }) => pieces.length)).toEqual([COLONY_PIECES.length, 1, 1]);
+			expect(shields).toEqual(['flare_1']);
+			expect(tested).toEqual(['flare_1']);
+			expect(surveyed.tau_ceti).toHaveLength(TAU_CETI.bodies.length);
+			/** Epsilon Indi has its station only, so the bodies of the mast's sweep wait for it. */
+			expect(surveyed.epsilon_indi).toHaveLength(INDI.bodies.filter(body => body.index === INDI.colony || passOf(body) === 1).length);
+			expect(Object.values(surveyed).flat().length).toBeGreaterThan(4);
+			expect(studies).toEqual({ [TAU_CETI.bodies[3].id]: 1 });
+			expect(audit(fixture).issues).toEqual([]);
+			expect(galaxyManager.getState()).toEqual(statsConfig.galaxy.defaultValue);
+		});
+
+		/** The audit refuses what a load would drop, so the two agree on an honest shipyard. */
+		test('the shipyard the audit passes loads back unchanged', () => {
+			expect(audit(fixture).issues).toEqual([]);
+			galaxyManager.loadState(structuredClone(fixture.state.galaxy));
+			expect(galaxyManager.getState()).toEqual(fixture.state.galaxy);
+		});
+
+		test('a state from a page opened before the colony sky has no sunFound and counts as none', () => {
+			expect(fixture.state.galaxy.sunFound).toEqual(['tau_ceti']);
+			expect(issuesOf(state => Reflect.deleteProperty(state.galaxy, 'sunFound'))).toEqual([]);
+		});
+
+		test('a clock set back an hour after the station was bought refuses no honest save', () => {
+			const rewound = playGalaxy(HOUR);
+			const [tau] = rewound.state.galaxy.colonies;
+			/** The founding moves back with the station, so the two keep their order. */
+			expect(tau.pieces[0].at).toBeGreaterThanOrEqual(tau.at);
+			expect(audit(rewound).issues).toEqual([]);
+		});
+
+		test('the Starlight of surveyed worlds and their studies widens the Starlight bound, so honest body income is never refused', () => {
+			const bare = (state: GameState) => {
+				state.totalIonizesAllTime = 1;
+				state.galaxy = structuredClone(statsConfig.galaxy.defaultValue);
+				earn(state, CurrenciesTypes.COLONISTS, 0);
+			};
+			const worlds = (withStudies: boolean) => (state: GameState) => {
+				state.totalIonizesAllTime = 1;
+				if (!withStudies) state.galaxy.studies = {};
+			};
+			const none = starlightLimit(bare, fixture);
+			const bodies = starlightLimit(worlds(false), fixture);
+			const studied = starlightLimit(worlds(true), fixture);
+			expect(bodies).toBeGreaterThan(none);
+			expect(studied).toBeGreaterThan(bodies);
+
+			/** An amount between the two limits is only honest with the worlds, the audit reads them from the state. */
+			const earned = (none + bodies) / 2;
+			const issuesWith = (edit: (state: GameState) => void) => {
+				const entry = structuredClone(fixture);
+				edit(entry.state);
+				earn(entry.state, CurrenciesTypes.STARLIGHT, earned);
+				return audit(entry).issues;
+			};
+			expect(issuesWith(bare)).toContain('starlightEarned');
+			expect(issuesWith(worlds(false))).not.toContain('starlightEarned');
+		});
+	});
+
+	describe('forgeries', () => {
+		const forgeries: [name: string, id: string, edit: (state: GameState) => void][] = [
+			['a colony list that is an object', 'galaxy', state => (state.galaxy.colonies = {} as never)],
+			['a fractional study level', 'galaxy', state => (state.galaxy.studies['tau_ceti:1'] = 1.5)],
+			['an unknown shield id', 'galaxy', state => (state.galaxy.shields = [...state.galaxy.shields, 'ghost' as never])],
+			['a colony at "constructor"', 'galaxy', state => (state.galaxy.colonies[0].star = 'constructor')],
+			['two colonies at one star', 'galaxy', state => (state.galaxy.colonies[1].star = state.galaxy.colonies[0].star)],
+			['a Sun found from a star without a colony', 'galaxy', state => state.galaxy.sunFound.push('sirius')],
+			['a Sun found twice from one star', 'galaxy', state => state.galaxy.sunFound.push('tau_ceti')],
+			['a found Sun that is a string', 'galaxy', state => (state.galaxy.sunFound = 'tau_ceti' as never)],
+			['a galaxy that is left out', 'malformed:galaxy', state => Reflect.deleteProperty(state, 'galaxy')],
+			['a galaxy that is a string', 'malformed:galaxy', state => Object.assign(state, { galaxy: 'x' })],
+
+			['a truss paid without Titanium', 'ship', state => (state.periodic.identified = state.periodic.identified.filter(z => z !== zs('Ti')[0]))],
+			['a part paid past its price', 'ship', state => (state.galaxy.parts.truss = PAID_PARTS.truss.price.amount + 1)],
+			['charts with the telescope half paid', 'ship', state => (state.galaxy.parts.telescope = PAID_PARTS.telescope.price.amount / 2)],
+
+			['Starlight earned below the parts, pieces and studies', 'starlight', state => (currency(state, CurrenciesTypes.STARLIGHT).earnedAllTime *= 0.99)],
+			['Decay events earned below the pulse units', 'decay', state => (currency(state, CurrenciesTypes.DECAY_EVENTS).earnedAllTime -= PAID_PARTS.pulse.price.amount / 2)],
+			['Blue Light earned below the antenna', 'light', state => (currency(state, CurrenciesTypes.BLUE_LIGHT).earnedAllTime -= PAID_PARTS.antenna.price.amount / 2)],
+
+			['a colony with one part unpaid', 'systems', state => delete state.galaxy.parts.rtg],
+			['a colony without every chart', 'systems', state => (state.galaxy.charts = state.galaxy.charts.slice(1))],
+			['an active star without its shield', 'systems', state => (state.galaxy.shields = state.galaxy.tested = [])],
+			['a colony at a hot star', 'systems', state => (state.galaxy.colonies[2].star = 'sirius')],
+			['a piece started before the one under it is ready', 'systems', state => {
+				const [first, second] = state.galaxy.colonies[0].pieces;
+				second.at = first.at + first.ms - CLOCK_TOLERANCE_MS - 1;
+			}],
+			['a piece built faster than the floor', 'systems', state => (state.galaxy.colonies[0].pieces[0].ms = PIECE_MS_FLOOR - 1)],
+			['a colony settled with three pieces', 'systems', state => {
+				const colony = state.galaxy.colonies[0];
+				colony.pieces = colony.pieces.slice(0, 3);
+			}],
+
+			['an index past the system', 'bodies', state => state.galaxy.surveyed.tau_ceti.push(99)],
+			['a planet surveyed before the station beam could locate it', 'bodies', state => {
+				const [station] = state.galaxy.colonies[0].pieces;
+				station.at = latest() - SWEEP_MS + 1000 - station.ms;
+			}],
+			['a comet surveyed while the mast is still building', 'bodies', state => {
+				const mast = state.galaxy.colonies[0].pieces[COLONY_PIECES.length - 1];
+				mast.at = latest() - mast.ms + 1;
+			}],
+			['a comet surveyed at a colony without its mast', 'bodies', state => (state.galaxy.colonies[0].pieces = state.galaxy.colonies[0].pieces.slice(0, 3))],
+			['a comet surveyed without a deep scan launched', 'bodies', state => delete state.galaxy.colonies[0].deepScanAt],
+			['a deep scan launched in the future', 'bodies', state => (state.galaxy.colonies[0].deepScanAt = latest() + 1)],
+			['a deep scan time that is a string', 'galaxy', state => (state.galaxy.colonies[0].deepScanAt = '5' as never)],
+			['a deep scan launched at a colony without its mast', 'bodies', state => (state.galaxy.colonies[1].deepScanAt = latest())],
+			['a deep scan launched with a planet never surveyed', 'bodies', state => (state.galaxy.surveyed.tau_ceti = state.galaxy.surveyed.tau_ceti.filter(index => index !== 1))],
+			['a list at a star without a colony', 'bodies', state => (state.galaxy.surveyed.sirius = [2])],
+			['a colony world missing from its list', 'bodies', state => (state.galaxy.surveyed.tau_ceti = [0, 1, 3, 4])],
+			['a survey with the station unpaid', 'bodies', state => (state.galaxy.colonies[1].pieces = [])],
+			['a study on a world never surveyed', 'bodies', state => (state.galaxy.studies['tau_ceti:99'] = 1)],
+			['study levels past the time since the first colony', 'bodies', state => (state.galaxy.studies[TAU_CETI.bodies[3].id] = studySlots(state) + 1)],
+
+			['Colonists earned past the worlds', 'colonists', state => (currency(state, CurrenciesTypes.COLONISTS).earnedAllTime += 1000)],
+			['Colonists held that the shield already took', 'colonists', state => {
+				const colonists = currency(state, CurrenciesTypes.COLONISTS);
+				colonists.amount = colonists.earnedAllTime;
+			}],
+
+			['a shield without its reactor test', 'shields', state => (state.galaxy.tested = [])],
+			['a shield tested without its element', 'shields', state => (state.periodic.identified = state.periodic.identified.filter(z => z !== SHIELDS.flare_1.element))],
+			['a shield tested with the rods one tier short of its CPM', 'shields', state => (state.radiation.rods = TOP_RODS - 1)],
+
+			['rods past the last tier', 'rods', state => (state.radiation.rods = TOP_RODS + 1)],
+			['rods that are a fraction of a tier', 'rods', state => (state.radiation.rods = 2.5)],
+			['rods without Lead', 'rods', state => (state.periodic.identified = state.periodic.identified.filter(z => z !== RODS_ELEMENT))],
+			['rods without the absorber of their tier', 'rods', state => (state.periodic.identified = state.periodic.identified.filter(z => !ROD_MATERIALS[TOP_RODS].elements.includes(z)))],
+		];
+
+		test.each(forgeries)('%s is refused as %s', (_, id, edit) => {
+			expect(issuesOf(edit)).toContain(id);
+		});
+
+		test('the rods are paid in Light that was earned, so Light earned short of them is refused only with them fitted', () => {
+			const red = rodsSpending(TOP_RODS)[CurrenciesTypes.RED_LIGHT]!;
+			const short = (rods: number) => (state: GameState) => {
+				currency(state, CurrenciesTypes.RED_LIGHT).earnedAllTime -= red;
+				state.radiation.rods = rods;
+			};
+			expect(issuesOf(short(TOP_RODS))).toContain('light');
+			expect(issuesOf(short(0))).not.toContain('light');
+		});	});
+
+	/** Each rule refuses one step past its limit and passes at it. */
+	describe('limits', () => {
+		test('the first colony may predate the flight by the date margin and no more', () => {
+			const first = (offset: number) => (state: GameState) => shift(state.galaxy.colonies[0], state.startDate + fast('sol', 'tau_ceti') - DATE_TOLERANCE_MS + offset);
+			expect(issuesOf(first(0))).toEqual([]);
+			expect(issuesOf(first(-1))).toContain('systems');
+		});
+
+		test('the first flight may be as short as every speed-up makes it, and no shorter', () => {
+			expect(fast('sol', 'tau_ceti')).toBe(Math.round(FIRST_FLIGHT_MS * MIN_FLIGHT_FACTOR));
+			const flown = (ms: number) => (state: GameState) => shift(state.galaxy.colonies[0], state.startDate + ms - DATE_TOLERANCE_MS);
+			expect(issuesOf(flown(Math.round(FIRST_FLIGHT_MS * 0.3626)))).toEqual([]);
+			expect(issuesOf(flown(Math.round(FIRST_FLIGHT_MS * 0.3)))).toContain('systems');
+		});
+
+		test('a piece may take the time of both Prefab Modules levels, down to the audit floor', () => {
+			const piece = (ms: number) => (state: GameState) => (state.galaxy.colonies[0].pieces[0].ms = ms);
+			expect(issuesOf(piece(COLONY_PIECE_MS * 0.25))).toEqual([]);
+			expect(issuesOf(piece(PIECE_MS_FLOOR))).toEqual([]);
+			expect(issuesOf(piece(PIECE_MS_FLOOR - 1))).toContain('systems');
+		});
+
+		/** The floors hold the product of every speed-up level, a stronger level or a new one has to lower them first. */
+		test('the floors sit under the strongest speed-ups the game sells', () => {
+			const product = (stat: EffectStat) =>
+				Object.values(UPGRADES)
+					.flatMap(({ effects }) => effects)
+					.filter(effect => effect.stat === stat)
+					.reduce((total, { amount }) => total * (amount as number), 1);
+			expect(product('flight_time')).toBeGreaterThanOrEqual(MIN_FLIGHT_FACTOR);
+			expect(COLONY_PIECE_MS * product('colony_build_time')).toBeGreaterThanOrEqual(PIECE_MS_FLOOR);
+		});
+
+		test('a colony may be founded up to the date margin past the server clock and no later', () => {
+			const last = (offset: number) => (state: GameState) => shift(state.galaxy.colonies[2], latest() + offset);
+			expect(issuesOf(last(0))).toEqual([]);
+			expect(issuesOf(last(1))).toContain('systems');
+		});
+
+		test('a colony follows the previous one by the fastest way out of it, a hop home first included', () => {
+			const [, indi] = fixture.state.galaxy.colonies;
+			const direct = fast('epsilon_indi', 'epsilon_eridani');
+			const viaTau = HOP_MS + fast('tau_ceti', 'epsilon_eridani');
+			/** The test only tells the two ways apart when the hop home is the faster one. */
+			expect(viaTau).toBeLessThan(direct);
+			const third = (offset: number) => (state: GameState) => shift(state.galaxy.colonies[2], indi.at + viaTau - DATE_TOLERANCE_MS + offset);
+			expect(issuesOf(third(0))).toEqual([]);
+			expect(issuesOf(third(-1))).toContain('systems');
+
+			const second = (offset: number) => (state: GameState) =>
+				shift(state.galaxy.colonies[1], state.galaxy.colonies[0].at + fast('tau_ceti', 'epsilon_indi') -DATE_TOLERANCE_MS + offset);
+			expect(issuesOf(second(0))).toEqual([]);
+			expect(issuesOf(second(-1))).toContain('systems');
+		});
+
+		test('every survey past the colony world takes a whole trip after the first body is located', () => {
+			const { length } = fixture.state.galaxy.surveyed.tau_ceti.filter(index => passOf(TAU_CETI.bodies[index]) === 1);
+			const stationReady = (ready: number) => (state: GameState) => unsettle(state, ready);
+			/** Located bodies are one to two turns after the station: this start leaves every trip its time, the next one locates all of them in time but not the trips. */
+			expect(issuesOf(stationReady(latest() - (length - 1) * MOON_TRIP_MS - 2 * SWEEP_MS))).toEqual([]);
+			expect(issuesOf(stationReady(latest() - 2 * SWEEP_MS))).toContain('bodies');
+		});
+
+		test('the deep scan is launched no earlier than the mast is ready and the last planet is located, less the date margin', () => {
+			const [{ pieces }] = fixture.state.galaxy.colonies;
+			const earliest = deepScanReadyAt(TAU_CETI, pieces)! - DATE_TOLERANCE_MS;
+			const launched = (offset: number) => (state: GameState) => (state.galaxy.colonies[0].deepScanAt = earliest + offset);
+			expect(issuesOf(launched(0))).toEqual([]);
+			expect(issuesOf(launched(-1))).toContain('bodies');
+		});
+
+		/** The Starlight budget stops a study level long before this bound does, so only the `bodies` verdict is read. */
+		test('study levels fit one study per STUDY_MS from the first colony, the one running counted', () => {
+			const levels = (offset: number) => (state: GameState) => (state.galaxy.studies = { [TAU_CETI.bodies[3].id]: studySlots(state) + offset });
+			expect(issuesOf(levels(0))).not.toContain('bodies');
+			expect(issuesOf(levels(1))).toContain('bodies');
+		});
+	});
+
+	describe('a forged shipyard stops the audit before it loads', () => {
+		test('a study level of 9e15 is priced up to the Starlight earned only', () => {
+			const inspection = inspected(state => (state.galaxy.studies[TAU_CETI.bodies[3].id] = 9e15));
+			expect(inspection.issues).toContain('starlight');
+			expect(inspection.maxEarnedRun).toBeNull();
+		});
+
+		test('every body surveyed at a colony with no piece paid is refused', () => {
+			const inspection = inspected(state => {
+				state.galaxy.colonies[0].pieces = [];
+				state.galaxy.colonies[0].settled = false;
+			});
+			expect(inspection.issues).toContain('bodies');
+			expect(inspection.maxEarnedRun).toBeNull();
+		});
+
+		test('a study under another spelling of a body id is no body, so it is never priced', () => {
+			const inspection = inspected(state => (state.galaxy.studies = { 'tau_ceti:03': 1e6, 'tau_ceti:': 1e6, 'tau_ceti:3.0': 1e6 }));
+			expect(inspection.issues).toContain('bodies');
+			expect(inspection.issues).not.toContain('starlight');
+		});
+	});
+
+	test('a colony founded past the first three is charged the listed pieces once more than the one before it', () => {
+		const built = (star: string) => ({ at: 0, pieces: COLONY_PIECES.map(() => ({ at: 0, ms: 1 })), settled: true, star });
+		const stars = ['tau_ceti', 'epsilon_indi', 'epsilon_eridani', 'omicron2_eridani', '82_g_eridani'];
+		const galaxy: AuditedGalaxy = { charts: [], colonies: stars.map(built), drives: [], parts: {}, shields: [], studies: {}, surveyed: {}, tested: [] };
+		const full = COLONY_PIECES.reduce((sum, { price }) => sum + price.amount, 0);
+		expect(galaxySpending(galaxy, Infinity)[CurrenciesTypes.STARLIGHT]).toBe(8 * full);
+	});
+
+	describe('drives and measured stars', () => {
+		const colonists = (state: GameState) => state.currencies[CurrenciesTypes.COLONISTS];
+		/** Only the colony worlds surveyed: no gas giant, so no helium 3. */
+		const worldsOnly = (state: GameState) => {
+			state.galaxy.surveyed = Object.fromEntries(Object.keys(state.galaxy.surveyed).map(star => [star, [generateSystem(STARS_BY_ID[star]).colony]]));
+			state.galaxy.studies = {};
+		};
+
+		test('Daedalus counts its price in the Colonists spent, past what the worlds paid', () => {
+			expect(colonists(fixture.state).earnedAllTime - SHIELDS.flare_1.colonists).toBeLessThan(DRIVES.daedalus.price);
+			expect(
+				issuesOf(state => {
+					state.galaxy.drives = ['daedalus'];
+					colonists(state).amount = 0;
+				}),
+			).toContain('colonists');
+		});
+
+		test('Daedalus needs a gas giant surveyed', () => {
+			expect(issuesOf(worldsOnly)).not.toContain('ship');
+			expect(
+				issuesOf(state => {
+					worldsOnly(state);
+					state.galaxy.drives = ['daedalus'];
+				}),
+			).toContain('ship');
+		});
+
+		test('a save from before drives counts none, an unknown or built-in drive is a broken shape', () => {
+			expect(issuesOf(state => delete (state.galaxy as Partial<GameState['galaxy']>).drives)).toEqual([]);
+			expect(issuesOf(state => (state.galaxy.drives = ['orion']))).toContain('galaxy');
+			expect(issuesOf(state => (state.galaxy.drives = ['warp' as 'daedalus']))).toContain('galaxy');
+		});
+
+		test('a star measured from the map waits for the ship charts and is paid in Starlight', () => {
+			const measured = (state: GameState) => state.galaxy.charts.push('wolf_359');
+			expect(inspected(measured).issues).not.toContain('ship');
+			expect(
+				issuesOf(state => {
+					measured(state);
+					state.galaxy.charts = state.galaxy.charts.filter(id => id !== 'alpha_centauri');
+				}),
+			).toContain('ship');
+			expect(issuesOf(state => (state.galaxy.charts = [...state.galaxy.charts, 'sol']))).toContain('galaxy');
+		});
+	});
+
+	describe('colonies since the previous submission', () => {
+		const previous = (colonies: number | undefined, ago: number): PreviousScore => {
+			const snapshot = { ...audit(fixture).snapshot, colonies };
+			return { receivedAt: fixture.now - ago, snapshot };
+		};
+
+		test('the snapshot counts the colonies founded', () => {
+			expect(audit(fixture).snapshot.colonies).toBe(3);
+		});
+
+		test('three foundings in an hour are faster than any flight, two days leave the time for them', () => {
+			expect(audit(fixture, previous(0, HOUR)).issues).toContain('coloniesGrowth');
+			expect(audit(fixture, previous(0, 2 * 24 * HOUR)).issues).toEqual([]);
+		});
+
+		test('the limit is one founding on top of the flights that fit between the submissions, on server time', () => {
+			/** The clock margin plus this time fits exactly one shortest flight, so the limit is 2 and one millisecond less makes it 1. */
+			const fits = minNewFlightMs(readGalaxy(fixture.state.galaxy)!) - CLOCK_TOLERANCE_MS;
+			expect(audit(fixture, previous(1, fits)).issues).toEqual([]);
+			expect(audit(fixture, previous(0, fits)).issues).toContain('coloniesGrowth');
+			expect(audit(fixture, previous(1, fits - 1)).issues).toContain('coloniesGrowth');
+		});
+
+		test('a snapshot from before the galaxy runs no growth check', () => {
+			expect(audit(fixture, previous(undefined, HOUR)).issues).toEqual([]);
+		});
+
+		test('a previous submission with more colonies is another lineage, so no growth is measured', () => {
+			expect(audit(fixture, previous(5, HOUR)).issues).toEqual([]);
+		});
+	});
+
+	describe('colony skills', () => {
+		const owning = (id: string, decayEarned: number) => (state: GameState) => {
+			state.skillUpgrades = [...state.skillUpgrades, id];
+			currency(state, CurrenciesTypes.DECAY_EVENTS).earnedAllTime += decayEarned;
+		};
+		const price = (id: string) => SKILL_UPGRADES[id].cost.amount;
+
+		test('a skill whose Systems are settled and whose Decay events were earned passes', () => {
+			expect(fixture.state.galaxy.colonies.filter(({ settled }) => settled)).toHaveLength(1);
+			expect(issuesOf(owning('colonyAutoProtonize', price('colonyAutoProtonize')))).toEqual([]);
+		});
+
+		test('Decay events earned short of the price are refused as decay, the Systems are not at fault', () => {
+			const issues = issuesOf(owning('colonyAutoProtonize', price('colonyAutoProtonize') / 2));
+			expect(issues).toContain('decay');
+			expect(issues).not.toContain('systems');
+		});
+
+		test('a skill past the settled Systems is refused as systems even with the Decay events earned', () => {
+			const issues = issuesOf(owning('colonyAutoElectronize', price('colonyAutoElectronize')));
+			expect(issues).toContain('systems');
+			expect(issues).not.toContain('decay');
+		});
+
+		test('a colony list that is not a list counts no Systems', () => {
+			expect(issuesOf(state => {
+				owning('colonyAutoProtonize', price('colonyAutoProtonize'))(state);
+				state.galaxy.colonies = {} as never;
+			})).toContain('systems');
+		});
+	});
+
+	describe('achievement claims', () => {
+		const surveyedCount = () => Object.values(fixture.state.galaxy.surveyed).flat().length;
+		const claiming = (ids: string[], edit: (state: GameState) => void = () => {}) =>
+			inspected(state => {
+				state.achievements = [...state.achievements.filter(id => !ACHIEVEMENTS[id]?.audited), ...ids];
+				edit(state);
+			});
+
+		test('the claims the shipyard earned pass, and the audit remembers all of them', () => {
+			const honest = ['galaxy_systems_1', 'galaxy_bodies_5', 'galaxy_bodies_10', 'galaxy_bodies_15', 'galaxy_shield_flare_1', 'galaxy_sun_found'];
+			expect(surveyedCount()).toBeGreaterThanOrEqual(15);
+			const { earnedAchievements, issues } = claiming(honest);
+			expect(issues).toEqual([]);
+			expect(earnedAchievements).toEqual(expect.arrayContaining(honest));
+		});
+
+		test('a system or surveyed tier past the progress is refused', () => {
+			expect(fixture.state.galaxy.colonies.filter(({ settled }) => settled)).toHaveLength(1);
+			expect(surveyedCount()).toBeLessThan(30);
+			expect(claiming(['galaxy_systems_2']).issues).toContain('achievementClaims');
+			expect(claiming(['galaxy_bodies_30']).issues).toContain('achievementClaims');
+		});
+
+		test('a colony settled with one piece is refused before the claim it would back can be earned', () => {
+			const { earnedAchievements, issues } = claiming(['galaxy_systems_2'], state => (state.galaxy.colonies[1].settled = true));
+			expect(issues).toContain('systems');
+			expect(earnedAchievements).not.toContain('galaxy_systems_2');
+		});
+
+		test('a Sun claim backed by a forged sunFound is refused and never remembered', () => {
+			const { earnedAchievements, issues } = claiming(['galaxy_sun_found'], state => (state.galaxy.sunFound = ['sirius']));
+			expect(issues).toContain('galaxy');
+			expect(earnedAchievements).not.toContain('galaxy_sun_found');
+		});
 	});
 });
 
@@ -759,6 +1381,25 @@ describe('kept generators', () => {
 		const unrecorded = structuredClone(entry);
 		unrecorded.state.keptGenerators = {};
 		expect(audit(unrecorded).issues).toContain('spending');
+	});
+
+	test('a bank too large for a float to show what was spent is not refused, spending it could show still is', () => {
+		const huge = (entry: Capture) => {
+			const copy = structuredClone(entry);
+			Object.assign(atomsOf(copy.state), { amount: 3.7354e100, earnedAllTime: 3.7354e100, earnedRun: 3.7354e100 });
+			return copy;
+		};
+		expect(runSpending(lateRun().state)).toBeGreaterThan(1e5);
+		expect(audit(huge(lateRun())).issues).not.toContain('spending');
+		expect(keptSpending(retained(lateRun()).state)).toBeGreaterThan(1e5);
+		expect(audit(huge(retained(lateRun()))).issues).not.toContain('kept');
+
+		const forged = huge(lateRun());
+		forged.state.generators.blackHole = { count: 1500, level: 15, unlocked: true };
+		expect(audit(forged).issues).toContain('spending');
+		forged.state.keptGenerators = { blackHole: 1500 };
+		forged.state.upgrades.push(MATTER);
+		expect(audit(forged).issues).toContain('kept');
 	});
 
 	test('a run that keeps its generators passes end to end', () => {

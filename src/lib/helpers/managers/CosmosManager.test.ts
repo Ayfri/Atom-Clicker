@@ -307,6 +307,19 @@ describe('sky', () => {
 			expect(cosmosManager.tick(1000)).toBeCloseTo(rate);
 		});
 
+		test('pays the same second whether the tick or the commits credit it, and never twice', () => {
+			const rate = cosmosManager.starlightPerSecond;
+			for (let i = 0; i < 50; i++) cosmosManager.radiate(20);
+			expect(starlight()).toBeCloseTo(rate);
+
+			gameManager.tick(1000, true, true);
+			expect(starlight()).toBeCloseTo(rate);
+			expect(gameManager.dailyStats.starlightEarned).toBeCloseTo(rate);
+
+			gameManager.tick(1000, true);
+			expect(starlight()).toBeCloseTo(2 * rate);
+		});
+
 		test('counts and pays at most MAX_CLICKS_PER_SECOND taps per elapsed second, the excess is dropped', () => {
 			const rate = cosmosManager.starlightPerSecond;
 			clicks('sun', 600);
@@ -406,14 +419,14 @@ describe('sky', () => {
 		gameManager.resetLayer(4);
 		expect(cosmosManager.discovered).toEqual(['moon']);
 
-		gameManager.cosmos = {
+		cosmosManager.loadState({
 			aperture: -3,
 			clicks: { moon: 5 },
 			discovered: ['moon', 'death_star'],
 			instruments: ['warp'],
 			research: { id: 'refractor', leftMs: 1e12 },
 			studies: { moon: 2, sun: Number.NaN, tatooine: 9 },
-		};
+		});
 		expect(cosmosManager.getState()).toEqual({
 			aperture: 0,
 			clicks: {},

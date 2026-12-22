@@ -22,7 +22,9 @@ import { NEUTRINO_MIN_INTERVAL_MS } from '#data/neutrinos.js';
 import { ALL_PHOTON_UPGRADES } from '#data/photonUpgrades.js';
 import { QUARK_SHOP } from '#data/quarkShop.js';
 import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
+import { isRodTier, ROD_TIERS, RODS_ELEMENT, rodsSpending } from '#data/rods.js';
 import { FORGE_MILESTONES, SITE_IDS, siteStudyCost } from '#data/sites.js';
+import { SKILL_UPGRADES, SYSTEM_SKILLS } from '#data/skillTree.js';
 import { KEEP_GENERATOR_UPGRADES, UPGRADES } from '#data/upgrades.js';
 import { findImplausible } from '#helpers/audit/plausibility.js';
 import { BALANCE_VERSION, MAX_CLICKS_PER_SECOND, maxRunAtoms, measureRunBounds, RUN_BOUND_SLACK, runSeconds, type RunBounds } from '#helpers/audit/runBounds.js';
@@ -34,16 +36,15 @@ import { SAVE_VERSION, validateAndRepairGameState } from '#helpers/save/saves.js
 import { statsConfig } from '#helpers/stats.js';
 import { levelFromTotalXP } from '#helpers/xp.js';
 import { GENERATOR_COST_MULTIPLIER, MAX_BOOST_POINTS } from '#lib/constants.js';
+import { type AuditedGalaxy, galaxyIssues, galaxySpending, minNewFlightMs, readGalaxy } from '#lib/server/audit/galaxyAudit.server.js';
+import { CLOCK_TOLERANCE_MS, DATE_TOLERANCE_MS, isAmount, isCount, isObject, isUnique, priced } from '#lib/server/audit/guards.server.js';
 import type { AuditCheck } from '#lib/types/audit.js';
 import type { EffectSource, GameState } from '#lib/types/game.js';
 
-/** Client clocks drift, a run start or save date this far ahead of the server is still taken as honest. */
-const CLOCK_TOLERANCE_MS = 10 * 60_000;
-const DATE_TOLERANCE_MS = 24 * 60 * 60_000;
 /** Sustained manual clicking past this, on top of the auto-clicker, is a macro. */
 const HUMAN_CLICKS_PER_SECOND = 30;
 const MAX_GENERATORS = 1_000_000;
-/** No skill automates Protonize, one every two seconds for minutes on end is a script. */
+/** Auto Protonize fires at doubled gains, far under this: one every two seconds for minutes on end is a script. */
 const MAX_PROTONISES_PER_SECOND = 0.5;
 /** Rate warnings need a window this long, a burst of clicks between two close submissions means nothing. */
 const MIN_RATE_WINDOW_SECONDS = 300;
@@ -67,26 +68,35 @@ const COUNTERS = [
 const STRUCTURE_LABELS: Record<string, string> = {
 	achievementClaims: 'Achievements claimed without the progress behind them',
 	achievements: 'Duplicate achievements',
+	bodies: 'Surveyed worlds or body studies out of order, past the time since the station was ready, a far body surveyed before the Comms mast, or studies on worlds the ship never surveyed',
 	boosts: 'Currency boosts out of range',
 	chromaticUpgrades: 'Chromatic upgrade levels out of range',
+	colonists: 'Colonists earned or held vs the worlds surveyed, the colonies settled and the shields and drives bought',
 	cosmos: 'Cosmos discoveries, instruments, Aperture, study levels, clicks or guest stars duplicated or out of range',
 	counters: 'Counters not whole numbers',
 	dates: 'Dates in the future',
-	decay: 'Decay events the identified elements cost vs Decay events earned',
+	decay: 'Decay events the identified elements, the ship parts and the colony skills cost vs Decay events earned',
 	discoveries: "Cosmos objects discovered without an owned instrument of their era or past the Aperture's reach",
+	galaxy: 'Shipyard, colonies, surveys, studies or shields duplicated, unknown or not shaped like a saved shipyard',
 	guestStars: 'Guest stars caught vs time since the save start',
 	keptGenerators: 'Kept generators out of range',
-	light: 'Light the identified elements cost vs Light earned',
+	light: 'Light the identified elements, the ship parts and the control rods cost vs Light earned',
 	neutrinos: 'Neutrinos caught vs time since the save start',
 	periodic: 'Periodic Table elements, forges, neutrinos or source studies out of range, or elements identified without the spectroscope',
 	photonUpgrades: 'Photon upgrade levels out of range',
 	radiation: 'Control rod level out of range',
 	radiationUpgrades: 'Radiation upgrade levels out of range',
+	rods: 'Control rods fitted past the last tier or without Lead and the absorbers of their tiers identified',
 	runStart: 'Run start date out of range',
+	shields: 'Shields bought without their reactor test, tested without their element identified or with rods whose maxed ceiling is under its CPM',
+	ship: 'Ship parts or star charts paid without the elements or the telescope, or past their price, stars measured out of range, or a drive without its fuel',
 	skills: 'Duplicate skills',
 	skyClicks: 'Cosmos clicks vs time since the save start',
-	starlight: 'Starlight the studies, instruments and Aperture levels cost vs Starlight earned',
+	starlight: 'Starlight the studies, instruments, Aperture levels, ship parts, colony pieces and body studies cost vs Starlight earned',
 	stats: 'Stats negative or not finite',
+	systems:
+		'Colonies founded faster than the ship flies, without the ship, an unmeasured or out-of-reach star or its shield, or after the save clock, ' +
+		'colony pieces out of order or built too fast, a colony settled before its pieces, and a colony skill without the settled Systems it needs',
 	upgrades: 'Duplicate upgrades',
 };
 
@@ -98,6 +108,8 @@ export type ScoreSnapshot = {
 	atomsEarnedRun: number;
 	clicksAllTime: number;
 	clicksRun: number;
+	/** Colonies founded, absent from snapshots stored before the galaxy. Settled ones are not bounded by flights, foundings are. */
+	colonies?: number;
 	electronizes: number;
 	inGameTime: number;
 	ionizes: number;
@@ -144,27 +156,20 @@ export interface ScoreAudit {
 	warnings: string[];
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-const isUnique = (ids: readonly unknown[]) => new Set(ids).size === ids.length;
+/**
+ * Relative rounding error left to totals built from millions of additions. A purchase under 1e-16 of the bank doesn't even change it, so
+ * without this margin a huge bank reads as nothing spent and nothing earned before the run.
+ */
+const FLOAT_DRIFT = 1e-9;
 
 const LIGHTS: Record<LightColor, CurrencyName> = { blue: CurrenciesTypes.BLUE_LIGHT, green: CurrenciesTypes.GREEN_LIGHT, red: CurrenciesTypes.RED_LIGHT };
 
-/** Sum of `price(level)` for the levels 0 to `count - 1`, stopped once it passes `budget` so a tampered level can't spin the loop: prices grow geometrically. */
-function priced(price: (level: number) => number, count: number, budget: number): number {
-	let sum = 0;
-	for (let level = 0; level < count && sum <= budget; level++) sum += price(level);
-	return sum;
-}
-
 /**
- * `measure` loads the Cosmos and Periodic Table boosts into the atoms bound, so what they own must fit what the player earned: Starlight pays studies,
- * source studies, instruments and Aperture levels, Light and Decay events pay the elements, and `maxStarlightEarned` bounds the Starlight.
- * Every price is a lower bound of what was spent so an honest state passes: the forge price (it follows Starlight income at purchase) and the
- * instrument being built are left out, and Light uses the cheapest Prism tuning. `since` is the seconds since the save start.
+ * Spending must fit what was earned, at lower-bound prices so honest states pass (no forge price nor instrument in construction, cheapest tuning).
+ * Starlight pays studies, instruments, Aperture, colony pieces, body studies and some ship parts, Light and Decay the elements and other parts,
+ * Decay the colony skills, Light the rods. `galaxy` is null when its shape is unsound, `since` is the seconds since the save start.
  */
-function discoveryIssues(state: GameState, since: number): string[] {
+function discoveryIssues(state: GameState, since: number, galaxy: AuditedGalaxy | null): string[] {
 	const issues: string[] = [];
 	const check = (ok: boolean, issue: string) => {
 		if (!ok) issues.push(issue);
@@ -205,9 +210,10 @@ function discoveryIssues(state: GameState, since: number): string[] {
 	check(guestStars <= since / (GUEST_STAR_INTERVAL_MS[0] / 1000) + 1, 'guestStars');
 	check(neutrinos <= Math.floor(since / (NEUTRINO_MIN_INTERVAL_MS / 1000)) + 1, 'neutrinos');
 
-	const earned = (currency: CurrencyName) => (state.currencies[currency]?.earnedAllTime ?? 0) * (1 + 1e-9) + 1;
+	const earned = (currency: CurrencyName) => (state.currencies[currency]?.earnedAllTime ?? 0) * (1 + FLOAT_DRIFT) + 1;
 	const starlightLimit = earned(CurrenciesTypes.STARLIGHT);
-	let starlight = 0;
+	const shipyard =galaxy ? galaxySpending(galaxy, starlightLimit) : {};
+	let starlight = shipyard[CurrenciesTypes.STARLIGHT] ?? 0;
 	for (const [id, level] of Object.entries(studies)) {
 		const object = COSMOS_OBJECTS_BY_ID[id];
 		if (object) starlight += priced(next => studyCost(object, next), level, starlightLimit - starlight);
@@ -232,10 +238,16 @@ function discoveryIssues(state: GameState, since: number): string[] {
 	);
 
 	const read = identified.flatMap(z => ELEMENTS[z - 1] ?? []);
-	check(read.reduce((sum, element) => sum + decayCost(element), 0) <= earned(CurrenciesTypes.DECAY_EVENTS), 'decay');
+	const skills = [...new Set(state.skillUpgrades)].reduce((sum, id) => {
+		const { cost } = SKILL_UPGRADES[id] ?? {};
+		return cost?.currency === CurrenciesTypes.DECAY_EVENTS ? sum + cost.amount : sum;
+	}, shipyard[CurrenciesTypes.DECAY_EVENTS] ?? 0);
+	check(read.reduce((sum, element) => sum + decayCost(element), skills) <= earned(CurrenciesTypes.DECAY_EVENTS), 'decay');
+	const rods = rodsSpending(state.radiation.rods ?? 0);
 	check(
 		(Object.entries(LIGHTS) as [LightColor, CurrencyName][]).every(
-			([color, currency]) => read.reduce((sum, element) => sum + lightCost(element)[color] * TUNING.factorIn, 0) <= earned(currency),
+			([color, currency]) =>
+				read.reduce((sum, element) => sum + lightCost(element)[color] * TUNING.factorIn, (shipyard[currency] ?? 0) + (rods[currency] ?? 0)) <= earned(currency),
 		),
 		'light',
 	);
@@ -260,10 +272,7 @@ function structureIssues(state: GameState, now: number, saveSeconds: number): st
 			`generator:${type}`,
 		);
 	}
-	/**
-	 * Honest saves still carry ids renamed or removed by past updates and skills bought before the tree moved their prerequisites,
-	 * all inert in the game, so only what changes a stat is checked: a duplicate counts twice and a level past the cap adds effect.
-	 */
+	/** Legacy ids are inert, so only what changes a stat is checked: duplicates and levels past the cap. */
 	check(isUnique(state.upgrades), 'upgrades');
 	check(isUnique(state.skillUpgrades), 'skills');
 	check(isUnique(state.achievements), 'achievements');
@@ -284,11 +293,20 @@ function structureIssues(state: GameState, now: number, saveSeconds: number): st
 	check(COUNTERS.every(key => isCount(state[key])), 'counters');
 	check([state.totalXP, state.highestAPS, state.highestAPSRun, state.inGameTime, state.radiation.mass].every(isAmount), 'stats');
 	check(state.radiation.controlRodLevel >= 0 && state.radiation.controlRodLevel <= 1, 'radiation');
+	/** Rods missing from the state of a page opened before they shipped count as steel. A tier needs Lead and the absorbers of every tier up to it. */
+	const rods = state.radiation.rods ?? 0;
+	const identified = new Set<unknown>(Array.isArray(state.periodic.identified) ? state.periodic.identified : []);
+	check(isRodTier(rods) && (rods === 0 || [RODS_ELEMENT, ...ROD_TIERS.slice(0, rods).flatMap(({ elements }) => elements)].every(z => identified.has(z))), 'rods');
 	check(Object.values(state.currencyBoosts).every(points => isCount(points) && points <= MAX_BOOST_POINTS), 'boosts');
 	const latest = now + DATE_TOLERANCE_MS;
 	check(state.startDate <= latest && state.lastSave <= latest, 'dates');
 	check(state.runStartedAt === 0 || (state.runStartedAt >= state.startDate - DATE_TOLERANCE_MS && state.runStartedAt <= latest), 'runStart');
-	issues.push(...discoveryIssues(state, saveSeconds));
+	const galaxy = readGalaxy(state.galaxy);
+	issues.push(...discoveryIssues(state, saveSeconds, galaxy));
+	issues.push(...galaxyIssues(state, now, galaxy));
+	/** Read from the raw `galaxy`, a colony is never lost, so a skill owned needs its Systems for good. */
+	const settled = Array.isArray(state.galaxy.colonies) ? state.galaxy.colonies.filter(colony => colony?.settled === true).length : 0;
+	check(SYSTEM_SKILLS.every(({ id, systems }) => settled >= systems || !state.skillUpgrades.includes(id)), 'systems');
 	return issues;
 }
 
@@ -322,15 +340,14 @@ const atMaxLevel = (registry: Record<string, { maxLevel: number }>): Record<stri
 	Object.fromEntries(Object.entries(registry).map(([id, { maxLevel }]) => [id, maxLevel]));
 
 /**
- * Most Starlight the loaded Cosmos could have earned in `saveSeconds`. Discoveries, studies and Ionizes never go down, so today's rate at full boost
- * bounds every past second, sky tap and guest star (offline time pays a tenth of it, so it fits in the seconds). Radiation upgrades reset on every
- * Ionize, so each flash uses the reactor cap with every radiation and Prism upgrade maxed. Reads the loaded game singleton (the state must already be
- * loaded) and leaves it forced to the best case, `measure` wipes it.
+ * Most Starlight earned in `saveSeconds`: nothing behind the rate goes down, so today's rate bounds the past, and Ionize flashes use the maxed
+ * reactor cap. Leaves the loaded singleton forced to the best case, `measure` wipes it.
  */
 function maxStarlightEarned(saveSeconds: number): number {
 	gameManager.currencyBoosts = { [CurrenciesTypes.STARLIGHT]: MAX_BOOST_POINTS };
 	gameManager.radiationUpgrades = atMaxLevel(RADIATION_UPGRADES);
 	gameManager.chromaticUpgrades = atMaxLevel(CHROMATIC_UPGRADES);
+	/** `maxCpm` carries the save's own rod tier, which never goes down, the 'rods' and 'light' checks hold its elements and its price, and `maxIonizes` follows it (about 153 at the last tier). */
 	const { maxCpm } = radiationManager;
 	/** An Ionize past the maxed reactor cap, or faster than one per IONIZE_HOLD_SECONDS, can't happen under today's rules, so the count only clamps the bound. */
 	const maxIonizes = Math.max(0, Math.floor((maxCpm - IONIZE_CPM) / IONIZE_CPM_STEP) + 1);
@@ -346,11 +363,8 @@ function maxStarlightEarned(saveSeconds: number): number {
 }
 
 /**
- * Loads a copy of the state into the shared game singleton for one synchronous measurement, then wipes it so no request sees another's.
- * The copy is needed because server-compiled `$state` fields hold the objects they are given, so the wipe would zero the audited state too.
- * The claimed achievements are read first, with the boosts the client applies as well (collider bonus, account count, the Quark items the player owns)
- * but not the whole Quark pool the bounds are measured with, which would lift atoms-per-second tiers past what the player reaches.
- * `earned` holds the ones whose condition holds, `unearned` the `audited` ones that fail.
+ * Measures a copy (server `$state` keeps the objects it is given) in the game singleton, then wipes it. Achievements are read with the owned
+ * Quark items only, not the full pool of the bounds. `earned` holds those whose condition holds, `unearned` the failing `audited` ones.
  */
 function measure(
 	state: GameState,
@@ -361,11 +375,7 @@ function measure(
 ): { bounds: RunBounds; earned: string[]; starlightCap: number; unearned: string[] } {
 	gameManager.resetAll();
 	gameManager.loadSaveData(structuredClone({ ...state, activePowerUps: [] }));
-	/**
-	 * Server-compiled runes never cache a derived, so every stat read would rebuild the effect table about a hundred times and one
-	 * table is pinned instead, once for the conditions and again for the bounds once their boosts are set. A caching build (the tests)
-	 * must not be pinned, its deriveds would keep values read from the pin.
-	 */
+	/** Server runes never cache a derived, so one effect table is pinned (again for the bounds). A caching build (tests) is never pinned. */
 	const uncached = gameManager.effects !== gameManager.effects;
 	const pinEffects = () => Object.defineProperty(gameManager, 'effects', { configurable: true, value: new EffectTable(gameManager.allEffectSources) });
 	try {
@@ -392,10 +402,7 @@ function measure(
 	}
 }
 
-/**
- * Checks a submitted game state against what the current balance allows, alone and against the previous accepted submission.
- * Returns 'outdated' for a client older than the server and 'malformed' for something that is not a game state at all.
- */
+/** Audits a submitted state against the balance and the previous accepted one. 'outdated' is an older client, 'malformed' no game state. */
 export function auditScore(raw: unknown, context: AuditContext): ScoreAudit | 'malformed' | 'outdated' {
 	const inspection = inspectScore(raw, context);
 	if (typeof inspection === 'string') return inspection;
@@ -437,9 +444,11 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 	const warnings: string[] = [];
 	const atoms = state.currencies[CurrenciesTypes.ATOMS];
 	const previousSnapshot = previous?.snapshot;
+	const colonies = foundedColonies(state);
 	const sameLineage =
 		previousSnapshot !== undefined &&
 		previousSnapshot.startDate === state.startDate &&
+		colonies >= (previousSnapshot.colonies ?? 0) &&
 		state.totalClicksAllTime >= previousSnapshot.clicksAllTime &&
 		state.totalElectronizesAllTime >= previousSnapshot.electronizes &&
 		state.totalIonizesAllTime >= previousSnapshot.ionizes &&
@@ -451,10 +460,7 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 		state.totalProtonisesAllTime === previousSnapshot.protonises;
 	const sinceLast = previous ? (now - previous.receivedAt) / 1000 : 0;
 
-	/**
-	 * The client sets its own run start and save start, so a run is only as old as the server can tell. The same run keeps the start credited last time,
-	 * a run begun since (or from a save the server never saw) began after the last submission, and a first submission's run began after the account.
-	 */
+	/** The same run keeps its credited start. A new run or unseen save began after the last submission, a first one after the account. */
 	const runStart = sameRun ? previousSnapshot.runStartedAt : state.runStartedAt > 0 ? Math.min(state.runStartedAt, now) - CLOCK_TOLERANCE_MS : 0;
 	const knownSince = sameRun ? null : (previous?.receivedAt ?? accountCreatedAt);
 	let seconds = runSeconds(runStart, state.startDate, now);
@@ -465,20 +471,20 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 	if (starlightEarned > starlightCap) fail('starlightEarned', starlightEarned, starlightCap, 'Starlight earned all time vs what the Cosmos could radiate since the save start');
 	const cap = maxRunAtoms(bounds, seconds, state.totalClicksRun);
 	if (atoms.earnedRun > cap) fail('production', atoms.earnedRun, cap, 'Atoms earned this run');
-	const heldLimit = atoms.earnedRun * (1 + 1e-9) + 1;
+	const heldLimit = atoms.earnedRun * (1 + FLOAT_DRIFT) + 1;
 	if (atoms.amount > heldLimit) fail('atoms', atoms.amount, heldLimit, 'Atoms held vs earned this run');
 	const xpLimit = atoms.earnedRun * bounds.xpPerAtom * RUN_BOUND_SLACK + 1;
 	if (state.totalXP > xpLimit) fail('xp', state.totalXP, xpLimit, 'Total XP vs XP from atoms earned this run');
 	/** Only a run started since runStartedAt exists has an earned total that counts every purchase from zero. */
 	if (state.runStartedAt > 0) {
 		const spent = runSpending(state);
-		const spendingLimit = (atoms.earnedRun - atoms.amount) * RUN_BOUND_SLACK + 1e4;
+		const spendingLimit = (atoms.earnedRun * (1 + FLOAT_DRIFT) - atoms.amount) * RUN_BOUND_SLACK + 1e4;
 		if (spent > spendingLimit) fail('spending', spent, spendingLimit, 'Atoms spent this run vs earned minus held');
 	}
 	/** Generators carried in from earlier runs were paid with atoms earned before this one, so they fit what it did not earn. */
 	const keptCost = keptSpending(state);
 	if (keptCost > 0) {
-		const keptLimit = (atoms.earnedAllTime - atoms.earnedRun) * RUN_BOUND_SLACK + 1e4;
+		const keptLimit = (atoms.earnedAllTime * (1 + FLOAT_DRIFT) - atoms.earnedRun) * RUN_BOUND_SLACK + 1e4;
 		if (keptCost > keptLimit) fail('kept', keptCost, keptLimit, 'Kept generators vs atoms earned before this run');
 	}
 
@@ -488,9 +494,15 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 		if (growth > growthLimit) fail('growth', growth, growthLimit, 'Atoms gained since the previous submission');
 		/** Within a run the kept generators only ever stay the same, so a rising cost means the client added to them. */
 		if (typeof previousSnapshot.keptCost === 'number') {
-			const keptGrowthLimit = previousSnapshot.keptCost * (1 + 1e-9) + 1;
+			const keptGrowthLimit = previousSnapshot.keptCost * (1 + FLOAT_DRIFT) + 1;
 			if (keptCost > keptGrowthLimit) fail('kept', keptCost, keptGrowthLimit, 'Kept generators vs the previous submission');
 		}
+	}
+	/** Foundings only grow, each no faster than `minNewFlightMs`, measured on server time. */
+	if (sameLineage && typeof previousSnapshot.colonies === 'number') {
+		const growth = colonies - previousSnapshot.colonies;
+		const growthLimit = Math.floor((sinceLast * 1000 + CLOCK_TOLERANCE_MS) / minNewFlightMs(readGalaxy(state.galaxy)!)) + 1;
+		if (growth > growthLimit) fail('coloniesGrowth', growth, growthLimit, 'Colonies founded since the previous submission vs the flights that fit the time between');
 	}
 	if (sameLineage && sinceLast >= MIN_RATE_WINDOW_SECONDS) {
 		if (state.totalClicksAllTime - previousSnapshot.clicksAllTime > (bounds.autoClicksPerSecond + HUMAN_CLICKS_PER_SECOND) * sinceLast) warnings.push('clicks');
@@ -502,12 +514,16 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 	return { ...audit, checks, earnedAchievements: earned, issues, maxEarnedRun: cap, snapshot: { ...audit.snapshot, runStartedAt: now - seconds * 1000 }, warnings };
 }
 
+/** A broken shipyard reads as none, the audit that stops on it never reaches the growth check. */
+const foundedColonies = (state: GameState) => (Array.isArray(state.galaxy.colonies) ? state.galaxy.colonies.length : 0);
+
 function emptyAudit(state: GameState): ScoreAudit {
 	const atoms = state.currencies[CurrenciesTypes.ATOMS] ?? { amount: 0, earnedAllTime: 0, earnedRun: 0 };
 	const snapshot: ScoreSnapshot = {
 		atomsEarnedRun: atoms.earnedRun,
 		clicksAllTime: state.totalClicksAllTime,
 		clicksRun: state.totalClicksRun,
+		colonies: foundedColonies(state),
 		electronizes: state.totalElectronizesAllTime,
 		inGameTime: state.inGameTime,
 		ionizes: state.totalIonizesAllTime,

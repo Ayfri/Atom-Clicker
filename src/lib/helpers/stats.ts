@@ -1,7 +1,7 @@
 import type { DailyStats } from '#data/dailyQuests.js';
 import { TUNING } from '#data/elements.js';
 import { RealmTypes } from '#data/realms.js';
-import type { ChromaticState, CosmosState, PeriodicState, RealmState, Settings } from '#lib/types/game.js';
+import type { ChromaticState, CosmosState, GalaxyState, PeriodicState, RealmState, Settings } from '#lib/types/game.js';
 
 /** `resetLayer(n)` resets every stat whose layer is 1 to n, NEVER stats always stay and SPECIAL ones are handled by their own code. */
 export const LAYERS = {
@@ -51,6 +51,25 @@ export const statsConfig = {
 		} satisfies DailyStats,
 		layer: LAYERS.NEVER,
 	},
+	galaxy: {
+		defaultValue: {
+			body: null,
+			charts: [],
+			colonies: [],
+			drives: [],
+			flight: null,
+			introSeen: false,
+			location: 'sol',
+			parts: {},
+			shields: [],
+			studies: {},
+			sunFound: [],
+			surveyed: {},
+			tested: [],
+			trip: null,
+		} satisfies GalaxyState,
+		layer: LAYERS.NEVER,
+	},
 	generators: { defaultValue: {}, layer: LAYERS.PROTONIZER },
 	highestAPS: { defaultValue: 0, layer: LAYERS.NEVER },
 	highestAPSRun: { defaultValue: 0, layer: LAYERS.ELECTRONIZE },
@@ -62,7 +81,7 @@ export const statsConfig = {
 	periodic: { defaultValue: { active: [], forges: 1, identified: [], introSeen: false, neutrinos: 0, paid: {}, sites: {}, tuning: TUNING.min } satisfies PeriodicState, layer: LAYERS.NEVER },
 	photonUpgrades: { defaultValue: {}, layer: LAYERS.NEVER },
 	powerUpsCollected: { defaultValue: 0, layer: LAYERS.NEVER },
-	radiation: { defaultValue: { controlRodLevel: 0.5, mass: 0, unlocked: false }, layer: LAYERS.NEVER },
+	radiation: { defaultValue: { controlRodLevel: 0.5, mass: 0, rods: 0, unlocked: false }, layer: LAYERS.NEVER },
 	radiationUpgrades: { defaultValue: {}, layer: LAYERS.RADIATION_REALM },
 	realms: {
 		defaultValue: {
@@ -74,9 +93,9 @@ export const statsConfig = {
 	},
 	settings: {
 		defaultValue: {
-			automation: { autoClick: false, autoClickPhotons: false, generators: [], upgrades: false },
+			automation: { autoClick: false, autoClickPhotons: false, electronize: false, generators: [], protonize: false, reactor: false, ship: false, system: false, upgrades: false },
 			display: { notation: 'suffix' },
-			gameplay: { keepScreenOn: false, offlineProgressEnabled: true },
+			gameplay: { goalLine: true, keepScreenOn: false, offlineProgressEnabled: true, updateNews: true },
 			upgrades: { displayAlreadyBought: false },
 		} satisfies Settings,
 		layer: LAYERS.NEVER,

@@ -82,10 +82,9 @@ export function getBrowserInfo(): BrowserInfo | null {
 export type ManualInstall = 'firefox' | 'ios' | 'safari';
 
 /**
- * Only browsers whose installed window `isInstalledApp()` recognizes, so the steps always lead to the bonus: a Firefox 143+ taskbar
- * tab on Windows reports `minimal-ui`, a Safari 17+ Dock app on macOS `standalone`, an iOS home screen app `navigator.standalone`.
- * iPadOS reports a Mac user agent and is told apart by its touch points, the `Safari/` token leaving out iPad web views. Safari's user
- * agent freezes macOS at 10.15, so Safari 17 and 18 on Ventura and older, which have no Add to Dock, get steps naming Sonoma.
+ * Only browsers whose installed window `isInstalledApp()` recognizes (Firefox 143+ on Windows, Safari 17+ on macOS, iOS),
+ * so the steps lead to the bonus.
+ * iPadOS reports a Mac user agent, told apart by touch points. Safari freezes macOS at 10.15, so older Macs get steps naming Sonoma.
  */
 export function detectManualInstall(userAgent: string, maxTouchPoints: number): ManualInstall | null {
 	if (detectInAppBrowser(userAgent)) return null;

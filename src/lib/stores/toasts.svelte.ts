@@ -36,7 +36,7 @@ const MAX_TOASTS = 4;
 let nextToastId = 0;
 
 class ToastStore {
-	list = $state<Toast[]>([]);
+	list = $state.raw<Toast[]>([]);
 
 	clearAll = () => {
 		this.list = [];

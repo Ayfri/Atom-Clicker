@@ -14,6 +14,7 @@
 	import { cosmosFx } from '#helpers/cosmosFx.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { reveal } from '#helpers/reveals.svelte.js';
 	import type { EffectStat } from '#lib/types/game.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
@@ -24,6 +25,7 @@
 	import TableLink from '#components/cosmos/TableLink.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import Tabs from '#components/ui/Tabs.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { Aperture, Check, ChevronsUp, Cog, Factory, Lock, MousePointerClick, Orbit, Shield, ShieldHalf, ShieldPlus, Telescope, Timer, X, Zap } from '@lucide/svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
@@ -56,8 +58,6 @@
 		xp_gain: ChevronsUp,
 	};
 
-	const CHIP =
-		'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white/6 px-2.5 py-1.5 ring-1 ring-cosmos-signal/30 transition-colors enabled:hover:bg-cosmos-signal/15 disabled:cursor-not-allowed disabled:ring-white/8';
 
 	const TABS = [
 		{ icon: Orbit, id: 'objects', label: 'Objects' },
@@ -66,30 +66,37 @@
 
 	let tab = $state<(typeof TABS)[number]['id']>('objects');
 
-	const starlight = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT));
+	const chip = $derived([
+		'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white/6 px-2.5 py-1.5 ring-1 ring-cosmos-signal/30 transition-colors enabled:hover:bg-cosmos-signal/15 disabled:cursor-not-allowed disabled:ring-white/8',
+		!cosmosManager.unlocked && 'opacity-40',
+	]);
+	const starlight = $derived(realmManager.slow(() => currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)));
 
 	const shown = $derived(new Set(cosmosManager.objects.map(object => object.id)));
 
 	const sections = $derived(
-		SKY_SECTIONS.map(ids =>
-			ids
+		SKY_SECTIONS.map(ids => ({
+			groups: ids
 				.filter(id => shown.has(id) && !COSMOS_OBJECTS_BY_ID[id].orbits)
 				.map(id => ({
 					children: ids.filter(child => shown.has(child) && COSMOS_OBJECTS_BY_ID[child].orbits === id).map(child => COSMOS_OBJECTS_BY_ID[child]),
 					object: COSMOS_OBJECTS_BY_ID[id],
 				})),
-		).filter(section => section.length),
+			/** Its first listed object, shown or not: sections appear and fill as objects are discovered. */
+			key: ids[0],
+		})).filter(section => section.groups.length),
 	);
 </script>
 
 {#snippet starlightAmount(amount: number, affordable: boolean)}
-	<span class={['flex items-center gap-1 font-mono text-xs tabular-nums', !affordable && 'text-red-300']}>
-		<Currency
-			name={CurrenciesTypes.STARLIGHT}
-			size={12}
-		/>
-		{formatNumber(amount)}
-	</span>
+	<!-- No title of its own, the button's has to show over the cost too. -->
+	<Value
+		class="font-mono text-xs tabular-nums {affordable ? '' : 'text-red-300'}"
+		currency={CurrenciesTypes.STARLIGHT}
+		currencyClass="size-3"
+		title={undefined}
+		value={amount}
+	/>
 {/snippet}
 
 {#snippet row(object: CosmosObject)}
@@ -132,7 +139,7 @@
 			</span>
 		</button>
 		<button
-			class={[CHIP, 'relative overflow-hidden', !cosmosManager.unlocked && 'opacity-40']}
+			class={[chip, 'relative overflow-hidden']}
 			aria-label="Study {object.name}"
 			data-hint="cosmos-study"
 			disabled={!cosmosManager.unlocked || busy || starlight < cost}
@@ -176,7 +183,7 @@
 
 	<ul class="custom-scrollbar flex min-h-0 flex-col overflow-y-auto overscroll-contain px-2 pb-2">
 		{#if tab === 'objects'}
-			{#each sections as groups, i (i)}
+			{#each sections as { groups, key }, i (key)}
 				{#if i}
 					<li
 						class="mx-2 my-1.5 border-t border-white/10"
@@ -220,7 +227,7 @@
 					/>
 				{:else}
 					<button
-						class={[CHIP, 'relative overflow-hidden', !cosmosManager.unlocked && 'opacity-40']}
+						class={[chip, 'relative overflow-hidden']}
 						disabled={!cosmosManager.unlocked || widening || starlight < cosmosManager.nextApertureCost}
 						onclick={event => cosmosManager.purchaseAperture() && cosmosFx.aperture(event)}
 					>
@@ -277,7 +284,7 @@
 						<span class="w-14 shrink-0 text-right font-mono text-xs tabular-nums text-white/60">{formatDuration(cosmosManager.research.leftMs)}</span>
 					{:else if next && cosmosManager.apertureMaxed}
 						<button
-							class={[CHIP, !cosmosManager.unlocked && 'opacity-40']}
+							class={chip}
 							disabled={!cosmosManager.unlocked || starlight < instrument.cost}
 							in:reveal
 							onclick={event => onBuyInstrument(instrument.id, event)}

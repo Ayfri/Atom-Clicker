@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ROD_MATERIALS } from '#data/rods.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { formatNumber } from '#lib/utils.js';
 	import { Gauge } from '@lucide/svelte';
@@ -14,6 +15,7 @@
 	const THUMB_PX = 22;
 
 	const level = $derived(radiationManager.controlRodLevel);
+	const rods = $derived(ROD_MATERIALS[radiationManager.rods]);
 	const stableLevel = $derived(radiationManager.stableControlLevel);
 	const capLevel = $derived(radiationManager.capControlLevel);
 	/** The cap power rounded up to the lever's 1% step, held under the ∞ mark rounded down so the setting never drains the core. */
@@ -94,7 +96,7 @@
 			]}
 			aria-label="Max output"
 			onclick={() => radiationManager.setControlRodLevel(maxTarget)}
-			title="Max output: set the power to {(maxTarget * 100).toFixed(0)}%, {capped ? 'the lowest that reaches the cap' : 'the highest your regen keeps up with'}"
+			title="Max output: set the power to {(maxTarget * 100).toFixed(0)}%, {capped ? 'the lowest that reaches the cap' : 'the highest your regen keeps up with'}. Rods: {rods.name}, x{rods.cap} cap"
 		>
 			<Gauge size={16} />
 		</button>

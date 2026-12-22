@@ -220,10 +220,7 @@ export class ClickParticles extends CanvasLoop {
 		return { height, source: raster, width };
 	}
 
-	/**
-	 * Text on the on-page canvas forces a style recalc of the whole dirty document on every frame, a detached canvas has no
-	 * document style to resolve. Click power and Light per break only change on purchases and Spectrum levels, so each label is rasterized once per color.
-	 */
+	/** Labels are rasterized once per color and text on a detached canvas: text on the on-page canvas forces a document style recalc every frame. */
 	private rasterizeText(text: string, color: string): Sprite {
 		const key = `${color}|${text}`;
 		let sprite = this.textSprites.get(key);

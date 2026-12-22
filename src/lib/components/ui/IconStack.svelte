@@ -2,6 +2,7 @@
 	import type { IconName } from '#data/iconNames.js';
 	import { ICONS } from '#data/icons.js';
 	import { MAX_STACK_COUNT } from '#helpers/iconStacks.js';
+	import { clamp } from '#helpers/math.js';
 
 	interface Props {
 		class?: string;
@@ -19,17 +20,14 @@
 		scale: number;
 	}
 
-	/**
-	 * Positions and scales are fractions of the container, so a stack always occupies the same footprint whatever `size` is:
-	 * one full-size icon, two fanned on a diagonal, three arranged as a triangle. Copies are drawn back to front, the last one is on top.
-	 */
+	/** Fractions of the box, so the footprint never changes with `size`: 1 icon, 2 on a diagonal, 3 in a triangle, drawn back to front. */
 	const LAYOUTS: Record<number, StackLayout> = {
 		1: { positions: [{ x: 0, y: 0 }], scale: 1 },
 		2: { positions: [{ x: 0.3, y: 0 }, { x: 0, y: 0.3 }], scale: 0.7 },
 		3: { positions: [{ x: 0.21, y: 0 }, { x: 0.42, y: 0.42 }, { x: 0, y: 0.42 }], scale: 0.58 },
 	};
 
-	const stackCount = $derived(Math.min(Math.max(Math.round(count), 1), MAX_STACK_COUNT));
+	const stackCount = $derived(clamp(Math.round(count), 1, MAX_STACK_COUNT));
 	const layout = $derived(LAYOUTS[stackCount]);
 	const Icon = $derived(ICONS[icon]);
 	/** A label needs a free bottom-right corner, so the stack shrinks slightly to make room for it. */

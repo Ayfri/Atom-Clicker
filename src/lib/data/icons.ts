@@ -1,6 +1,7 @@
 import type { Component } from 'svelte';
 import type { IconName } from '#data/iconNames.js';
 import AtomIcon from '#components/icons/Atom.svelte';
+import ColonistsIcon from '#components/icons/Colonists.svelte';
 import DiscordIcon from '#components/icons/Discord.svelte';
 import ElectronIcon from '#components/icons/Electron.svelte';
 import ExcitedPhotonIcon from '#components/icons/ExcitedPhoton.svelte';
@@ -43,8 +44,10 @@ import {
 	MoonStar,
 	MousePointerClick,
 	Orbit,
+	Radar,
 	Radiation,
 	Rainbow,
+	Rocket,
 	Scale,
 	ShieldCheck,
 	ShieldCog,
@@ -61,11 +64,7 @@ import {
 /** Every icon component in the game accepts at least these two props, which is all `IconStack` needs. */
 export type IconComponent = Component<{ color?: string; size?: number }>;
 
-/**
- * Single registry of every icon that can be referenced by name (in game data, achievements, tutorials, ...)
- * instead of by import. Static data files reference icons through the names in `iconNames.ts`, which
- * keeps Svelte components out of the Worker.
- */
+/** The single name-to-icon registry. Data files use the names in `iconNames.ts` so the Worker never imports components. */
 export const ICONS = {
 	atom: AtomIcon,
 	balance: Scale,
@@ -76,6 +75,7 @@ export const ICONS = {
 	click: MousePointerClick,
 	coffee: Coffee,
 	collider: Orbit,
+	colonists: ColonistsIcon,
 	crystal: CrystalIcon,
 	currencyBoost: Zap,
 	decayEvent: DecayEventIcon,
@@ -98,6 +98,7 @@ export const ICONS = {
 	nanostructure: NanostructureIcon,
 	neutronStar: NeutronStarIcon,
 	offline: Hourglass,
+	orbit: Orbit,
 	overdrive: OverdriveIcon,
 	photon: PhotonIcon,
 	planet: PlanetIcon,
@@ -105,9 +106,11 @@ export const ICONS = {
 	players: Users,
 	proton: ProtonIcon,
 	quark: QuarkIcon,
+	radar: Radar,
 	radiation: Radiation,
 	redLight: Triangle,
 	rock: RockIcon,
+	rocket: Rocket,
 	shieldCheck: ShieldCheck,
 	shieldCog: ShieldCog,
 	shieldPlus: ShieldPlus,

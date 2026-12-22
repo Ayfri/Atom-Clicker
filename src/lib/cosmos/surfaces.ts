@@ -25,7 +25,7 @@ import { MathUtils, type Node, Vector3 } from 'three/webgpu';
 import { edge, surfacePoint } from './shading.js';
 import { GALAXY_CORE, GALAXY_NORMAL } from './space.js';
 
-/** The Earth's day colors, and its masks: land, city lights and ice or snow. */
+/** `masks` holds land, city lights and ice or snow. */
 export function earthSurface() {
 	const height = mx_fractal_noise_float(surfacePoint.mul(1.5), 3, 2, 0.5);
 	const latitude = abs(surfacePoint.y);
@@ -34,7 +34,6 @@ export function earthSurface() {
 	const dryBelt = oneMinus(smoothstep(0.02, 0.2, abs(latitude.sub(0.3))));
 	const dry = edge(0.26, mx_fractal_noise_float(surfacePoint.mul(3).add(11), 2, 2, 0.5).add(dryBelt.mul(0.35)), 0.1);
 	const ground = mix(mix(color('#4d9a45'), color('#3a7a3b'), edge(0.17, height, 0.08)), color('#c9a86a'), dry);
-	/** Rare spindle-shaped fold ranges: east-west lines along wobbling latitudes, tapering at both ends where sparse blobs thin them. Snow on the thickest part. */
 	const rugged = mx_fractal_noise_float(surfacePoint.mul(22), 3, 2, 0.5).mul(0.5).add(0.5);
 	const wobbledLatitude = surfacePoint.y.add(mx_noise_float(surfacePoint.mul(3).add(13)).mul(0.07));
 	const foldDistance = abs(fract(wobbledLatitude.mul(4).add(0.3)).sub(0.5));
@@ -53,7 +52,6 @@ export function earthSurface() {
 	return { day: mix(mix(ocean, terrain, land), color('#eef3f8'), ice), masks: vec3(land, cities, max(ice, snow)) };
 }
 
-/** Cloud cover, stretched along the latitude so clouds form bands, domain-warped so they curl. */
 export function cloudCover() {
 	const stretched = surfacePoint.mul(vec3(4.5, 8, 4.5));
 	const warp = mx_fractal_noise_float(stretched.mul(0.35), 2, 2, 0.5).mul(0.9);
@@ -61,22 +59,28 @@ export function cloudCover() {
 	return smoothstep(0.06, 0.45, cover).mul(smoothstep(-0.35, 0.2, mx_fractal_noise_float(surfacePoint.mul(1.2).add(31), 2, 2, 0.5)));
 }
 
-/** Moons and small rocky planets: two flat color areas and worley craters, `craters` sets how many. */
-export function rockySurface(light: string, dark: string, craters: number, seed: number) {
+/** A color as a CSS string for the baked surfaces, or a uniform for the generated worlds that share one shader. */
+type ColorInput = string | Node<'color'>;
+type FloatInput = number | Node<'float'>;
+
+const tint = (input: ColorInput) => (typeof input === 'string' ? color(input) : input);
+
+export function rockySurface(light: ColorInput, dark: ColorInput, craters: FloatInput, seed: FloatInput | Node<'vec3'>) {
 	const patches = edge(0.12, mx_fractal_noise_float(surfacePoint.mul(1.6).add(seed), 3, 2, 0.5), 0.1);
 	const crater = mx_worley_noise_float(surfacePoint.mul(craters).add(seed));
 	const floor = oneMinus(edge(0.16, crater, 0.03));
 	const lip = edge(0.16, crater, 0.03).mul(oneMinus(edge(0.22, crater, 0.03)));
-	return mix(mix(color(light), color(dark), patches), color(dark), floor.mul(0.45)).add(lip.mul(0.06));
+	return mix(mix(tint(light), tint(dark), patches), tint(dark), floor.mul(0.45)).add(lip.mul(0.06));
 }
 
-/** Thick atmospheres: latitude bands bent by turbulence. */
-export function bandedSurface([light, dark, pale]: readonly [string, string, string], bands: number, turbulence: number) {
-	const swirl = mx_fractal_noise_float(surfacePoint.mul(vec3(2, 7, 2)), 3, 2, 0.5).mul(turbulence);
+/** `offset` moves the swirl's noise, the generated worlds use it as their seed. */
+export function bandedSurface([light, dark, pale]: readonly [ColorInput, ColorInput, ColorInput], bands: FloatInput, turbulence: FloatInput, offset?: Node<'vec3'>) {
+	const swirlPoint = surfacePoint.mul(vec3(2, 7, 2));
+	const swirl = mx_fractal_noise_float(offset ? swirlPoint.add(offset) : swirlPoint, 3, 2, 0.5).mul(turbulence);
 	const latitude = surfacePoint.y.add(swirl);
 	const wide = sin(latitude.mul(bands)).mul(0.5).add(0.5);
-	const thin = sin(latitude.mul(bands * 2.7).add(1.3)).mul(0.5).add(0.5);
-	return mix(mix(color(light), color(dark), edge(0.55, wide, 0.12)), color(pale), edge(0.7, thin, 0.1).mul(0.5));
+	const thin = sin(latitude.mul(typeof bands === 'number' ? bands * 2.7 : bands.mul(2.7)).add(1.3)).mul(0.5).add(0.5);
+	return mix(mix(tint(light), tint(dark), edge(0.55, wide, 0.12)), tint(pale), edge(0.7, thin, 0.1).mul(0.5));
 }
 
 /** Unit vector at a latitude and east longitude in degrees. East runs toward -z, the way the bodies spin. */
@@ -100,7 +104,6 @@ const spots = (list: readonly Spot[], wobble: Node<'float'>) =>
 		return max(cover, oneMinus(smoothstep(size * 0.7, size * 1.1, angleTo(latitude, longitude).add(wobble.mul(size)))));
 	}, float(0));
 
-/** The near side's seas at their real places. */
 const MARIA: Spot[] = [
 	[32.8, -15.6, 17],
 	[28, 17.5, 10],
@@ -120,7 +123,6 @@ const MARIA: Spot[] = [
 	[55, 22, 6],
 ];
 
-/** Bright young craters whose rays streak across the near side: Tycho, Copernicus, Kepler. */
 const RAY_CRATERS: Spot[] = [
 	[-43.3, -11.2, 50],
 	[9.6, -20, 26],
@@ -132,9 +134,7 @@ export function moonSurface() {
 	const maria = spots(MARIA, wobble);
 	const highlands = mix(color('#cbc6bd'), color('#bcb7ae'), edge(0.1, mx_fractal_noise_float(surfacePoint.mul(3).add(7), 3, 2, 0.5), 0.25));
 	const crater = mx_worley_noise_float(surfacePoint.mul(9).add(3));
-	/** The seas are younger lava plains, with far fewer craters than the highlands. */
 	const pits = oneMinus(edge(0.13, crater, 0.03)).mul(oneMinus(maria).mul(0.7).add(0.3));
-	/** Rays are noise read along the direction away from each crater, so they streak radially and fade with distance. */
 	const rays = RAY_CRATERS.reduce<Node<'float'>>((glow, [latitude, longitude, reach]) => {
 		const away = surfacePoint.sub(surfaceDirection(latitude, longitude));
 		const distance = length(away);
@@ -153,7 +153,6 @@ const THARSIS_VOLCANOES: Spot[] = [
 	[11.92, 255.9, 4.4],
 ];
 
-/** Dark plains seen through telescopes since the 1600s: Syrtis Major, Acidalia, Mare Erythraeum and the southern seas. */
 const MARS_DARK: Spot[] = [
 	[8.4, 69.5, 10],
 	[46.7, 338, 12],
@@ -171,7 +170,7 @@ export function marsSurface() {
 	const hellas = angleTo(-42.4, 70.5).add(wobble.mul(0.05));
 	const basin = oneMinus(smoothstep(0.24, 0.3, hellas));
 	const basinRim = oneMinus(smoothstep(0.02, 0.06, abs(hellas.sub(0.31))));
-	/** Valles Marineris: a 4000 km rift east of the volcanoes, tapering at both ends, with a northern branch. */
+	/** Valles Marineris, tapering at both ends, with a northern branch. */
 	const along = longitudeDegrees.add(98).div(56);
 	const taper = smoothstep(0, 0.15, along).mul(oneMinus(smoothstep(0.85, 1, along)));
 	const rift = latitudeDegrees.add(9).add(sin(along.mul(Math.PI)).mul(4)).add(mx_noise_float(surfacePoint.mul(14)).mul(0.6));
@@ -179,7 +178,6 @@ export function marsSurface() {
 		oneMinus(smoothstep(taper.mul(1.2), taper.mul(2).add(1e-3), abs(rift))),
 		oneMinus(smoothstep(taper.mul(0.5), taper.mul(1).add(1e-3), abs(rift.sub(3.2)))).mul(smoothstep(0.2, 0.3, along)).mul(oneMinus(smoothstep(0.45, 0.55, along))),
 	);
-	/** Noctis Labyrinthus, the maze of crossing troughs at the rift's western end. */
 	const labyrinth = oneMinus(smoothstep(0.03, 0.07, abs(mx_noise_float(surfacePoint.mul(28))))).mul(oneMinus(smoothstep(0.04, 0.09, angleTo(-7, 255))));
 	const volcano = THARSIS_VOLCANOES.reduce<Node<'vec3'>>(
 		(shading, [latitude, longitude, radius]) => {
@@ -191,7 +189,7 @@ export function marsSurface() {
 		},
 		vec3(0, 0, 0),
 	);
-	/** Every feature is a gentle shift of the same rust palette, Mars reads as one soft ochre world rather than a patchwork. */
+	/** Every feature is a gentle shift of one rust palette, so Mars isn't a patchwork. */
 	const ground = mix(mix(color('#c4633b'), color('#d4784b'), edge(0.05, terrain, 0.15)), color('#a55031'), dark.mul(oneMinus(tharsis)).mul(0.55));
 	const relief = mix(mix(ground, color('#d8835a'), tharsis.mul(0.25)), color('#d99470'), basin.mul(0.3)).mul(oneMinus(basinRim.mul(0.06)));
 	const carved = mix(mix(relief, color('#9a4529'), max(canyon, labyrinth.mul(0.4)).mul(0.6)), color('#dc8c60'), volcano.x.mul(0.45));
@@ -199,7 +197,7 @@ export function marsSurface() {
 	return mix(surface, color('#f6eee6'), edge(0.9, abs(surfacePoint.y), 0.02));
 }
 
-/** Belts at their real latitudes as [sine of latitude, half width, strength]: north and south equatorial, north and south temperate. */
+/** Belts as [sine of latitude, half width, strength]. */
 const JUPITER_BELTS = [
 	[0.215, 0.095, 1],
 	[0.465, 0.05, 0.6],
@@ -218,7 +216,6 @@ export function jupiterSurface() {
 	const streaks = mx_noise_float(surfacePoint.mul(vec3(3, 40, 3)).add(swirl)).mul(0.5).add(0.5);
 	const zones = mix(color('#f1e4c8'), color('#e8c99c'), oneMinus(smoothstep(0.05, 0.11, abs(latitude))));
 	const banded = mix(mix(zones, mix(color('#a46c45'), color('#c08a5e'), streaks), belts), color('#9c8c80'), smoothstep(0.62, 0.85, abs(latitude)).mul(0.7));
-	/** The Great Red Spot: an oval ringed by the pale "hollow" it carves in the belt, swirling counterclockwise. */
 	const offset = vec2(atan(surfacePoint.z.negate(), surfacePoint.x).mul(Math.cos(RED_SPOT_LATITUDE)).div(0.13), asin(surfacePoint.y).sub(RED_SPOT_LATITUDE).div(0.075));
 	const spot = length(offset);
 	const spiral = sin(atan(offset.y, offset.x).add(spot.mul(5))).mul(0.5).add(0.5);
@@ -228,7 +225,6 @@ export function jupiterSurface() {
 	return mix(mix(banded, color('#f3e8d4'), hollow.mul(0.85)), mix(color('#bf5a3a'), color('#dc8a62'), spiral.mul(spot)), core).mul(0.9);
 }
 
-/** Io has no impact craters, its volcanoes repave it: sulfur plains, dark calderas and Pele's red ring. */
 export function ioSurface() {
 	const flows = mx_fractal_noise_float(surfacePoint.mul(3).add(23), 3, 2, 0.5);
 	const greens = edge(0.25, mx_fractal_noise_float(surfacePoint.mul(2.2).add(61), 2, 2, 0.5), 0.15);
@@ -245,13 +241,9 @@ export function ioSurface() {
 	return mix(deposits, color('#2e2219'), max(calderas, oneMinus(smoothstep(0.03, 0.05, pele))));
 }
 
-/** Europa's young ice shell: almost no craters, crossed by reddish cracks (lineae) and patches of brown chaos terrain. */
 export function europaSurface() {
 	const ice = mix(color('#d3d6dc'), color('#bfc4cc'), edge(0.1, mx_fractal_noise_float(surfacePoint.mul(2.5).add(29), 3, 2, 0.5), 0.2));
-	/**
-	 * Sets of bent, segmented stripes at scattered angles, confined to regions. Every set mixes the same four noise fields with its own
-	 * weights: a noise call per set per mask timed the GPU out.
-	 */
+	/** Every stripe set mixes the same four noise fields with its own weights: a noise call per set per mask timed the GPU out. */
 	const fields = [0.9, 1.6, 3.5, 4].map((scale, i) => mx_noise_float(surfacePoint.mul(scale).add(29 + i * 17)));
 	/** Fixed-seed generator, Europa looks the same on every load. */
 	let state = 7;
@@ -260,21 +252,19 @@ export function europaSurface() {
 	const lineae = Array.from({ length: 14 }, () => {
 		const normal = new Vector3(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1).normalize();
 		const across = dot(surfacePoint, vec3(normal.x, normal.y, normal.z)).mul(3 + random() * 6).add(weighted(0.5));
-		/** Zero crossings of two incommensurate sines, so the stripes of a set sit at uneven gaps. */
+		/** Two incommensurate sines, so the stripes sit at uneven gaps. */
 		const wave = sin(across.add(random() * 6)).add(sin(across.mul(1.618).add(random() * 6)).mul(0.7));
 		const line = oneMinus(smoothstep(0.03, 0.09, abs(wave)));
 		const segments = smoothstep(-0.15, 0.15, weighted());
 		const region = smoothstep(0, 0.35, weighted());
 		return line.mul(segments).mul(region).mul(0.55 + random() * 0.45);
 	}).reduce((all, set) => max(all, set));
-	/** Low-frequency regions keep the reddish terrain gathered in a few large provinces instead of scattered blots. */
 	const regions = smoothstep(0.05, 0.35, mx_fractal_noise_float(surfacePoint.mul(1.2).add(5), 2, 2, 0.5));
 	const tint = regions.mul(mx_fractal_noise_float(surfacePoint.mul(5).add(17), 2, 2, 0.5).mul(0.3).add(0.7));
 	/** Dimmed under the bloom threshold, the bright ice otherwise haloed and washed the thin lines out. */
 	return mix(mix(ice, color('#d8ab86'), tint.mul(0.55)), color('#b48e7b'), lineae.mul(0.65)).mul(0.88);
 }
 
-/** Saturn's haze mutes its bands into butterscotch stripes, with a pale equator, a blue-grey north pole and the hexagon at 78°N around a dark vortex. */
 export function saturnSurface() {
 	const swirl = mx_fractal_noise_float(surfacePoint.mul(vec3(2, 12, 2)), 3, 2, 0.5);
 	const latitude = surfacePoint.y.add(swirl.mul(0.012));
@@ -298,7 +288,6 @@ export function saturnSurface() {
 	return mix(mix(mix(poles, color('#8a989b'), inside.mul(0.35)), color('#76858b'), jet.mul(0.3)), color('#5d6a70'), eye.mul(0.5)).mul(0.88);
 }
 
-/** Dark grey rock, and the bright salt of Occator crater's faculae. */
 export function ceresSurface() {
 	const salt = spots(
 		[
@@ -310,12 +299,11 @@ export function ceresSurface() {
 	return mix(rockySurface('#8c8780', '#67635d', 8, 53), color('#f4f2ee'), salt);
 }
 
-/** Phobos: craters, long parallel grooves and Stickney, a crater almost half as wide as the moon. */
 export function phobosSurface() {
 	const stickney = angleTo(-1, -49);
 	const floor = oneMinus(smoothstep(0.3, 0.38, stickney));
 	const rim = oneMinus(smoothstep(0.02, 0.07, abs(stickney.sub(0.42))));
-	/** Bent lines broken into short pitted segments, missing on the far side from Stickney: a plain sine read as stripes over the whole moon. */
+	/** Broken, bent lines gone on the far side from Stickney: a plain sine read as stripes over the whole moon. */
 	const across = surfacePoint.y.add(surfacePoint.x.mul(0.3)).add(mx_noise_float(surfacePoint.mul(3).add(13)).mul(0.06));
 	const lines = oneMinus(smoothstep(0.1, 0.35, abs(sin(across.mul(28)))));
 	const segments = smoothstep(0.05, 0.3, mx_noise_float(surfacePoint.mul(6).add(31)));
@@ -324,7 +312,6 @@ export function phobosSurface() {
 	return mix(rockySurface('#857669', '#5e534a', 10, 61).mul(oneMinus(grooves)), color('#4f463e'), floor.mul(0.5)).add(rim.mul(0.08));
 }
 
-/** Triton: a pink nitrogen frost cap over the south streaked by geyser plumes, dimpled "cantaloupe terrain" up north. */
 export function tritonSurface() {
 	const cap = oneMinus(smoothstep(-0.35, -0.05, surfacePoint.y.add(mx_noise_float(surfacePoint.mul(4)).mul(0.1))));
 	const dimples = smoothstep(0.08, 0.3, mx_worley_noise_float(surfacePoint.mul(16).add(7)));
@@ -334,7 +321,6 @@ export function tritonSurface() {
 	return mix(mix(ground, frost, cap), color('#6f5650'), streaks.mul(cap).mul(0.65));
 }
 
-/** Pluto as New Horizons saw it: the pale heart of Tombaugh Regio and the dark red Cthulhu belt along the equator. */
 const PLUTO_HEART: Spot[] = [
 	[25, 177, 16],
 	[12, 162, 10],
@@ -354,16 +340,14 @@ export function plutoSurface() {
 	const tan = mix(color('#c49a74'), color('#d9b994'), edge(0.05, mx_fractal_noise_float(surfacePoint.mul(3).add(41), 3, 2, 0.5), 0.2));
 	const north = smoothstep(0.55, 0.85, surfacePoint.y);
 	const heart = spots(PLUTO_HEART, wobble);
-	/** Sputnik Planitia's convection cells show as a faint polygon net. */
 	const cells = oneMinus(smoothstep(0.02, 0.06, mx_worley_noise_float(surfacePoint.mul(40)))).mul(oneMinus(smoothstep(0.15, 0.3, angleTo(25, 177))));
 	const plains = mix(mix(tan, color('#a59a92'), north.mul(0.6)), color('#5a2f22'), spots(CTHULHU, wobble.mul(1.5)).mul(0.85));
 	return mix(plains, color('#f1e6d8'), heart).mul(oneMinus(cells.mul(0.12)));
 }
 
-/** Neptune as Voyager 2 saw it: the Great Dark Spot at 22°S edged by bright clouds, the white "Scooter" below it, a second dark spot further south. */
 export function neptuneSurface() {
 	const wobble = mx_noise_float(surfacePoint.mul(9).add(27)).mul(0.15);
-	/** Oval in arc degrees around a latitude and longitude, its half sizes along and across the latitude line. */
+	/** Half sizes in arc degrees along and across the latitude line. */
 	const oval = (latitude: number, longitude: number, along: number, across: number) => {
 		const offset = vec2(longitudeDegrees.sub(longitude).mul(Math.cos(MathUtils.degToRad(latitude))).div(along), latitudeDegrees.sub(latitude).div(across));
 		return oneMinus(smoothstep(0.7, 1.05, length(offset).add(wobble)));
@@ -374,15 +358,15 @@ export function neptuneSurface() {
 	return mix(mix(bandedSurface(['#4a7fe6', '#2f58bd', '#6f9cf0'], 3, 0.3), color('#1d3a8c'), dark.mul(0.85)), color('#dbe5ff'), white.mul(0.9));
 }
 
-/** The Sun's granulation flow and convection cells, as raw masks in the red and green channels. */
+/** Granulation flow in red, convection cells in green. */
 export const sunMasks = () =>
 	vec3(edge(0.1, mx_fractal_noise_float(surfacePoint.mul(2), 3, 2, 0.5), 0.15), oneMinus(edge(0.22, mx_worley_noise_float(surfacePoint.mul(5)), 0.08)), 0);
 
-/** Faint Milky Way: a noisy band with dust lanes and a dim warm core, kept well below the stars so space stays dark. */
+/** Kept well below the stars so space stays dark. */
 export function milkyWay() {
 	const latitude = dot(surfacePoint, vec3(GALAXY_NORMAL.x, GALAXY_NORMAL.y, GALAXY_NORMAL.z));
 	const toward = dot(surfacePoint, vec3(GALAXY_CORE.x, GALAXY_CORE.y, GALAXY_CORE.z));
-	/** Seen edge-on from inside the disc: brightest and thickest toward the center in Sagittarius, faint toward the anticenter in Taurus. */
+	/** Edge-on from inside the disc: brightest and thickest toward the center, faint toward the anticenter. */
 	const band = exp(latitude.mul(latitude).mul(mix(-48, -22, pow(saturate(toward), 4))));
 	const depth = mix(0.45, 1, pow(toward.mul(0.5).add(0.5), 1.5));
 	const clouds = mx_fractal_noise_float(surfacePoint.mul(4), 3, 2, 0.5).mul(0.5).add(0.6);

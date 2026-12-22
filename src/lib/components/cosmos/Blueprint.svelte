@@ -78,6 +78,7 @@
 </script>
 
 <script lang="ts">
+	import { clamp } from '#helpers/math.js';
 	import type { ClassValue } from 'svelte/elements';
 
 	interface Props {
@@ -119,7 +120,7 @@
 					{d}
 					pathLength="1"
 					stroke-dasharray="1"
-					stroke-dashoffset={1.01 * (1 - Math.min(1, Math.max(0, progress * paths.length - i)))}
+					stroke-dashoffset={1.01 * (1 - clamp(progress * paths.length - i, 0, 1))}
 				/>
 			{/each}
 		</g>

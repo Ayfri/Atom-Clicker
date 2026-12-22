@@ -6,7 +6,7 @@
 		class?: ClassValue;
 		/** 0 shows the iris at rest, wide open. */
 		durationMs?: number;
-		/** Share of `durationMs` already elapsed, read once so a remount resumes mid-way. */
+		/** Read once, so a remount resumes mid-way. */
 		progress?: number;
 		size?: number;
 	}

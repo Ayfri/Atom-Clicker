@@ -20,7 +20,7 @@
 	const LABEL_HALF_WIDTH = 150;
 	const SPARKS = 10;
 
-	const powerUp = $state({
+	const powerUp = $state.deep({
 		description: '',
 		duration: 0,
 		id: crypto.randomUUID(),

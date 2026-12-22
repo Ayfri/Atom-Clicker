@@ -54,11 +54,8 @@ interface Preset {
 }
 
 /**
- * - `bloom`: ring and radial burst, a purchase that matters (upgrade, level up, power-up)
- * - `drift`: one slow mote, ambient activity
- * - `embers`: rising streaks, a purchase
- * - `hum`: one soft mote, an automated action
- * - `spark`: two fast streaks, a manual click
+ * `bloom` ring and radial burst for a purchase that matters (upgrade, level up, power-up), `drift` one slow ambient mote, `embers` rising streaks
+ * for a purchase, `hum` one soft mote for an automated action, `spark` two fast streaks for a manual click.
  */
 const PRESETS = {
 	bloom: { alpha: 1, cooldown: 60, count: 10, drag: 0.08, life: [0.8, 1.3], lift: 0, ring: true, size: [6, 10], speed: [90, 200], spread: TAU, stretch: false },
@@ -159,10 +156,7 @@ interface Mote {
 	y: number;
 }
 
-/**
- * Background particles of a scope: constant dust that thickens with progression, and bursts reacting to what the player does. The
- * selected realm mounts one and the Cosmos another, and each frame clears just the areas its motes covered on the previous one.
- */
+/** Background dust plus bursts, one field per scope (the selected realm, the Cosmos). Each frame clears only the areas its motes covered. */
 export class AmbientField extends CanvasLoop {
 	/** The realm under the Cosmos stays mounted, so each scope keeps its own field. */
 	private static readonly fields = new Map<AmbientScope, AmbientField>();

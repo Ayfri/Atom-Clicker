@@ -2,17 +2,22 @@
 	import { CHROMATIC, CHROMATIC_UPGRADES, ChromaticColors, IONIZE_LIGHT_MILESTONES, ionizeLightMultiplier, ionizeMilestoneBonus } from '#data/chromatic.js';
 	import { IONIZE_STARLIGHT_STEP, ionizeStarlightMultiplier } from '#data/cosmos.js';
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
+	import { FeatureTypes } from '#data/features.js';
 	import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 	import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
+	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { IONIZE_CPM_STEP, IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+	import { reactorTarget } from '#helpers/managers/reactorAutopilot.js';
 	import type { PrestigeListItem } from '#lib/types/game.js';
 	import { formatNumber } from '#lib/utils.js';
 	import { prestigeStore } from '#stores/prestige.svelte.js';
 	import IonizeIcon from '#components/icons/Ionize.svelte';
 	import PrestigeHoldButton from '#components/prestige/PrestigeHoldButton.svelte';
 	import ResetKeepGrid from '#components/prestige/ResetKeepGrid.svelte';
+	import AutoButton from '#components/ui/AutoButton.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import Modal from '#components/ui/Modal.svelte';
 	import { Rainbow, Sparkles } from '@lucide/svelte';
@@ -62,6 +67,7 @@
 		const previous = MILESTONES[reached]?.count ?? 0;
 		return Math.max(reached + (ionizes - previous) / (next.count - previous), 0) / (MILESTONES.length - 1);
 	});
+	const nextRods = $derived(periodicManager.nextRods?.elements.every(z => periodicManager.identifiedSet.has(z)) ? periodicManager.nextRods : null);
 	/** Upgrades that can still lift the output cap, shown when the cap sits under the line and no fuel can reach it. */
 	const capSources = $derived(
 		[
@@ -69,6 +75,7 @@
 				({ id, ionizes: needed = 0, maxLevel }) => ionizes >= needed && radiationManager.getUpgradeEffect(id) < maxLevel,
 			),
 			...(ionizes > 0 && chromaticManager.level('blue_coolant') < CHROMATIC_UPGRADES.blue_coolant.maxLevel ? [CHROMATIC_UPGRADES.blue_coolant] : []),
+			...(nextRods ? [{ name: `${nextRods.name} control rods` }] : []),
 		].map(({ name }) => name),
 	);
 	const capTooLow = $derived(radiationManager.maxCpm < radiationManager.ionizeCpm);
@@ -83,12 +90,14 @@
 				{ currencies: [CurrenciesTypes.STARLIGHT], label: 'Starlight and the Cosmos' },
 			]
 		:	[]),
+		...(radiationManager.rods > 0 ? [{ label: 'Control rods' }] : []),
+		...(periodicManager.unlocked ? [{ label: galaxyManager.unlocked ? 'The Periodic Table, the starship and its colonies' : 'The Periodic Table' }] : []),
 	]);
 	/** Read at the count the Ionize reaches, the flash already pays with the next Starlight multiplier. */
 	const flash = $derived(cosmosManager.flashFor(radiationManager.flashCpm, radiationManager.ionizeCpm, ionizes + 1));
 
 	function handleIonize() {
-		prestigeStore.trigger('ionize');
+		prestigeStore.animation = 'ionize';
 		/** The reset waits for the flash to cover the screen. */
 		setTimeout(() => gameManager.ionize(), 2000);
 		onClose();
@@ -170,6 +179,20 @@
 				{/if}
 			</div>
 		</div>
+
+		{#if gameManager.features[FeatureTypes.REACTOR_AUTOPILOT]}
+			<div class="flex items-center gap-2 text-xs text-white/50" data-hint="auto-toggle">
+				<AutoButton
+					description="Fuels the core with the Electrons you hold and sets the rods to stay on the ionization line, or on the shield test line. It never Ionizes"
+					label="Autopilot"
+					onClick={() => (gameManager.settings.automation.reactor = !gameManager.settings.automation.reactor)}
+					toggled={gameManager.settings.automation.reactor}
+				/>
+				{#if gameManager.settings.automation.reactor}
+					Holding {formatNumber(reactorTarget(), 1)} CPM
+				{/if}
+			</div>
+		{/if}
 
 		<section class="flex flex-col gap-2">
 			<div class="flex items-baseline justify-between gap-2">

@@ -6,6 +6,7 @@ import type { GeneratorType } from '#data/generators.js';
 import type { IconName } from '#data/iconNames.js';
 import type { RealmType } from '#data/realms.js';
 import type { SiteId } from '#data/sites.js';
+import type { DriveId, PaidPartId, ShieldId } from '#data/starship.js';
 import type { UpgradeCategory } from '#data/upgrades.js';
 import type { GameManager } from '#helpers/managers/GameManager.svelte.js';
 import type { IconStackSpec } from '#helpers/iconStacks.js';
@@ -13,11 +14,7 @@ import type { LayerType } from '#helpers/stats.js';
 import type { ToastIcon } from '#stores/toasts.svelte.js';
 
 export interface Achievement {
-	/**
-	 * The leaderboard audit refuses a claim whose condition is false on the submitted state. Only for conditions reading saved progress
-	 * that never resets nor goes down, with the tier in the id: removing a counted entry (object, instrument) or raising a tier under
-	 * the same id would refuse honest saves.
-	 */
+	/** The audit refuses a claim whose condition is false: only for saved progress that never goes down, with the tier in the id. */
 	audited?: boolean;
 	condition: (manager: GameManager) => boolean;
 	description: string;
@@ -92,12 +89,14 @@ export type EffectStat =
 	| 'chromatic_damage'
 	| 'click'
 	| 'click_aps'
+	| 'colony_build_time'
 	| 'electron_gain'
 	| 'excited_photon_chance'
 	| 'excited_photon_double'
 	| 'excited_photon_duration'
 	| 'excited_photon_from_max'
 	| 'excited_photon_stability'
+	| 'flight_time'
 	| 'generator'
 	| 'global'
 	| 'green_light_gain'
@@ -133,6 +132,84 @@ export interface EffectSource {
 }
 
 export type FeatureState = Record<FeatureType, boolean>;
+
+/** A flight under way. Both times are clock milliseconds (`gameManager.clock`), so it ends while the game is closed. */
+export interface GalaxyFlight {
+	arrivesAt: number;
+	departedAt: number;
+	/** Star id the ship left. */
+	from: string;
+	/** Star id the ship heads for. */
+	to: string;
+}
+
+/** A piece being built or built: ready at `at + ms`, both clock milliseconds. */
+export interface GalaxyColonyPiece {
+	at: number;
+	ms: number;
+}
+
+/** A colony founded on the colony world of `star`. */
+export interface GalaxyColony {
+	/** Clock time of the founding, the leaderboard audit reads it to space colonies by flight time. */
+	at: number;
+	/** Clock time the player launched the second scanner pass, unset until then. */
+	deepScanAt?: number;
+	/** The pieces paid so far in build order: `pieces.length` is the number of pieces paid. */
+	pieces: GalaxyColonyPiece[];
+	/** Whether the Colonists of the finished colony were paid. */
+	settled: boolean;
+	star: string;
+}
+
+/** A trip between two bodies of the system the ship is at. Times are clock milliseconds, like a flight. */
+export interface GalaxyTrip {
+	arrivesAt: number;
+	departedAt: number;
+	/** Body indices of `generateSystem(location)`. */
+	from: number;
+	to: number;
+}
+
+/** What the scanner of the star the ship is at shows. */
+export interface GalaxyScan {
+	/** Start of each beam still turning. */
+	beams: number[];
+	detected: number[];
+	located: number[];
+	/** Ready time of the station then the Comms mast, null while unpaid. */
+	starts: (number | null)[];
+}
+
+export interface GalaxyState {
+	/** Index of the body the ship is at, or left while a trip is under way. Null is the colony world, Sol, or a flight. */
+	body: number | null;
+	/** Star ids measured: the ship's `STAR_CHART_TARGETS` through the reticle, any other from the star map. */
+	charts: string[];
+	colonies: GalaxyColony[];
+	/** Drives bought in the shipyard, Orion comes with the ship. Missing in saves from before drives, which counts as none. */
+	drives: DriveId[];
+	/** The flight under way, null while the ship is parked. */
+	flight: GalaxyFlight | null;
+	/** Whether the shipyard's presentation already played. */
+	introSeen: boolean;
+	/** Star id where the ship is parked, or the one it left while a flight is under way. */
+	location: string;
+	/** Amount of each paid part's price already poured, in the price's own currency. */
+	parts: Partial<Record<PaidPartId, number>>;
+	/** Shields bought, each one lets the hull survive one more kind of star. */
+	shields: ShieldId[];
+	/** Body id (`star:index`) to its study level, a study under way is saved as done. There is no `studying` field. */
+	studies: Record<string, number>;
+	/** Colony stars whose sky found the Sun, once each. */
+	sunFound: string[];
+	/** Star id to the body indices surveyed there in survey order, the colony world included. */
+	surveyed: Record<string, number[]>;
+	/** Shields whose reactor test passed, a shield can only be bought once it is here. */
+	tested: ShieldId[];
+	/** The trip under way, null while the ship stays. */
+	trip: GalaxyTrip | null;
+}
 
 /** Base rate and cost always come from `GENERATORS`, so a rebalance reaches existing saves. */
 export interface Generator {
@@ -187,6 +264,8 @@ export interface RadiationState {
 	mass: number;
 	/** Highest CPM since the last Ionize, it sizes the Starlight flash. */
 	peakCpm?: number;
+	/** Control rod tier fitted, an index of `ROD_MATERIALS`. Missing from saves before the rods. */
+	rods?: number;
 	unlocked: boolean;
 }
 
@@ -207,6 +286,7 @@ export interface GameState {
 	currencies: CurrencyStateMap;
 	currencyBoosts: CurrencyBoosts;
 	dailyStats: DailyStats;
+	galaxy: GalaxyState;
 	generators: Partial<Record<GeneratorType, Generator>>;
 	highestAPS: number;
 	highestAPSRun: number;
@@ -313,16 +393,25 @@ export interface Settings {
 	automation: {
 		autoClick: boolean;
 		autoClickPhotons: boolean;
+		electronize: boolean;
 		generators: GeneratorType[];
+		protonize: boolean;
+		reactor: boolean;
+		ship: boolean;
+		system: boolean;
 		upgrades: boolean;
 	};
 	display: {
 		notation: NumberNotation;
 	};
 	gameplay: {
+		/** Shows the line that names the next goal. */
+		goalLine: boolean;
 		/** Holds a screen wake lock while the game is visible. */
 		keepScreenOn: boolean;
 		offlineProgressEnabled: boolean;
+		/** Announces a big update, on the first visit after it and in a tab still open on the previous version. */
+		updateNews: boolean;
 	};
 	upgrades: {
 		displayAlreadyBought: boolean;
@@ -345,6 +434,8 @@ export interface SkillUpgrade {
 	/** Player-facing text for `condition`, shown on the node while the condition is not met. */
 	requirement?: string;
 	requires?: string[];
+	/** Settled Systems the skill needs, `SYSTEM_SKILLS` lists them for the audit. */
+	systems?: number;
 }
 
 export interface Upgrade {

@@ -1,3 +1,4 @@
+import { clamp } from '#helpers/math.js';
 import { type RockShape, rockLumps } from '#lib/cosmos/rockShapes.js';
 
 export const MAP_HEIGHT = 64;
@@ -19,9 +20,6 @@ export interface GlobeLut {
 
 const LUTS = new Map<string, GlobeLut>();
 
-export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-/** Collects the covered pixels of a body, then trims the arrays to them and caches the table under `key`. */
 class GlobeLutBuilder {
 	#alpha: Uint8Array;
 	#column: Float32Array;
@@ -39,7 +37,7 @@ class GlobeLutBuilder {
 		this.#shade = new Float32Array(capacity);
 	}
 
-	/** `longitude` and `latitude` (radians) pick the map cell, the unit normal `(nx, ny, nz)` with `nz` toward the viewer picks the light. */
+	/** Angles in radians pick the map cell, the unit normal (`nz` toward the viewer) picks the light. */
 	add(pixel: number, alpha: number, longitude: number, latitude: number, nx: number, ny: number, nz: number) {
 		const [lightX, lightY, lightZ] = LIGHT;
 		const i = this.#count++;
@@ -89,18 +87,13 @@ export function globeLut(size: number, radius: number): GlobeLut {
 	return builder.build(key);
 }
 
-/** The lumps never add more than 13% to a radius, the margin of the bounding ellipsoid a ray is marched through. */
+/** The lumps add at most 13% to a radius: the margin of the bounding ellipsoid a ray is marched through. */
 const ROCK_REACH = 1.14;
 const ROCK_MARCH_STEPS = 24;
 const ROCK_REFINE_STEPS = 6;
-/** Sub-pixel rays per axis, they give the silhouette its anti-aliased edge. */
 const ROCK_SUBSAMPLES = [0.25, 0.75] as const;
 
-/**
- * A rock seen from its side, longest axis across the box and tilted toward the viewer like a globe's pole. Rays are marched through
- * the same lumpy ellipsoid as the 3D mesh, so the silhouette is the mesh's. Each pixel reads the map and the light at the body direction it hits.
- * `radius` is the box's half width in pixels, the rock fills 96% of it.
- */
+/** Marches rays through the same lumpy ellipsoid as the 3D mesh, so the silhouette matches. `radius` is the box's half width, the rock fills 96% of it. */
 export function rockLut(size: number, radius: number, { axes, seed }: RockShape): GlobeLut {
 	const key = `${size}:${radius}:${axes.join(',')}:${seed}`;
 	const cached = LUTS.get(key);
@@ -109,7 +102,7 @@ export function rockLut(size: number, radius: number, { axes, seed }: RockShape)
 	const [ax, ay, az] = axes;
 	const sin = Math.sin(TILT);
 	const cos = Math.cos(TILT);
-	/** Below 0 inside the rock: its body-frame point in units of the axes lies closer to the center than the lumpy unit sphere. `z` is the depth toward the viewer. */
+	/** Below 0 inside the rock, `z` is the depth toward the viewer. */
 	const field = (x: number, y: number, z: number) => {
 		const bx = x / ax;
 		const by = (y * cos + z * sin) / ay;
@@ -149,7 +142,6 @@ export function rockLut(size: number, radius: number, { axes, seed }: RockShape)
 				for (const sx of ROCK_SUBSAMPLES) {
 					const px = (x + sx - size / 2) / scale;
 					const py = -(y + sy - size / 2) / scale;
-					/** The ray against the bounding ellipsoid, a quadratic in the depth. */
 					const a = quadratic * inverse;
 					const b = py * cross * inverse;
 					const c = ((px / ax) ** 2 + (py * cos / ay) ** 2 + (py * sin / az) ** 2) * inverse - 1;
@@ -202,7 +194,7 @@ export function rockLut(size: number, radius: number, { axes, seed }: RockShape)
 	return builder.build(key);
 }
 
-/** Pixels outside the disc are never written, `out` is zeroed once. A negative `turn` moves the surface left to right, like a planet spins. */
+/** Pixels outside the disc are never written, so `out` is zeroed once. A negative `turn` spins the surface left to right. */
 export function shadeGlobe(out: Uint8ClampedArray, source: Uint8ClampedArray, lut: GlobeLut, turn: number) {
 	const { alpha, column, pixel, row, shade } = lut;
 	for (let i = 0; i < pixel.length; i++) {
@@ -218,7 +210,7 @@ export function shadeGlobe(out: Uint8ClampedArray, source: Uint8ClampedArray, lu
 	}
 }
 
-/** The brightest 2% of the pixels reach `target`, the deep-sky maps are mostly black. Falls back to the brightest pixel when 98% is black. */
+/** The brightest 2% of the pixels reach `target`, the deep-sky maps being mostly black. */
 export function autoLevel(data: Uint8ClampedArray, target = 230) {
 	const histogram = new Uint32Array(256);
 	for (let i = 0; i < data.length; i += 4) histogram[Math.max(data[i], data[i + 1], data[i + 2])]++;

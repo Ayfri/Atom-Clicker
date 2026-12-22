@@ -84,10 +84,10 @@
 <div class="flex flex-col gap-3">
 	<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
 		{#each CHROMATIC_COLORS as color (color)}
-			<Value class="font-semibold" currency={CHROMATIC[color].currency} value={currenciesManager.getAmount(CHROMATIC[color].currency)} />
+			<Value class="font-semibold" currency={CHROMATIC[color].currency} />
 		{/each}
 		{#if whiteUnlocked}
-			<Value class="font-semibold" currency={CurrenciesTypes.WHITE_LIGHT} value={currenciesManager.getAmount(CurrenciesTypes.WHITE_LIGHT)} />
+			<Value class="font-semibold" currency={CurrenciesTypes.WHITE_LIGHT} />
 		{/if}
 		<HelpIcon content={spectrumHelp} position="bottom" />
 	</div>

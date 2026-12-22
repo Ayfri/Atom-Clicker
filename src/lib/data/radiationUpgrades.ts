@@ -33,7 +33,7 @@ export const RADIATION_UPGRADES: Record<string, RadiationUpgrade> = {
 	},
 	coolant_pumps: {
 		baseCost: 30,
-		costMultiplier: 1.5,
+		costMultiplier: 1.4,
 		description: level => `Raises the output cap by ${(level * 50).toFixed(0)}%`,
 		id: 'coolant_pumps',
 		maxLevel: 20,

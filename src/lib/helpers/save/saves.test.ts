@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 import { CurrenciesTypes } from '#data/currencies.js';
 import { type RealmType, RealmTypes } from '#data/realms.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -8,35 +8,12 @@ import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 import { loadSavedState, migrateSavedState, SAVE_KEY, SAVE_VERSION, serializeSaveState, validateAndRepairGameState } from '#helpers/save/saves.js';
 import { statsConfig } from '#helpers/stats.js';
 import type { GameState } from '#lib/types/game.js';
+import { useMemoryStorage } from '../../../../tests/memoryStorage.js';
 
 /** Fields the game writes on top of `statsConfig`, they carry no default so a missing one stays missing. */
 const UNTRACKED_STATE_KEYS = ['lastInteractionTime', 'version'];
 
-const storage = new Map<string, string>();
-
-beforeAll(() => {
-	// The loader logs every state it accepts.
-	spyOn(console, 'log').mockImplementation(() => {});
-	spyOn(console, 'error').mockImplementation(() => {});
-	globalThis.localStorage = {
-		clear: () => storage.clear(),
-		getItem: key => storage.get(key) ?? null,
-		key: index => [...storage.keys()][index] ?? null,
-		get length() {
-			return storage.size;
-		},
-		removeItem: key => void storage.delete(key),
-		setItem: (key, value) => void storage.set(key, value),
-	};
-});
-
-/** Bun shares globals between test files, so the spies and the storage shim must not outlive this one. */
-afterAll(() => {
-	mock.restore();
-	Reflect.deleteProperty(globalThis, 'localStorage');
-});
-
-afterEach(() => storage.clear());
+const storage = useMemoryStorage();
 
 function migrate(save: Record<string, unknown>): GameState {
 	const state = migrateSavedState(structuredClone(save));
@@ -223,7 +200,7 @@ describe('save round trip', () => {
 	});
 
 	test('the radiation state carries no tick time', () => {
-		expect(gameManager.getCurrentState().radiation).toEqual({ controlRodLevel: 0.5, mass: 0, peakCpm: 0, unlocked: false });
+		expect(gameManager.getCurrentState().radiation).toEqual({ controlRodLevel: 0.5, mass: 0, peakCpm: 0, rods: 0, unlocked: false });
 	});
 
 	test('a saved realm selection only loads once that realm is unlocked', () => {

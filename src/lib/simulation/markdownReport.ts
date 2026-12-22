@@ -198,11 +198,7 @@ interface HourlyGrowth {
 	peak: number;
 }
 
-/**
- * The balance target is a rate, not a size. Measured on peak APS rather than on the atom counter: a protonise wipes
- * atoms, so an atom-based rate reports minus thirty decades an hour every time the run resets and says nothing.
- * The band is stated per hour, so the window is an hour: a two-minute slice of a ratchet reads zero almost everywhere.
- */
+/** The rate is measured on peak APS, not atoms (a prestige wipes them), over one-hour windows because the target band is per hour. */
 function hourlyGrowth(snapshots: SimulationSnapshot[]): { hourly: HourlyGrowth[]; inBandShare: number; measured: number } {
 	const last = snapshots[snapshots.length - 1];
 	const totalHours = Math.max(1, Math.ceil(last.timestamp / HOUR_MS));
@@ -380,10 +376,7 @@ function generatorRolesSection(snapshots: SimulationSnapshot[], roles: Generator
 	].join('\n');
 }
 
-/**
- * Share of the single biggest tier, skipping the first hour and the minutes after a reset, where one or two tiers owning
- * everything is expected. The late mean covers the last quarter of the run, the endgame the balance goal is about.
- */
+/** Share of the biggest tier, skipping the first hour and post-reset snapshots. The late mean is the last quarter of the run, the endgame goal. */
 function dominance(snapshots: SimulationSnapshot[]): { late: number; peak: number; type: GeneratorType | null } {
 	const counts = new Map<GeneratorType, number>();
 	const tops: number[] = [];

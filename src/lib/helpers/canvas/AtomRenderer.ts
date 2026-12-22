@@ -1,5 +1,6 @@
 import { CanvasLoop, RadialGlow } from '#helpers/canvas/CanvasLoop.js';
 import { mix, NEUTRON_COLOR, NUCLEON_RADIUS, packNucleus, paintNucleon, rgba, spiralDirection, TAU, type Vector } from '#helpers/canvas/nucleus.js';
+import { clamp } from '#helpers/math.js';
 
 export interface AtomShell {
 	color: string;
@@ -90,9 +91,8 @@ function spin(line: number, time: number) {
 }
 
 /**
- * Draws the clickable atom on a Canvas2D: a spinning ball of nucleons wrapped in one tilted orbit per generator,
- * spread over every inclination so the shells outline a sphere. Electrons are filled as one path per shell and depth band because
- * a drawImage per electron cost ~5µs, 4.5ms a frame with every shell full. Nucleons are pre-rendered sprites.
+ * Draws the clickable atom on a Canvas2D: a spinning ball of nucleons in one tilted orbit per generator, over every inclination.
+ * Electrons are one path per shell and depth band (a drawImage each cost 4.5 ms a frame). Nucleons are pre-rendered sprites.
  */
 export class AtomRenderer extends CanvasLoop {
 	/** The single mounted atom, purchases aim their background comets at it. */
@@ -162,10 +162,7 @@ export class AtomRenderer extends CanvasLoop {
 		if (AtomRenderer.current === this) AtomRenderer.current = null;
 	}
 
-	/**
-	 * Keeps shell `line` at its current electrons until its purchase comets land in `seconds`, then lets it grow to `goal`, so the
-	 * electrons show up with their comets instead of before them. Purchases made meanwhile queue up and land in order.
-	 */
+	/** Keeps shell `line` at its electrons until its comets land in `seconds`, then grows it to `goal`. Purchases made meanwhile land in order. */
 	hold(line: number, seconds: number, goal: number) {
 		const releases = this.releases[line];
 		if (!releases) return;
@@ -436,7 +433,7 @@ export class AtomRenderer extends CanvasLoop {
 		ctx.globalAlpha = 1;
 		for (const i of nucleonOrder) {
 			const z = nucleonPoints[i * 3 + 2];
-			const shade = Math.round(Math.min(1, Math.max(0, (z / extent + 1) / 2)) * (NUCLEON_SHADES - 1));
+			const shade = Math.round(clamp((z / extent + 1) / 2, 0, 1) * (NUCLEON_SHADES - 1));
 			const size = 2 * NUCLEON_RADIUS * scale * this.appear[i] * (1 - z * 0.05);
 			const x = center + nucleonPoints[i * 3] * scale;
 			const y = center + nucleonPoints[i * 3 + 1] * scale;

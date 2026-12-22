@@ -9,38 +9,21 @@ type ModalComponent = Component<{ onClose: () => void }>;
 type ModalLoader = () => Promise<{ default: ModalComponent }>;
 
 class UIStore {
-	#activeModal = $state<ModalComponent | null>(null);
+	activeModal = $state<ModalComponent | null>(null);
 	#activeModalId = $state<string | null>(null);
-	#activeTab = $state<string | null>(null);
+	activeTab = $state<string | null>(null);
 	#covers = $state(0);
 	#loaded = new Map<string, ModalComponent>();
+	/** Tab of the Photon Upgrades panel, here so the hints can read it. */
+	photonTab = $state<PhotonUpgradesTab>(CurrenciesTypes.PHOTONS);
 	#settingsLoader: ModalLoader | null = null;
-
-	get activeModal() {
-		return this.#activeModal;
-	}
-
-	set activeModal(value: ModalComponent | null) {
-		this.#activeModal = value;
-	}
 
 	/** Identity of the open modal, so hints can match it without importing its (lazily loaded) component. */
 	get activeModalId() {
 		return this.#activeModalId;
 	}
 
-	get activeTab() {
-		return this.#activeTab;
-	}
-
-	set activeTab(value: string | null) {
-		this.#activeTab = value;
-	}
-
-	/**
-	 * A full modal hides the game, so the realm canvases behind it pause: an IntersectionObserver doesn't see an overlay, and a loop
-	 * left running forces a main frame per vsync that also restyles every animation of the modal and redoes its backdrop blur.
-	 */
+	/** A full modal pauses realm loops: IntersectionObserver misses overlays, and a running loop forces frames that redo the modal's blur. */
 	get covered() {
 		return this.#covers > 0;
 	}
@@ -53,28 +36,28 @@ class UIStore {
 
 	openModal(component: ModalComponent, tab: string | null = null, id: string | null = null) {
 		perfTracker.action(`modal:${id ?? 'open'}`);
-		this.#activeModal = component;
+		this.activeModal = component;
 		this.#activeModalId = id;
-		this.#activeTab = tab;
+		this.activeTab = tab;
 	}
 
 	/** Opens a code-split modal, keeping its chunk out of the initial bundle. A newer open wins if the import resolves late. */
 	async openModalLazy(id: string, loader: ModalLoader, tab: string | null = null) {
 		perfTracker.action(`modal:${id}`);
 		this.#activeModalId = id;
-		this.#activeTab = tab;
+		this.activeTab = tab;
 		const cached = this.#loaded.get(id);
 		if (cached) {
-			this.#activeModal = cached;
+			this.activeModal = cached;
 			return;
 		}
-		this.#activeModal = null;
+		this.activeModal = null;
 		const component = (await loader()).default;
 		this.#loaded.set(id, component);
 		if (this.#activeModalId !== id) return;
 
 		perfTracker.action(`modal:${id}`);
-		this.#activeModal = component;
+		this.activeModal = component;
 	}
 
 	/** Warms a modal chunk (idle time, hover) so the first open renders instantly. */
@@ -93,28 +76,13 @@ class UIStore {
 
 	closeModal() {
 		perfTracker.action('modal:close');
-		this.#activeModal = null;
+		this.activeModal = null;
 		this.#activeModalId = null;
-		this.#activeTab = null;
+		this.activeTab = null;
 	}
 }
 
-/**
- * Single source of truth for the mobile/desktop split, mirrored by every `@media` block that stacks a layout.
- * 64rem is Tailwind's `lg` edge: the three column desktop grid needs ~1008px before the side nav clips it.
- * matchMedia rather than an innerWidth comparison, so JS and CSS flip on the exact same pixel.
- */
+/** The one mobile switch, at Tailwind's `lg` (64rem) like the stacking `@media` blocks. matchMedia so JS and CSS flip on the same pixel. */
 export const mobile = new MediaQuery('(width < 64rem)', true);
-
-let selectedPhotonUpgradesTab = $state<PhotonUpgradesTab>(CurrenciesTypes.PHOTONS);
-
-export const photonUpgradesTab = {
-	get selected() {
-		return selectedPhotonUpgradesTab;
-	},
-	set selected(value: PhotonUpgradesTab) {
-		selectedPhotonUpgradesTab = value;
-	},
-};
 
 export const ui = new UIStore();

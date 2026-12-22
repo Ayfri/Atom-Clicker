@@ -1,28 +1,30 @@
 import { ACHIEVEMENTS } from '#data/achievements.js';
-import { BLUE_HALF, CHROMATIC, CHROMATIC_COLORS, CHROMATIC_UPGRADES, type ChromaticColor, ChromaticColors, getChromaticUpgradeCost, WHITE_RECIPE } from '#data/chromatic.js';
-import { studyCost } from '#data/cosmos.js';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
-import { bestTuning, decayCost, ELEMENTS } from '#data/elements.js';
+import { bestTuning, ELEMENTS } from '#data/elements.js';
 import { FeatureTypes } from '#data/features.js';
 import { GENERATOR_TYPES, type GeneratorType } from '#data/generators.js';
 import { POWER_UPS } from '#data/powerUp.js';
 import { QUARK_ACHIEVEMENT_REWARD } from '#data/quarks.js';
 import { RealmTypes } from '#data/realms.js';
-import { DECAY_EVENTS_PER_SECOND, DECAY_SITES, MAX_UNREAD, siteStudyCost, type SiteId } from '#data/sites.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+import { createRandom } from '#helpers/random.js';
 import { OVERDRIVE_COST, OVERDRIVE_PERIOD_MS } from '#lib/constants.js';
 import { connectDeriveds } from './connectDeriveds.svelte.js';
 import { CosmosTracker } from './cosmos.js';
+import { GalaxyBot } from './galaxy.js';
 import { MilestoneTracker } from './milestones.js';
+import { PhotonRealmSim } from './photonRealm.js';
 import { PurchasePlanner } from './purchases.js';
 import { QuestTracker } from './quests.js';
-import { createRandom, DEFAULT_SEED } from './random.js';
+import { DEFAULT_SEED } from './random.js';
 import { createSnapshotData, type RunState } from './snapshots.js';
+import { bestForgeSite, bestSiteStudy, bestStudy, cheapestChromaticUpgrade, cosmosReserve } from './skyChoices.js';
 import {
 	DETAILED_ACTION_TYPES,
 	HOUR_MS,
@@ -45,13 +47,6 @@ const IDLE_GAP_MIN_MS = 60_000;
 const PROGRESS_CHECK_TICKS = 500;
 const PROGRESS_INTERVAL_MS = 100;
 
-/** Photon realm geometry, mirrored from PhotonRealm.svelte: circles spawn on a timer, live a while, and cap out on screen. */
-const PHOTON_BASE_LIFETIME_MS = 5000;
-const PHOTON_MAX_CIRCLES = 100;
-const PHOTON_MAX_VALUE = 10;
-const PHOTON_MIN_VALUE = 1;
-const PHOTON_AVERAGE_VALUE = (PHOTON_MIN_VALUE + PHOTON_MAX_VALUE) / 2;
-
 /** Prestige budgets are a pacing limit per play session, not a lifetime cap. */
 const PRESTIGE_WINDOW_MS = HOUR_MS;
 /** A reset gain that grew less than PLATEAU_GROWTH over PLATEAU_MS has stalled, a player takes it rather than wait for the ratio target. */
@@ -65,13 +60,6 @@ const SPIKE_MIN_RATE = 50;
 /** Active time a discovery takes in the Cosmos: flying to the eyepiece, finding the signal, holding it and the discovery card. */
 const COSMOS_OBSERVE_MS = 45_000;
 
-interface PhotonRealmEffects {
-	excitedLifetimeMultiplier: number;
-	excitedValue: number;
-	lifetimeMs: number;
-	normalValue: number;
-}
-
 /**
  * Drives the real game managers with a bot on a simulated clock. Single-use: build one engine per run.
  * The loop never yields, a worker host stops it by terminating the worker.
@@ -84,6 +72,7 @@ export class SimulationEngine {
 	private autoUpgradeNext = 0;
 	private readonly config: BenchmarkConfig;
 	private readonly cosmos = new CosmosTracker();
+	private readonly galaxy = new GalaxyBot();
 	/** Last time each reset gain grew past PLATEAU_GROWTH, and the gain it grew to. */
 	private readonly gainPlateaus = { electronize: { gain: 0, since: 0 }, protonise: { gain: 0, since: 0 } };
 	private readonly idleGaps: IdleGap[] = [];
@@ -100,14 +89,7 @@ export class SimulationEngine {
 	/** Active time spent on the current Cosmos signal, reset when it is discovered. */
 	private observedMs = 0;
 	private pendingAchievements = Object.entries(ACHIEVEMENTS);
-	private photonEffects: PhotonRealmEffects | null = null;
-	private photonEffectsSources: unknown = null;
-	private photonEffectsStability = 0;
-	/** Uncollected circles on screen, as expected counts: the realm is a spawn-and-expire queue, not one payout per click. */
-	private photonPoolExcited = 0;
-	private photonPoolNormal = 0;
-	/** HP of the colored photons on screen per color, as expected amounts like the circle pools. */
-	private readonly chromaticHp: Record<ChromaticColor, number> = { blue: 0, green: 0, red: 0 };
+	private readonly photons = new PhotonRealmSim();
 	private readonly planner = new PurchasePlanner();
 	private powerUpCounter = 0;
 	private readonly prestiges: PrestigeEvent[] = [];
@@ -141,7 +123,7 @@ export class SimulationEngine {
 	/** Mutates the global game managers for the duration of the run, then restores the state they started with. */
 	run(onProgress?: (progress: SimulationProgress) => void): SimulationResult {
 		const started = performance.now();
-		const disconnect = connectDeriveds([gameManager, currenciesManager, radiationManager, chromaticManager, cosmosManager, periodicManager]);
+		const disconnect = connectDeriveds([gameManager, currenciesManager, radiationManager, chromaticManager, cosmosManager, periodicManager, galaxyManager]);
 		const savedState = JSON.stringify(gameManager.getCurrentState());
 		gameManager.resetAll();
 		currenciesManager.hardReset();
@@ -152,7 +134,17 @@ export class SimulationEngine {
 		radiationManager.random = this.random;
 
 		/** An engaged player switches every automation on, each one stays inert until an upgrade grants its effect. */
-		gameManager.settings.automation = { autoClick: true, autoClickPhotons: true, generators: [...GENERATOR_TYPES], upgrades: true };
+		gameManager.settings.automation = {
+			autoClick: true,
+			autoClickPhotons: true,
+			electronize: true,
+			generators: [...GENERATOR_TYPES],
+			protonize: true,
+			reactor: true,
+			ship: true,
+			system: true,
+			upgrades: true,
+		};
 		this.nextPowerUpTime = this.rollPowerUpInterval();
 		this.spikeWindowAps = gameManager.atomsPerSecond;
 
@@ -171,9 +163,8 @@ export class SimulationEngine {
 				this.tick(tick % achievementTicks === 0);
 				if ((tick + 1) % snapshotTicks === 0 && tick + 1 < totalTicks) this.takeSnapshot();
 				/**
-				 * Every state write queues the effect of `connectDeriveds` again, and this loop never yields to the microtask that empties
-				 * Svelte's queue: unflushed it grows by ~15M entries per simulated day (8.8 GB at 400 h). Once per simulated hour, because a
-				 * flush per simulated minute keeps ~25 MB of heap per simulated day instead of ~4 MB.
+				 * The loop never yields to empty Svelte's queue, which grows ~15M entries per simulated day unflushed.
+				 * Hourly flushes keep ~4 MB of heap a day, per-minute ones ~25 MB.
 				 */
 				if ((tick + 1) % flushTicks === 0) flushSync();
 				if (!onProgress || tick % PROGRESS_CHECK_TICKS !== 0) continue;
@@ -220,14 +211,24 @@ export class SimulationEngine {
 	}
 
 	private tick(checkAchievements: boolean) {
+		const before = {
+			apsRaw: gameManager.atomsPerSecond / (gameManager.bonusMultiplier || 1),
+			electrons: gameManager.electrons,
+			electronizes: gameManager.totalElectronizesAllTime,
+			protonizes: gameManager.totalProtonisesAllTime,
+			protons: gameManager.protons,
+		};
 		gameManager.tick(this.config.tickRate, true);
+		/** The game's own automation prestiges inside its tick, the bot logs them like its own. */
+		if (gameManager.totalElectronizesAllTime > before.electronizes) this.logAutomatic('electronize', gameManager.electrons - before.electrons, before.apsRaw);
+		else if (gameManager.totalProtonisesAllTime > before.protonizes) this.logAutomatic('protonise', gameManager.protons - before.protons, before.apsRaw);
 		/** Sampled per tick rather than per snapshot, and with the power-up bonus out, so the ratchet is honest. */
 		const rawAps = gameManager.atomsPerSecond / (gameManager.bonusMultiplier || 1);
 		if (rawAps > this.state.peakAtomsPerSecond) this.state.peakAtomsPerSecond = rawAps;
 
 		const active = this.isActive();
 		this.simulateClicks(active);
-		this.simulatePhotonRealm(active);
+		this.photons.tick(this.config.tickRate / 1000, this.manualClicksThisTick(active), this.state);
 		this.tickPowerUps(active);
 		this.tickAutomation();
 		this.quests.checkDayRollover();
@@ -271,6 +272,12 @@ export class SimulationEngine {
 		const runStart = Math.max(...PRESTIGE_LAYERS.slice(PRESTIGE_LAYERS.indexOf(type)).map(layer => this.lastResetAt[layer]));
 		this.prestiges.push({ gain, rawAps, runMs: now - runStart, skills: gameManager.skillUpgrades.length, timestamp: now, type });
 		this.lastResetAt[type] = now;
+	}
+
+	private logAutomatic(type: 'electronize' | 'protonise', gain: number, rawAps: number) {
+		this.restartPlateaus(type);
+		this.logPrestige(type, gain, rawAps);
+		this.record(type, `+${gain} ${type === 'protonise' ? 'protons' : 'electrons'} (auto)`);
 	}
 
 	private record(type: SimulationActionType, details: string, extra?: Pick<SimulationAction, 'apsDelta' | 'isFirstPurchase'>) {
@@ -339,6 +346,7 @@ export class SimulationEngine {
 		const protonisePlateau = this.plateaued('protonise', protoniseGain);
 		if (
 			canPrestige() &&
+			!gameManager.features[FeatureTypes.AUTO_PROTONIZE] &&
 			prestigeStrategy.autoProtonise &&
 			(protoniseGain >= Math.max(1, this.lastProtoniseGain * prestigeStrategy.protoniseThreshold) ||
 				(protonisePlateau && protoniseGain > Math.max(1, this.lastProtoniseGain))) &&
@@ -356,6 +364,7 @@ export class SimulationEngine {
 		const electronizePlateau = this.plateaued('electronize', electronizeGain);
 		if (
 			canPrestige() &&
+			!gameManager.features[FeatureTypes.AUTO_ELECTRONIZE] &&
 			prestigeStrategy.autoElectronize &&
 			(electronizeGain >= Math.max(1, this.lastElectronizeGain * prestigeStrategy.electronizeThreshold) ||
 				(electronizePlateau && electronizeGain > Math.max(1, this.lastElectronizeGain))) &&
@@ -372,13 +381,14 @@ export class SimulationEngine {
 			actionsThisTick++;
 		}
 
-		/** Once the fuel can carry it, the rods come out just far enough to hold the ionization line, then the bot Ionizes. */
-		const line = radiationManager.ionizeCpm;
-		if (radiationManager.unlocked && !radiationManager.ionizeReady && radiationManager.cpmFor(radiationManager.mass, 1) >= line) {
+		/** The rods are held at the ionization line, then the bot Ionizes. A shield test's line is held first, since an Ionize empties the core. */
+		const line = this.galaxy.reactorTarget();
+		const testing = galaxyManager.testing !== undefined;
+		if (!gameManager.features[FeatureTypes.REACTOR_AUTOPILOT] && radiationManager.unlocked && (!radiationManager.ionizeReady || testing) && radiationManager.cpmFor(radiationManager.mass, 1) >= line) {
 			radiationManager.setControlRodLevel((line * 1.01) / (radiationManager.mass * 10 * radiationManager.enrichmentBonus));
 		}
 		const starlightBefore = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
-		if (canPrestige() && radiationManager.ionizeReady && gameManager.ionize()) {
+		if (canPrestige() && radiationManager.ionizeReady && !this.galaxy.defersIonize() && gameManager.ionize()) {
 			this.cosmos.log('ionize', `${currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) - starlightBefore}`);
 			this.lastElectronizeGain = 0;
 			this.lastProtoniseGain = 0;
@@ -438,6 +448,13 @@ export class SimulationEngine {
 				actionsThisTick++;
 			}
 		}
+		/** The shipyard counts every action it takes against the tick's budget, the engine's own count only moves once it returns. */
+		const canActAfter = (acted: number) => maxActionsPerTick == null || actionsThisTick + acted < maxActionsPerTick;
+		for (const detail of this.galaxy.act(this.config.tickRate, canActAfter, cosmosReserve())) {
+			this.record('galaxy', detail);
+			actionsThisTick++;
+		}
+		const starlightNeeded = this.galaxy.starlightNeeded();
 		/** Identifying goes before the Prism upgrades, both spend Light and an element's bonus is permanent. */
 		if (canAct() && periodicManager.unlocked) {
 			/** With the Prism Tuning, each element is read through its best window. */
@@ -452,10 +469,7 @@ export class SimulationEngine {
 				}
 			}
 		}
-		/**
-		 * Every forge stays busy: a source that waits on another one gives its forge back, so the source it waits for can take it.
-		 * A full source keeps its forge, the bot reads first in this same pass and moving the forge would only fill another source while Light is short.
-		 */
+		/** A waiting source gives its forge back so the source it waits for can take it. A full source keeps it: the bot reads first in this pass. */
 		if (periodicManager.unlocked) {
 			for (const id of periodicManager.active) {
 				if (!canAct()) break;
@@ -468,23 +482,25 @@ export class SimulationEngine {
 				this.record('periodic', `forge ${periodicManager.forges}`);
 				actionsThisTick++;
 			}
-			for (let site = this.bestForgeSite(); site && periodicManager.freeForges > 0 && canAct(); site = this.bestForgeSite()) {
+			for (let site = bestForgeSite(); site && periodicManager.freeForges > 0 && canAct(); site = bestForgeSite()) {
 				if (!periodicManager.assign(site)) break;
 				this.record('periodic', `forge ${site}`);
 				actionsThisTick++;
 			}
 		}
 		if (canAct() && gameManager.totalIonizesAllTime > 0) {
-			const id = this.cheapestChromaticUpgrade();
+			const id = cheapestChromaticUpgrade();
 			if (id && chromaticManager.purchaseUpgrade(id)) {
 				this.record('chromatic_upgrade', id);
 				actionsThisTick++;
 			}
 		}
 		if (canAct() && cosmosManager.unlocked) {
-			const next = cosmosManager.canObserve ? cosmosManager.nextDiscovery : null;
-			const study = this.bestStudy();
-			const site = this.bestSiteStudy();
+			/** A ship parked at another star shows that system instead of the sky: observing, discovering, studying objects, instruments and the Aperture wait for it to leave. */
+			const sky = galaxyManager.visiting === null;
+			const next = sky && cosmosManager.canObserve ? cosmosManager.nextDiscovery : null;
+			const study = bestStudy(starlightNeeded);
+			const site = bestSiteStudy(starlightNeeded);
 			const instrument = cosmosManager.nextInstrument;
 			if (!next) this.observedMs = 0;
 			else if (this.observedMs > 0 || gameManager.startObservation()) this.observedMs += this.config.tickRate;
@@ -493,19 +509,25 @@ export class SimulationEngine {
 				this.cosmos.log('discover', next.id);
 				this.record('cosmos', `discover ${next.id}`);
 				actionsThisTick++;
-			} else if (!next && (cosmosManager.nextDiscovery || (instrument && !cosmosManager.research)) && cosmosManager.purchaseAperture()) {
+			} else if (sky && !next && (cosmosManager.nextDiscovery || (instrument && !cosmosManager.research)) && cosmosManager.purchaseAperture()) {
 				this.cosmos.log('aperture', `${cosmosManager.aperture + 1}`);
 				this.record('cosmos', `aperture ${cosmosManager.aperture + 1}`);
 				actionsThisTick++;
-			} else if (!cosmosManager.research && instrument && cosmosManager.purchaseInstrument(instrument.id)) {
+			} else if (sky && !cosmosManager.research && instrument && cosmosManager.purchaseInstrument(instrument.id)) {
 				this.cosmos.log('instrument', instrument.id);
 				this.record('cosmos', `instrument ${instrument.id}`);
 				actionsThisTick++;
 			} else if (site && periodicManager.study(site)) {
 				this.record('periodic', `study ${site}`);
 				actionsThisTick++;
-			} else if (study && gameManager.studyCosmosObject(study)) {
-				this.record('cosmos', `study ${study}`);
+			} else if (sky && study && gameManager.studyCosmosObject(study.id)) {
+				this.record('cosmos', `study ${study.id}`);
+				actionsThisTick++;
+			}
+			/** Body studies only run from the system view, and only if no dearer than the Cosmos study. The call also picks the colony to hop to. */
+			const body = canAct() ? this.galaxy.bodyStudy(cosmosReserve() + starlightNeeded, study?.cost ?? null) : null;
+			if (body && galaxyManager.study(body, gameManager.clock())) {
+				this.record('galaxy', `study ${body}`);
 				actionsThisTick++;
 			}
 		}
@@ -529,32 +551,12 @@ export class SimulationEngine {
 			radiationManager.setControlRodLevel(0.5);
 			actionsThisTick++;
 		}
-		const upgradeId = canAct() ? this.planner.affordableRadiationUpgrade() : null;
+		const upgradeId = canAct() ? (this.galaxy.reactorUpgrade() ?? this.planner.affordableRadiationUpgrade()) : null;
 		if (upgradeId && radiationManager.purchaseUpgrade(upgradeId)) {
 			this.record('radiation_upgrade', upgradeId);
 			actionsThisTick++;
 		}
 		return actionsThisTick;
-	}
-
-	/**
-	 * Cheapest Prism upgrade the bot can buy, priced in colored Light so a White cost counts the WHITE_RECIPE of each color it eats.
-	 * Recombines just enough White Light first when a White upgrade is the one within reach, so the colors are not drained for nothing.
-	 */
-	private cheapestChromaticUpgrade(): string | null {
-		let best: { id: string; missingWhite: number; price: number } | null = null;
-		for (const upgrade of Object.values(CHROMATIC_UPGRADES)) {
-			const level = chromaticManager.level(upgrade.id);
-			if (level >= upgrade.maxLevel || !chromaticManager.isUnlocked(upgrade) || (upgrade.table && !periodicManager.unlocked)) continue;
-			const cost = getChromaticUpgradeCost(upgrade, level);
-			const white = upgrade.currencies.includes(CurrenciesTypes.WHITE_LIGHT);
-			const missingWhite = white ? Math.max(0, cost - currenciesManager.getAmount(CurrenciesTypes.WHITE_LIGHT)) : 0;
-			const reachable = white ? chromaticManager.recombinable >= missingWhite : chromaticManager.canAfford(upgrade);
-			const price = white ? cost * WHITE_RECIPE * CHROMATIC_COLORS.length : cost * upgrade.currencies.length;
-			if (reachable && (!best || price < best.price)) best = { id: upgrade.id, missingWhite, price };
-		}
-		if (best?.missingWhite) chromaticManager.recombine(Math.ceil(best.missingWhite));
-		return best?.id ?? null;
 	}
 
 	/** Tracks the peak, spending protons dips the Electronize gain without the run having stalled. */
@@ -569,74 +571,6 @@ export class SimulationEngine {
 
 	private restartPlateaus(...layers: (keyof SimulationEngine['gainPlateaus'])[]) {
 		for (const layer of layers) this.gainPlateaus[layer] = { gain: 0, since: gameManager.inGameTime };
-	}
-
-	/** Starlight kept for the Aperture level or the instrument the Cosmos waits on, the next instrument needs the Aperture maxed first. */
-	private cosmosReserve(): number {
-		if (cosmosManager.nextDiscovery) return cosmosManager.canObserve ? 0 : cosmosManager.nextApertureCost;
-		const instrument = cosmosManager.research ? null : cosmosManager.nextInstrument;
-		if (!instrument) return 0;
-		return cosmosManager.apertureMaxed ? instrument.cost : cosmosManager.nextApertureCost;
-	}
-
-	/**
-	 * A study pays back in a time set by its level alone, so the lowest level goes first. While saving for the Aperture level or the
-	 * instrument that unlocks the next discovery, a study is only bought when it pays itself back before that purchase was affordable.
-	 */
-	private bestStudy(): string | null {
-		const reserve = this.cosmosReserve();
-		const starlight = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
-		let best: { cost: number; id: string; level: number } | null = null;
-		for (const object of cosmosManager.objects) {
-			const level = cosmosManager.level(object.id);
-			const cost = studyCost(object, level);
-			const left = starlight - cost;
-			if (left < 0) continue;
-			const payback = (cost * (1 + level)) / cosmosManager.starlightOf(object.id);
-			if (left < reserve && payback > (reserve - left) / cosmosManager.starlightPerSecond) continue;
-			if (!best || level < best.level || (level === best.level && cost < best.cost)) best = { cost, id: object.id, level };
-		}
-		return best?.id ?? null;
-	}
-
-	/** The idle source whose next element finishes soonest, leaving out the ones that still wait on an element or a discovery, or hold too many unread elements. */
-	private bestForgeSite(): SiteId | null {
-		let best: { eta: number; id: SiteId } | null = null;
-		for (const id of periodicManager.open) {
-			const status = periodicManager.statuses[id];
-			const rate = periodicManager.rateOf(id);
-			if (status.kind !== 'idle' || status.missing.length || status.object || rate <= 0 || periodicManager.unreadOf(id).length >= MAX_UNREAD) continue;
-			const eta = (ELEMENTS[status.z - 1].need - status.progress) / rate;
-			if (!best || eta < best.eta) best = { eta, id };
-		}
-		return best?.id ?? null;
-	}
-
-	/**
-	 * The site holding a forge with the longest wait left, when studying it saves more than an hour and leaves the Starlight saved for the next
-	 * discovery. A study level divides the wait by `(level + 2) / (level + 1)`. A decay site also counts while an element waits for Decay
-	 * events, ranked by the hours its study saves on that wait, scaled by `level + 2` to stand on the same scale as a forge `eta`.
-	 */
-	private bestSiteStudy(): SiteId | null {
-		const reserve = this.cosmosReserve();
-		const starlight = currenciesManager.getAmount(CurrenciesTypes.STARLIGHT);
-		const held = currenciesManager.getAmount(CurrenciesTypes.DECAY_EVENTS);
-		const unaffordable = periodicManager.ready.map(z => decayCost(ELEMENTS[z - 1])).filter(cost => cost > held);
-		const deficit = unaffordable.length ? Math.min(...unaffordable) - held : 0;
-		const rate = periodicManager.decayEventsPerSecond;
-		let best: { eta: number; id: SiteId } | null = null;
-		for (const id of periodicManager.open) {
-			const level = periodicManager.forge(id).level;
-			if (starlight - siteStudyCost(level) < reserve) continue;
-			let eta = periodicManager.etaOf(id);
-			if (!Number.isFinite(eta) || eta / (level + 2) < 3600) eta = 0;
-			if (DECAY_SITES.includes(id) && deficit > 0) {
-				const saving = rate > 0 ? deficit / rate - deficit / (rate + DECAY_EVENTS_PER_SECOND) : Infinity;
-				if (saving >= 3600) eta = Math.max(eta, saving * (level + 2));
-			}
-			if (eta > 0 && (!best || eta > best.eta)) best = { eta, id };
-		}
-		return best?.id ?? null;
 	}
 
 	private isActive(): boolean {
@@ -699,129 +633,6 @@ export class SimulationEngine {
 			for (const id of gameManager.purchaseAffordableUpgrades()) this.record('upgrade', id);
 			this.autoUpgradeNext = now + upgradeInterval;
 		}
-	}
-
-	/**
-	 * The realm pays per circle collected, not per click: circles spawn on `photonSpawnInterval`, expire after their
-	 * lifetime, and cap at 100 on screen. Clicking faster than circles spawn earns nothing extra.
-	 */
-	private simulatePhotonRealm(active: boolean) {
-		if (!gameManager.realms[RealmTypes.PHOTONS]?.unlocked) return;
-
-		const deltaSeconds = this.config.tickRate / 1000;
-		const effects = this.photonRealmEffects();
-		const spawns = (deltaSeconds * 1000) / Math.max(1, gameManager.photonSpawnInterval);
-		const excitedChance = gameManager.excitedPhotonChance;
-
-		/** Circles die of old age: with spawn times spread evenly, the share reaching the cutoff over a tick is delta/lifetime. */
-		const normalLifetime = Math.max(1, effects.lifetimeMs) / 1000;
-		const excitedLifetime = normalLifetime * effects.excitedLifetimeMultiplier;
-		const expiredNormal = this.photonPoolNormal * Math.min(1, deltaSeconds / normalLifetime);
-		const expiredExcited = this.photonPoolExcited * Math.min(1, deltaSeconds / excitedLifetime);
-		this.photonPoolNormal -= expiredNormal;
-		this.photonPoolExcited -= expiredExcited;
-		this.state.photonsExpired += expiredNormal + expiredExcited;
-		this.photonPoolNormal += spawns * (1 - excitedChance);
-		this.photonPoolExcited += spawns * excitedChance;
-
-		const onScreen = this.photonPoolNormal + this.photonPoolExcited;
-		if (onScreen > PHOTON_MAX_CIRCLES) {
-			const scale = PHOTON_MAX_CIRCLES / onScreen;
-			this.photonPoolNormal *= scale;
-			this.photonPoolExcited *= scale;
-			this.state.photonsExpired += onScreen - PHOTON_MAX_CIRCLES;
-		}
-
-		/** The auto-clicker picks uniformly among circles it may target, so excited ones stay put until it is upgraded. */
-		const autoTargetsExcited = (gameManager.photonUpgrades['excited_auto_click'] ?? 0) > 0;
-		const collected = { excited: 0, normal: 0 };
-		const collect = (clicks: number, includeExcited: boolean) => {
-			const reachable = this.photonPoolNormal + (includeExcited ? this.photonPoolExcited : 0);
-			if (clicks <= 0 || reachable <= 0) return;
-			const taken = Math.min(clicks, reachable);
-			const normal = (taken * this.photonPoolNormal) / reachable;
-			this.photonPoolNormal -= normal;
-			this.photonPoolExcited -= taken - normal;
-			collected.normal += normal;
-			collected.excited += taken - normal;
-		};
-		const { autoLeft, manualLeft } = this.simulateChromatic(
-			deltaSeconds,
-			(gameManager.photonAutoClicksPer5Seconds / 5) * deltaSeconds,
-			this.manualClicksThisTick(active),
-		);
-		collect(autoLeft, autoTargetsExcited);
-		collect(manualLeft, true);
-
-		if (collected.normal > 0) {
-			const boost = gameManager.getCurrencyBoostMultiplier(CurrenciesTypes.PHOTONS);
-			currenciesManager.add(CurrenciesTypes.PHOTONS, collected.normal * effects.normalValue * boost);
-		}
-		if (collected.excited > 0) {
-			const boost = gameManager.getCurrencyBoostMultiplier(CurrenciesTypes.EXCITED_PHOTONS);
-			currenciesManager.add(CurrenciesTypes.EXCITED_PHOTONS, collected.excited * effects.excitedValue * boost);
-		}
-	}
-
-	/**
-	 * Colored photons are a pool of HP per color that spawns and expires like the circles, a Blue photon counting its two halves.
-	 * The auto-clicker gives them half its clicks and the player taps them first, they pay far more than circles.
-	 * Prism Excitation and Resonance are left out, they only trigger off Excited Photons. Returns the clicks left for circles.
-	 */
-	private simulateChromatic(deltaSeconds: number, autoClicks: number, manualClicks: number) {
-		if (gameManager.totalIonizesAllTime === 0) return { autoLeft: autoClicks, manualLeft: manualClicks };
-
-		const spawns = (deltaSeconds * 1000) / chromaticManager.spawnInterval / CHROMATIC_COLORS.length;
-		const autoPerColor = autoClicks / 2 / CHROMATIC_COLORS.length;
-		const kills = { ...chromaticManager.kills };
-		let manualLeft = manualClicks;
-		CHROMATIC_COLORS.forEach((color, index) => {
-			const blue = color === ChromaticColors.BLUE;
-			const hp = chromaticManager.maxHp(color) * (blue ? 1 + 2 * BLUE_HALF.hp : 1);
-			const lifetime = CHROMATIC[color].lifetime + (blue ? BLUE_HALF.lifetime : 0) + chromaticManager.lifetimeBonus;
-			const aged = this.chromaticHp[color] * (1 - Math.min(1, (deltaSeconds * 1000) / lifetime));
-			const pool = Math.min(aged + spawns * hp, (chromaticManager.maxOnScreen / CHROMATIC_COLORS.length) * hp);
-
-			const autoDamage = autoPerColor * chromaticManager.tapDamage(color, true, gameManager);
-			const tap = chromaticManager.tapDamage(color, false, gameManager);
-			const manualUsed = Math.min(manualLeft / (CHROMATIC_COLORS.length - index), Math.max(0, pool - autoDamage) / tap);
-			manualLeft -= manualUsed;
-			const damage = Math.min(pool, autoDamage + manualUsed * tap);
-			this.chromaticHp[color] = pool - damage;
-
-			const breaks = damage / hp;
-			currenciesManager.add(CHROMATIC[color].currency, breaks * chromaticManager.lightFor(color, blue ? 2 * BLUE_HALF.drop : CHROMATIC[color].drop, gameManager));
-			kills[color] += breaks;
-			gameManager.countChromaticBreak(color, breaks);
-		});
-		chromaticManager.kills = kills;
-		return { autoLeft: autoClicks / 2, manualLeft };
-	}
-
-	/**
-	 * Everything a circle is worth and how long it lives, memoized on the effect table identity, which only changes on a
-	 * purchase, plus the stability field that the two stability upgrades read live.
-	 */
-	private photonRealmEffects(): PhotonRealmEffects {
-		const sources = gameManager.effects;
-		const stability = gameManager.stabilityMultiplier;
-		if (this.photonEffects && this.photonEffectsSources === sources && this.photonEffectsStability === stability) return this.photonEffects;
-
-		const photonValueBonus = gameManager.photonValueBonus;
-		this.photonEffects = {
-			excitedLifetimeMultiplier: sources.value('excited_photon_duration', 1, gameManager),
-			excitedValue:
-				(1 + gameManager.excitedPhotonDoubleChance + (PHOTON_MAX_VALUE + photonValueBonus) * gameManager.excitedPhotonFromMaxBonus) *
-				sources.value('excited_photon_stability', 1, gameManager),
-			lifetimeMs: PHOTON_BASE_LIFETIME_MS + sources.value('photon_duration', 0, gameManager),
-			normalValue:
-				(PHOTON_AVERAGE_VALUE + photonValueBonus) *
-				(1 + gameManager.photonDoubleChance) *
-				sources.value('photon_stability', 1, gameManager),
-		};
-		this.photonEffectsSources = sources;
-		this.photonEffectsStability = stability;
-		return this.photonEffects;
 	}
 
 	private rollPowerUpInterval(): number {

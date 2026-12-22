@@ -1,6 +1,8 @@
 import { wavelengthHex } from '#data/elements.js';
+import { ROD_MATERIALS } from '#data/rods.js';
 import { CanvasLoop, RadialGlow } from '#helpers/canvas/CanvasLoop.js';
 import { mix, NEUTRON_COLOR, NUCLEON_RADIUS, packNucleus, paintNucleon, rgba, TAU, type Vector } from '#helpers/canvas/nucleus.js';
+import { clamp } from '#helpers/math.js';
 import { prefersReducedMotion } from 'svelte/motion';
 
 export interface ReactorScene {
@@ -13,6 +15,8 @@ export interface ReactorScene {
 	/** Output over its cap, 0 to 1, fills the gauge ring. */
 	output: number;
 	power: number;
+	/** Control rod tier fitted, an index of `ROD_MATERIALS` that picks the rod sprite and its tip color. */
+	rods: number;
 }
 
 /** Everything is laid out in a 100 unit wide square centered on 0, the canvas transforms map it to pixels. */
@@ -52,15 +56,19 @@ function nucleonCount(mass: number): number {
 	return mass <= 0 ? 0 : Math.min(MAX_NUCLEONS, Math.round(3 + 6 * Math.log2(1 + mass / 4)));
 }
 
-function paintRod(ctx: CanvasRenderingContext2D, half: number) {
+/** Sprite cache keys, built once so a frame builds no string. */
+const ROD_KEYS = ROD_MATERIALS.map(({ id }) => `rod:${id}`);
+
+/** One painter per material, built once so a frame allocates nothing, and the sprite cache holds at most one canvas per material. */
+const ROD_PAINTERS = ROD_MATERIALS.map(({ colors }) => (ctx: CanvasRenderingContext2D, half: number) => {
 	const gradient = ctx.createLinearGradient(0, 0, 0, half * 2);
-	gradient.addColorStop(0, '#1b2126');
-	gradient.addColorStop(0.35, '#59636b');
-	gradient.addColorStop(0.55, '#3a4249');
-	gradient.addColorStop(1, '#14191d');
+	gradient.addColorStop(0, colors.stops[0]);
+	gradient.addColorStop(0.35, colors.stops[1]);
+	gradient.addColorStop(0.55, colors.stops[2]);
+	gradient.addColorStop(1, colors.stops[3]);
 	ctx.fillStyle = gradient;
 	ctx.fillRect(0, 0, half * 2, half * 2);
-}
+});
 
 /** Rods point sideways and diagonally, keeping the top and the bottom gauge gap clear. */
 function rodAngle(index: number): number {
@@ -68,9 +76,8 @@ function rodAngle(index: number): number {
 }
 
 /**
- * Draws the Radiation Realm reactor: a packed 3D nucleus sized by the fuel, control rods that pull back as the power rises,
- * radiation streaks flying to the chamber wall and an output gauge around the vessel. The static vessel lives on its own canvas behind,
- * nucleon sprites are rasterized at their on-screen size, and the loop parks itself once a frozen core has settled.
+ * The Radiation Realm reactor. The static vessel is on its own canvas, nucleon sprites are rasterized at on-screen size,
+ * and the loop parks once a frozen core settles.
  */
 export class ReactorRenderer extends CanvasLoop {
 	/** The single mounted reactor. */
@@ -370,9 +377,10 @@ export class ReactorRenderer extends CanvasLoop {
 		const { ctx } = this;
 		const tip = coreRadius + 2 + (CHAMBER_RADIUS + 1 - coreRadius - 2) * this.power;
 		const length = RING_RADIUS + 2 - tip;
-		const rod = this.sprite('rod', paintRod);
+		const { rods } = this.state;
+		const rod = this.sprite(ROD_KEYS[rods], ROD_PAINTERS[rods]);
 		const tipAlpha = 0.35 + 0.5 * (1 - this.power);
-		ctx.fillStyle = this.accent;
+		ctx.fillStyle = ROD_MATERIALS[rods].colors.tip ?? this.accent;
 		for (let i = 0; i < ROD_COUNT; i++) {
 			const angle = rodAngle(i);
 			const cos = Math.cos(angle);
@@ -446,7 +454,7 @@ export class ReactorRenderer extends CanvasLoop {
 		ctx.globalAlpha = 1;
 		for (const i of nucleonOrder) {
 			const z = nucleonPoints[i * 3 + 2];
-			const shade = Math.round(Math.min(1, Math.max(0, (z / extent + 1) / 2)) * (DEPTH_SHADES - 1));
+			const shade = Math.round(clamp((z / extent + 1) / 2, 0, 1) * (DEPTH_SHADES - 1));
 			const size = 2 * NUCLEON_RADIUS * NUCLEUS_SCALE * this.appear[i] * (1 - z * 0.04);
 			/** Every third nucleon is a neutron, like the main atom. */
 			ctx.drawImage(this.nucleonSprite(step, i % 3 === 2, shade), nucleonPoints[i * 3] * NUCLEUS_SCALE - size / 2, nucleonPoints[i * 3 + 1] * NUCLEUS_SCALE - size / 2, size, size);

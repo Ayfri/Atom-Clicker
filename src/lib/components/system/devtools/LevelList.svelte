@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { clamp } from '#helpers/math.js';
 	import NumberInput from './NumberInput.svelte';
 	import { btn } from './shared.svelte.js';
 
@@ -33,7 +34,7 @@
 			</span>
 			<NumberInput
 				label="{item.name} level"
-				onCommit={value => onChange({ ...levels, [item.id]: Math.min(item.maxLevel, Math.max(0, Math.round(value))) })}
+				onCommit={value => onChange({ ...levels, [item.id]: clamp(Math.round(value), 0, item.maxLevel) })}
 				value={level}
 			/>
 			<button

@@ -4,6 +4,7 @@
 	import { RealmTypes } from '#data/realms.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
+	import { clamp } from '#helpers/math.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import NumberInput from '../NumberInput.svelte';
 	import Section from '../Section.svelte';
@@ -15,7 +16,7 @@
 	const stabilityTime = $derived(gameManager.stabilityTimeRequired);
 	const stabilityProgress = $derived.by(() => {
 		gameManager.inGameTime;
-		return Math.min(Math.max((Date.now() - gameManager.lastInteractionTime) / stabilityTime, 0), 1);
+		return clamp((Date.now() - gameManager.lastInteractionTime) / stabilityTime, 0, 1);
 	});
 </script>
 

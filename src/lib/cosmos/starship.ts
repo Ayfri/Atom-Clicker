@@ -1,0 +1,217 @@
+import { Box3, BoxGeometry, type BufferGeometry, CylinderGeometry, Group, SphereGeometry, Vector3 } from 'three/webgpu';
+import { PART_IDS, type PartId } from '#data/starship.js';
+import { accented, Buildable } from './buildable.js';
+import { cone, panel, QUARTER_TURN, RADIAL, revolve, rod, strut } from './shapes.js';
+import { loadShipOcclusion } from './shipOcclusion.js';
+
+export type ShipParts = Readonly<Record<PartId, number>>;
+
+/** Far out of scale on purpose, so the ship can be seen next to the Earth. */
+export const SHIP_LENGTH = 0.5;
+/** Angles around the ship's axis (0 is +Y, a quarter turn +Z) of the parts between the axes. */
+const DIAGONALS = [1, 3, 5, 7].map(i => (i * Math.PI) / 4);
+const AXES = [0, 1, 2, 3].map(i => i * QUARTER_TURN);
+
+/** Where two parts meet, one ends this far inside the other (or stops short): coplanar faces and wireframe lines flicker against each other. */
+const SINK = 0.01;
+
+const absorbers = () =>
+	AXES.map(angle => {
+		const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+		return strut(new Vector3(-0.49, 0.25 * cos, 0.25 * sin), new Vector3(-0.28, 0.105 * cos, 0.105 * sin));
+	});
+
+const controlRods = () => [
+	...[0, 1, 2, 3, 4, 5, 6, 7].map(i => {
+		const angle = QUARTER_TURN / 4 + (i * Math.PI) / 4;
+		return rod(0.007, -0.3, -0.1 + SINK, 5).translate(0, 0.17 * Math.cos(angle), 0.17 * Math.sin(angle));
+	}),
+	accented(new CylinderGeometry(0.17, 0.17, 0.008, RADIAL, 1, true).rotateZ(-QUARTER_TURN).translate(-0.29, 0, 0)),
+];
+
+/** A square frame of the truss at `x`, its z bars thinner and shorter than the y bars so they never share a face at the corners. */
+const frame = (x: number) => [0.04, -0.04].flatMap(offset => [new BoxGeometry(0.008, 0.092, 0.008).translate(x, 0, offset), new BoxGeometry(0.006, 0.008, 0.084).translate(x, offset, 0)]);
+
+const truss = () => [
+	rod(0.012, -0.03, 0.3 + SINK, 8),
+	...DIAGONALS.map(angle => rod(0.007, 0, 0.3 + SINK, 4).translate(0, 0.057 * Math.cos(angle), 0.057 * Math.sin(angle))),
+	...[0.09, 0.17, 0.25].flatMap(frame),
+];
+
+/** Moves a piece of the dish from its own axis (+X, the way it faces) to the top of the mast, tilted toward the nose. */
+const dished = (geometry: BufferGeometry) => geometry.rotateZ(QUARTER_TURN - 0.4).translate(0.34, 0.2, 0);
+
+const dish = () => [
+	new CylinderGeometry(0.008, 0.008, 0.138, 8).translate(0.34, 0.134, 0),
+	dished(
+		revolve([
+			[0, 0],
+			[0.01, 0.03],
+			[0.022, 0.06],
+			[0.032, 0.09],
+			[0.036, 0.09],
+			[0.026, 0.06],
+			[0.016, 0.03],
+			[0.006, 0],
+		]),
+	),
+	accented(dished(rod(0.004, 0.003, 0.075, 6))),
+	accented(dished(new SphereGeometry(0.009, 8, 5).translate(0.078, 0, 0))),
+];
+
+/** `side` is 1 or -1. */
+const generator = (side: number) => [
+	new CylinderGeometry(0.026, 0.026, 0.09, 12).translate(0.06, side * 0.3, 0),
+	...[0.27, 0.3, 0.33].map(y => accented(new CylinderGeometry(0.048, 0.048, 0.006, 12).translate(0.06, side * y, 0))),
+];
+
+/** An Orion-style nuclear pulse ship, 1 long in its own space with the nose toward +X, scaled to `SHIP_LENGTH` by the group. Each part is built on its own, along the axis that reads best. */
+export class Starship {
+	readonly group = new Group();
+	readonly parts: Readonly<Record<PartId, Buildable>> = {
+		antenna: new Buildable(dish(), 'y', { accent: '#aeb5be', base: '#f1f3f5', gloss: 0.2 }),
+		battery: new Buildable(
+			[QUARTER_TURN, QUARTER_TURN * 3].map(angle => panel(0.09, 0.075, 0.05, 0.15, 0.0655, angle)),
+			'x',
+			{ accent: '#8c6d24', base: '#d4ad52', crinkle: 1, gloss: 0.75 },
+		),
+		cabin: new Buildable(
+			[
+				revolve(
+					[
+						[0.3, 0],
+						[0.3, 0.074],
+						[0.306, 0.08],
+						[0.395, 0.08],
+					],
+					RADIAL,
+				),
+				new SphereGeometry(0.08, RADIAL, 10, 0, Math.PI * 2, 0, QUARTER_TURN).rotateZ(-QUARTER_TURN).translate(0.395, 0, 0),
+				accented(rod(0.083, 0.335, 0.365)),
+			],
+			'x',
+			{ accent: '#3d4860', base: '#e8ebef', gloss: 0.25, seams: { angles: [0.7, 3.8], rings: [0.318, 0.385] }, windows: { count: 22, x: [0.344, 0.356] } },
+		),
+		charts: new Buildable(
+			[
+				new SphereGeometry(0.022, 10, 6).translate(0.478, 0, 0),
+				...[0, 1, 2].map(i => rod(0.01, 0.455, 0.5, 8).translate(0, 0.045 * Math.cos((i * Math.PI * 2) / 3), 0.045 * Math.sin((i * Math.PI * 2) / 3))),
+			],
+			'x',
+			{ accent: '#98a4b6', base: '#2f3541', gloss: 0.5 },
+		),
+		clock: new Buildable([new BoxGeometry(0.06, 0.04, 0.04).translate(0.36, 0, -0.09), new CylinderGeometry(0.014, 0.014, 0.03, 12).translate(0.36, 0.03, -0.09)], 'x', {
+			accent: '#2c313b',
+			base: '#b8bec7',
+			gloss: 0.5,
+		}),
+		computer: new Buildable([rod(0.095, 0.295, 0.325, 16)], 'x', { accent: '#8c95a4', base: '#5d6470', gloss: 0.45 }),
+		life: new Buildable(
+			[0, Math.PI].map(angle => new SphereGeometry(0.03, 16, 10).translate(0.245, 0.07 * Math.cos(angle), 0)),
+			'x',
+			{ accent: '#9fa7b1', base: '#eceff2', gloss: 0.3 },
+		),
+		plate: new Buildable(
+			[
+				revolve(
+					[
+						[-0.5, 0],
+						[-0.5, 0.254],
+						[-0.496, 0.26],
+						[-0.484, 0.26],
+						[-0.48, 0.254],
+						[-0.48, 0],
+					],
+					56,
+				),
+			],
+			'y',
+			{ accent: '#6a6f7a', base: '#4a4e57', gloss: 0.55, scorch: 0.2, seams: { angles: [0.5, 2.6], circles: [0.1, 0.19] } },
+		),
+		pulse: new Buildable(
+			[
+				...absorbers(),
+				revolve([
+					[-0.3, 0],
+					[-0.3, 0.112],
+					[-0.292, 0.12],
+					[-0.1 + SINK, 0.12],
+					[-0.1 + SINK, 0],
+				]),
+				rod(0.135, -0.22, -0.19),
+			],
+			'x',
+			{ accent: '#585d67', band: [-0.221, -0.189], base: '#80868f', gloss: 0.5, seams: { angles: [1.2], rings: [-0.265, -0.15] }, slide: { from: -0.3, to: -0.49 } },
+		),
+		radiators: new Buildable(
+			DIAGONALS.flatMap(angle => [panel(0.14, 0.108, 0.004, 0.19, 0.106, angle), accented(panel(0.12, 0.008, 0.012, 0.19, 0.075, angle))]),
+			'x',
+			{ accent: '#a9b1bd', base: '#14234a', cells: { origin: [0.12, 0.052], size: [0.02, 0.018] }, gloss: 0.6 },
+		),
+		rods: new Buildable(controlRods(), 'x', { accent: '#c8ccd2', base: '#2d3036', gloss: 0.5 }),
+		rtg: new Buildable([new CylinderGeometry(0.012, 0.012, 0.64, 8).translate(0.06, 0, 0), ...generator(1), ...generator(-1)], 'y', { accent: '#b8bdc6', base: '#2a2c32', gloss: 0.5 }),
+		shadow: new Buildable(
+			[
+				revolve(
+					[
+						[-0.1, 0],
+						[-0.1, 0.18],
+						[-0.09, 0.19],
+						[-0.05, 0.19],
+						[-0.04, 0.18],
+						[-0.04, 0],
+					],
+					40,
+				),
+			],
+			'x',
+			{ accent: '#55585d', base: '#6f7378', gloss: 0.35, seams: { angles: [0.9, 3.9], circles: [0.09, 0.15] } },
+		),
+		shield: new Buildable(
+			[
+				revolve([
+					[-0.04 - SINK, 0],
+					[-0.04 - SINK, 0.14],
+					[0.06, 0.04],
+					[0.06, 0],
+				]),
+			],
+			'x',
+			{ accent: '#a3aab4', base: '#dadde2', gloss: 0.2, seams: { angles: [2.2] } },
+		),
+		telescope: new Buildable(
+			[
+				rod(0.022, 0.33, 0.44, 16).translate(0, 0, 0.095),
+				accented(rod(0.03, 0.43, 0.46, 16).translate(0, 0, 0.095)),
+				accented(new BoxGeometry(0.026, 0.02, 0.04).translate(0.35, 0, 0.085)),
+			],
+			'x',
+			{ accent: '#2b2f38', base: '#d2ab50', crinkle: 1, gloss: 0.7 },
+		),
+		thrusters: new Buildable(
+			DIAGONALS.map(angle => cone(0.026, 0.012, -0.04 - SINK, 0.04, 12).translate(0, 0.165 * Math.cos(angle), 0.165 * Math.sin(angle))),
+			'x',
+			{ accent: '#8b95a5', base: '#40444c', gloss: 0.5 },
+		),
+		truss: new Buildable(truss(), 'x', { accent: '#7f8691', base: '#b6bcc5', gloss: 0.6 }),
+	};
+
+	/** Middle of the bounding box in the group's parent space while the group is at the origin and unturned, scaled like the ship. */
+	readonly center = new Vector3();
+	readonly radius: number;
+
+	constructor() {
+		for (const id of PART_IDS) this.group.add(this.parts[id].group);
+		this.group.scale.setScalar(SHIP_LENGTH);
+		const box = new Box3().setFromObject(this.group);
+		box.getCenter(this.center);
+		this.radius = box.getSize(new Vector3()).length() / 2;
+		loadShipOcclusion(PART_IDS.map(id => this.parts[id].mesh.geometry));
+	}
+
+	/** Shows the first `share` of `PART_IDS` (rounded up). Only hides, a part keeps its build progress. */
+	reveal(share: number) {
+		const shown = Math.ceil(share * PART_IDS.length);
+		PART_IDS.forEach((id, index) => (this.parts[id].group.visible = index < shown));
+	}
+}

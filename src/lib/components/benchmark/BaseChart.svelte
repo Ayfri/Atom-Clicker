@@ -1,4 +1,5 @@
 ﻿<script lang="ts">
+	import { clamp } from '#helpers/math.js';
 	import { HOUR_MS } from '#lib/simulation/types.js';
 	import { formatNumber, formatSimTimePrecise } from '#lib/utils.js';
 	import { areaPath, type ChartSeries, linePath, observeWidth, type Plot, transformValue, yOf } from './plot.js';
@@ -60,7 +61,7 @@
 		}
 		let index = 0;
 		if (dataLen > 1) {
-			index = Math.min(Math.max(0, Math.round((x / chartWidth) * denominator)), denominator);
+			index = clamp(Math.round((x / chartWidth) * denominator), 0, denominator);
 		}
 
 		hoveredIndex = index;

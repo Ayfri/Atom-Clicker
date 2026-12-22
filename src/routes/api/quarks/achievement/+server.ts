@@ -5,13 +5,10 @@ import { auditScore } from '#lib/server/audit/scoreAudit.server.js';
 import { RateLimiter, verifiedHandler } from '#lib/server/request.server.js';
 import { leaderboardService, quarksService } from '#lib/server/supabase.server.js';
 
-/** Every claim runs a full audit. Claim all makes 2 requests for every achievement (344 over batches of 250), so this leaves room for a few single claims on top. */
+/** Every claim runs a full audit. Claim all makes 2 requests for every achievement (351 over batches of 250), so this leaves room for a few single claims on top. */
 const claimRateLimit = new RateLimiter(60 * 1000, 15);
 
-/**
- * Only an achievement the server saw earned pays: its condition held on a state that passed the leaderboard audit, either one submitted earlier or the
- * state sent with this claim. A list of ids alone earns nothing, and a state that fails the audit still collects what was remembered before it.
- */
+/** Pays only achievements seen earned on a state that passed the audit (earlier or sent with this claim), ids alone earn nothing. */
 export const POST: RequestHandler = verifiedHandler('Failed to grant achievement quarks', async ({ data, userId }) => {
 	const { achievementIds, state } = data;
 	if (!Array.isArray(achievementIds) || achievementIds.some(id => typeof id !== 'string')) {

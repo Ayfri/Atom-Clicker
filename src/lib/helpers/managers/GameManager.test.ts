@@ -4,6 +4,7 @@ import { CurrenciesTypes } from '#data/currencies.js';
 import { GENERATOR_LEVEL_UP_COST, GENERATOR_TYPES, GENERATORS, GeneratorTypes } from '#data/generators.js';
 import { getPhotonUpgradeCost, PHOTON_UPGRADES } from '#data/photonUpgrades.js';
 import { RealmTypes } from '#data/realms.js';
+import { TOP_RODS } from '#data/rods.js';
 import { UPGRADES } from '#data/upgrades.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -649,11 +650,22 @@ describe('Cherenkov Blue Light', () => {
 		expect(gameManager.cherenkovLightAt(cap * 3)).toBe(gameManager.cherenkovLight);
 	});
 
+	test('fitting control rods raises the cap but never lowers the rate at the same output', () => {
+		const steelCap = radiationManager.maxCpm;
+		setCpm(steelCap / 2);
+		const steel = gameManager.cherenkovLight;
+		radiationManager.rods = TOP_RODS;
+		expect(radiationManager.maxCpm).toBeGreaterThan(steelCap);
+		expect(radiationManager.currentCpm).toBeCloseTo(steelCap / 2, 6);
+		expect(gameManager.cherenkovLight).toBe(steel);
+		expect(gameManager.cherenkovLightAt(steelCap)).toBe(gameManager.cherenkovLightAt(radiationManager.maxCpm));
+	});
+
 	test('a core at its cap makes at least the minimum rate, and Blue Light gains lift it past it', () => {
 		setCpm(radiationManager.maxCpm);
 		expect(gameManager.cherenkovLight).toBe(CHERENKOV_MIN);
 		gameManager.chromaticUpgrades = { blue_yield: 20, white_spectrum: 10 };
-		gameManager.chromatic = { kills: { blue: 40 * KILLS_PER_SPECTRUM_LEVEL, green: 0, red: 0 } };
+		chromaticManager.loadState({ kills: { blue: 40 * KILLS_PER_SPECTRUM_LEVEL, green: 0, red: 0 } });
 		gameManager.totalIonizesAllTime = 50;
 		expect(gameManager.cherenkovLight).toBeGreaterThan(CHERENKOV_MIN);
 		expect(gameManager.cherenkovLight).toBeCloseTo(chromaticManager.lightFor('blue', CHERENKOV_DROP, gameManager), 12);
@@ -718,5 +730,18 @@ describe('run achievements', () => {
 		currenciesManager.add(ATOMS, 1000);
 		gameManager.tick(1000, false, true);
 		expect(gameManager.unlockedAchievementIds.has('atoms_1000_no_upgrades')).toBe(false);
+	});
+});
+
+describe('power-ups', () => {
+	const surge = (startTime: number) => ({ description: '', duration: 10_000, id: `surge-${startTime}`, multiplier: 2.5, name: 'Surge', startTime });
+
+	test('a second power-up of the same type restarts it instead of multiplying again, another type still stacks', () => {
+		gameManager.addPowerUp(surge(1000));
+		gameManager.addPowerUp(surge(2000));
+		expect(gameManager.activePowerUps.map(({ startTime }) => startTime)).toEqual([2000]);
+		expect(gameManager.bonusMultiplier).toBe(2.5);
+		gameManager.addPowerUp({ description: '', duration: 3000, id: 'overload', multiplier: 6, name: 'Overload', startTime: 2500 });
+		expect(gameManager.bonusMultiplier).toBe(15);
 	});
 });

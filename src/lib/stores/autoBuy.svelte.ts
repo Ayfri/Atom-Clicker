@@ -1,7 +1,6 @@
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
 import type { GeneratorType } from '#data/generators.js';
-import { browser } from '$app/env';
 import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 
@@ -28,11 +27,8 @@ class AutoBuyManager {
 		}, 2000);
 	}
 
-	/**
-	 * Schedules live in `nextFireTimes` instead of one `setInterval` per generator: every upgrade purchase rebuilds the
-	 * interval map, and restarting the timers on each rebuild would push pending auto-buys back for as long as upgrades kept coming.
-	 */
-	private check() {
+	/** Schedules live in `nextFireTimes`, not one `setInterval` per generator: each interval map rebuild would push pending auto-buys back. */
+	#check() {
 		const now = Date.now();
 		const intervals = gameManager.autoBuyIntervals;
 
@@ -52,16 +48,15 @@ class AutoBuyManager {
 	}
 
 	init() {
-		if (!browser) return;
 		$effect(() => {
 			if (Object.keys(gameManager.autoBuyIntervals).length === 0) {
 				untrack(() => this.nextFireTimes.clear());
 				return;
 			}
-			untrack(() => this.check());
+			untrack(() => this.#check());
 			const timer = setInterval(() => {
 				const start = performance.now();
-				this.check();
+				this.#check();
 				perfTracker.track('auto:buy', start);
 			}, CHECK_INTERVAL_MS);
 			return () => clearInterval(timer);

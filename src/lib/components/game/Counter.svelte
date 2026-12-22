@@ -3,6 +3,7 @@
 	import Currency from '#components/ui/Currency.svelte';
 	import HelpIcon from '#components/ui/HelpIcon.svelte';
 	import Tooltip from '#components/ui/Tooltip.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 	import { FeatureTypes } from '#data/features.js';
 	import { RealmTypes } from '#data/realms.js';
@@ -27,7 +28,7 @@
 		return { base: multipliers.reduce((base, { value }) => base / value, gameManager.atomsPerSecond), multipliers };
 	}
 
-	const atoms = $derived(realmManager.live(RealmTypes.ATOMS, () => gameManager.atoms));
+	const atoms = $derived(realmManager.live(RealmTypes.ATOMS, () => gameManager.atoms, true));
 	const hasAutoClick = $derived(gameManager.effects.has('auto_click'));
 	const prestigeCurrencies = $derived([CurrenciesTypes.PROTONS, CurrenciesTypes.ELECTRONS].filter(type => gameManager.currencies[type].amount > 0));
 	const stabilityPaused = $derived(gameManager.activePowerUps.length > 0);
@@ -51,10 +52,7 @@
 	{#if prestigeCurrencies.length > 0}
 		<div class="mb-1 flex items-center gap-4 text-lg font-bold tabular-nums">
 			{#each prestigeCurrencies as type (type)}
-				<span class="flex items-center gap-1.5" style:color={CURRENCIES[type].color} title={type}>
-					<Currency name={type} size={20} />
-					{formatNumber(gameManager.currencies[type].amount)}
-				</span>
+				<Value class="gap-1.5" currency={type} currencyClass="size-5" style="color: {CURRENCIES[type].color}" />
 			{/each}
 		</div>
 	{/if}

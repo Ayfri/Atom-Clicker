@@ -14,11 +14,7 @@ export interface IconStackSpec {
 	label?: string;
 }
 
-/**
- * Turns "the Nth tier of a series" into a stack: the first tiers grow by drawing one more copy of the
- * icon (1 Molecule, 2 Molecules, 3 Molecules), and every tier past that keeps the full 3-copy stack but
- * spells the amount out in a small badge instead of drawing an unreadable pile.
- */
+/** Tier N draws N copies of the icon up to 3, past that the 3-copy stack gets a label instead of an unreadable pile. */
 export function tierIconStack(icon: IconName, tierIndex: number, tierValue?: number, color?: string): IconStackSpec {
 	const count = Math.min(tierIndex + 1, MAX_STACK_COUNT);
 	if (tierIndex < MAX_STACK_COUNT || tierValue === undefined) return { color, count, icon };

@@ -1,8 +1,28 @@
+# What's new 22-12-2026: Interstellar
+
+## New
+
+- **Starship**: The first metals of the Periodic Table open a shipyard by the Earth, where you build your own starship part by part.
+- **Star Map**: Fly to real stars around the Sun, up to 100 light-years away, even while the game is closed.
+- **Colonies**: Settle other star systems, then scan and survey their worlds for Colonists, Starlight and a boost to your smallest generators.
+- **Shields & Drives**: New shields open harsher stars, and a faster drive takes you much farther.
+- **Automation**: Your colonies unlock autopilots that prestige, run the reactor and end up flying the ship for you.
+- **Control Rods**: New rod materials push the reactor past its old limit and change how it looks.
+- **Next Goal**: A line always shows what to aim for next and how close you are, tap it to go there.
+
+## Improved
+
+- **Cosmos on a Computer**: The Cosmos has a new interface: the orbits themselves are the menu, and you can play it with the keyboard.
+- **First Ionize**: The reactor upgrades that lead to your first Ionize cost much less.
+- **Cloud Save**: Your progress now saves to your account as soon as you sign in, and you can turn it off in Settings.
+- **Update News**: The game tells you when a big update is out, and this page marks each of them.
+- **Power-ups**: Catching a power-up you already have now restarts its timer instead of stacking a second one.
+
 # What's new 10-11-2026
 
 - **Prism**: Colored photons get tougher more slowly up to a Spectrum cap of 50, Blue Coolant is far cheaper, and new upgrades make colored photons last longer and break faster, and the auto-clicker faster.
 
-# What's new 07-11-2026
+# What's new 07-11-2026: The Cosmos
 
 - **The Cosmos**: Your first Ionize opens a whole sky above the realms, waiting to be rediscovered, and every find boosts the rest of the game.
 - **Periodic Table**: Somewhere in that sky lies the Periodic Table, to fill one element at a time.
@@ -33,7 +53,7 @@
 
 - **Daily Quests**: New quests to fuel your reactor and, once you have ionized, to break Red, Green and Blue photons, both sized to your progress.
 
-# What's new 02-10-2026
+# What's new 02-10-2026: Ionize & the Prism
 
 ## New
 
@@ -95,7 +115,7 @@
 - **New Quark Shop Items**: Stable Currency Boosts (60 Quarks) keeps your Currency Boosts through prestige, and Stable Skill Tree (80 Quarks) keeps your Skill Tree entries through prestige.
 - **Save Check**: The game now notices if your local save was edited outside the game, and warns you when it happens.
 
-# What's new 29-07-2026
+# What's new 29-07-2026: Quarks & Daily Quests
 
 - **Quarks & Daily Quests**: Earn this rare currency from daily goals and achievements. Quarks persist through prestige resets.
 - **Quark Shop**: Spend Quarks on refundable boosts, convenience upgrades, Realm themes, and collectible leaderboard banners.
@@ -106,7 +126,7 @@
 - **First-Time Tutorial**: New players now get a short guided tour covering clicking, buildings, upgrades, prestige, and the skill tree. Replay it anytime from Settings.
 - **Help Icons**: Added contextual (?) help icons in Buildings, Upgrades, Skill Tree, and the Radiation Realm explaining how each system works.
 
-# What's new 02-02-2026
+# What's new 02-02-2026: Radiation Realm
 
 - **Radiation Realm**: Unlock a volatile new realm and harness radiation to amplify your progress.
 - **Reactor Control**: Fuel an unstable nucleus and find your own balance between output and stability.
@@ -196,7 +216,7 @@
 - Fix auto-buying not working for buildings.
 - Fix purple realm not being unlocked after protonizing even if already unlocked before.
 
-# What's new 16-07-2025
+# What's new 16-07-2025: Purple Realm
 
 - **Purple Realm**: Unlock a mysterious new gameplay dimension with the "Purple Realm" upgrade
 - Brand new upgrades for the purple realm that affects other currencies

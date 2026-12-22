@@ -234,7 +234,7 @@
 	{#if !final}
 		<div class="light-out pointer-events-none absolute inset-0">
 			{#if geometry}
-				{@const { angle, length, x, y } = geometry.beam}
+				{const { angle, length, x, y } = $derived(geometry.beam)}
 				<span
 					style:height="2px"
 					style:left="{x}px"

@@ -1,7 +1,8 @@
 <script lang="ts">
+	import NotifyButton from '#components/settings/NotifyButton.svelte';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { changelog } from '#stores/changelog.svelte.js';
-	import { ChevronDown, Paintbrush, Sparkles } from '@lucide/svelte';
+	import { ChevronDown, Paintbrush, Rocket, Sparkles, TrendingUp } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 
 	interface Entry {
@@ -16,6 +17,8 @@
 	}
 
 	interface Release {
+		/** Only a big update has a name, written after its date. */
+		bigUpdate: string | undefined;
 		date: Date | undefined;
 		groups: Group[];
 		title: string;
@@ -23,7 +26,7 @@
 
 	/** Releases shown before the "older updates" button. */
 	const SHOWN_RELEASES = 5;
-	const GROUP_ICONS: Record<string, typeof Sparkles> = { New: Sparkles, Redesigned: Paintbrush };
+	const GROUP_ICONS: Record<string, typeof Sparkles> = { Improved: TrendingUp, New: Sparkles, Redesigned: Paintbrush };
 	const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 	const relativeFormat = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
@@ -31,14 +34,15 @@
 	let showAll = $state(false);
 	const latest = $derived(releases.find(release => release.date));
 
-	/** Reads the `# Release`, `## Group` and `- **Theme**: text` lines of `Changelog.md`. */
+	/** Reads the `# Release` or `# Release: Big update`, `## Group` and `- **Theme**: text` lines of `Changelog.md`. */
 	function parse(markdown: string): Release[] {
 		const result: Release[] = [];
 		let release: Release | undefined;
 		for (const line of markdown.split('\n')) {
 			if (line.startsWith('# ')) {
-				const [, day, month, year] = line.match(/(\d{2})-(\d{2})-(\d{4})/) ?? [];
-				release = { date: year ? new Date(+year, +month - 1, +day) : undefined, groups: [], title: line.slice(2).trim() };
+				const [title, bigUpdate] = line.slice(2).trim().split(': ');
+				const [, day, month, year] = title.match(/(\d{2})-(\d{2})-(\d{4})/) ?? [];
+				release = { bigUpdate, date: year ? new Date(+year, +month - 1, +day) : undefined, groups: [], title };
 				result.push(release);
 			} else if (line.startsWith('## ')) release?.groups.push({ entries: [], label: line.slice(3).trim() });
 			else if (line.startsWith('- ') && release) {
@@ -82,6 +86,16 @@
 				{:else}
 					<h3 class="font-semibold text-accent">{release.title}</h3>
 					<p class="text-xs text-white/40">Next update</p>
+				{/if}
+				{#if release.bigUpdate}
+					<span class="flex items-center gap-1.5 self-center rounded-full bg-yellow-400/10 px-2.5 py-0.5 text-xs font-semibold text-yellow-300">
+						<Rocket aria-hidden="true" size={13} />
+						<span class="sr-only">Big update:</span>
+						{release.bigUpdate}
+					</span>
+				{/if}
+				{#if release === releases[0] && (changelog.notifications === 'default' || changelog.promptMissed) && gameManager.settings.gameplay.updateNews}
+					<div class="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2 self-center"><NotifyButton /></div>
 				{/if}
 			</header>
 

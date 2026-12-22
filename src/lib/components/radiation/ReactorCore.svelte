@@ -25,6 +25,7 @@
 		mass,
 		output: Math.min(1, cpm / maxCpm),
 		power: radiationManager.controlRodLevel,
+		rods: radiationManager.rods,
 	});
 
 	let renderer = $state.raw<ReactorRenderer>();

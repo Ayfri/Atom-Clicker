@@ -4,12 +4,15 @@
 	import PowerLever from '#components/radiation/PowerLever.svelte';
 	import RadiationUpgrades from '#components/radiation/RadiationUpgrades.svelte';
 	import ReactorCore from '#components/radiation/ReactorCore.svelte';
+	import RodMaterial from '#components/radiation/RodMaterial.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import CurrencyLabel from '#components/ui/CurrencyLabel.svelte';
 	import HelpIcon from '#components/ui/HelpIcon.svelte';
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 	import { RealmTypes } from '#data/realms.js';
+	import { RODS_ELEMENT } from '#data/rods.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { quarksManager } from '#helpers/managers/QuarksManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
@@ -38,10 +41,7 @@
 				2 + Math.round(8 * Math.min(1, cpm / radiationManager.maxCpm)) + Math.min(6, upgradesOwned)
 			:	1,
 	});
-	/**
-	 * Ionizing takes far more than 10 CPM, so after one the upgrades stay open across Ionizes and reloads. Latched so lowering the
-	 * power under 10 CPM does not hide them again, once true the derived has no dependency left.
-	 */
+	/** Latched open once 10 CPM, an upgrade or an Ionize is reached, so the derived then has no dependency left. */
 	let upgradesReached = false;
 	const showUpgrades = $derived((upgradesReached ||= radiationManager.ionizes > 0 || cpm >= 10 || upgradesOwned > 0));
 
@@ -135,8 +135,8 @@
 						{#snippet content()}
 							<div class="flex flex-col gap-1 text-left text-xs font-normal text-white/70">
 								<p>
-									A running core glows with Cherenkov radiation and makes <CurrencyLabel name={CurrenciesTypes.BLUE_LIGHT} />, more the closer it runs to its
-									cap.
+									A running core glows with Cherenkov radiation and makes <CurrencyLabel name={CurrenciesTypes.BLUE_LIGHT} />, more the harder it runs, up to
+									the cap of its first rods.
 								</p>
 								<p class="text-white/50">
 									It grows with each <CurrencyLabel name={CurrenciesTypes.BLUE_LIGHT} /> gain: Blue Yield, Full Spectrum, your Blue spectrum level and your Ionizes.
@@ -165,6 +165,11 @@
 					</div>
 				{/if}
 				<FuelInjector />
+				{#if periodicManager.identifiedSet.has(RODS_ELEMENT)}
+					<div in:reveal>
+						<RodMaterial />
+					</div>
+				{/if}
 				{#if !showUpgrades && cpm > 0}
 					<p class="border-t border-white/10 pt-2 text-center text-xs text-white/40">
 						Reach 10 CPM to open Reactor Upgrades <span class="font-mono text-white/60">{formatNumber(cpm, 0)}/10</span>

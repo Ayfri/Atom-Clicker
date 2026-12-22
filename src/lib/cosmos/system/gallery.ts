@@ -1,0 +1,202 @@
+import { texture, uniform } from 'three/tsl';
+import { Mesh, NeutralToneMapping, type Object3D, PerspectiveCamera, type RenderTarget, Scene, Sprite, type Texture, WebGPURenderer } from 'three/webgpu';
+import { STARS_BY_ID } from '#data/stars.js';
+import { generateSystem, type WorldArchetype } from '#data/systems.js';
+import { globe } from '../bodies.js';
+import type { CosmosScene } from '../CosmosScene.svelte.js';
+import { loadSurface } from '../maps.js';
+import type { CosmosQuality } from '../sceneStage.svelte.js';
+import { Sun } from '../sun.js';
+import { finishOf, starTint } from './looks.js';
+import { PALETTES, type WorldParams, worldParams } from './palettes.js';
+import { WORLD_WIDTH, WorldBaker } from './worlds.js';
+
+interface WorldReport {
+	backend: 'WebGPU' | 'WebGL 2';
+	bakes: { archetype: WorldArchetype; cpuMs: number; gpuMs: number; id: string }[];
+	compileMs: Partial<Record<WorldArchetype, number>>;
+	systemBytes: number;
+	textures: number;
+	width: number;
+}
+
+export interface WorldOptions {
+	/** The palette of every archetype when no star is given, the seed is the palette's index. */
+	palette?: number;
+	quality?: CosmosQuality;
+	star?: string;
+	webgl?: boolean;
+}
+
+/** Mercury's baked map is `rockySurface('#a39a90', '#7b736b', 7, 13)`: the same colors, craters and offset, no highland province or optional features. */
+const MERCURY: WorldParams = { colors: PALETTES.rocky[0], knobs: [7, 0, 0, 0], offset: [13, 13, 13] };
+const BODY_RADIUS = 6;
+const BODY_STEP = 14;
+const FOV = 40;
+const FRAME_MARGIN = 1.1;
+
+/**
+ * Dev viewer behind `cosmosWorlds()`, on its own renderer: the generated worlds, then Mercury's baked map next to
+ * a live bake for comparison. `close()` returns the texture counts.
+ */
+export async function showWorlds(scene: CosmosScene, { palette = 0, quality = 'high', star, webgl = false }: WorldOptions = {}) {
+	const system = star ? generateSystem(STARS_BY_ID[star]) : null;
+	/** A palette index is a seed picking palette `seed % length`, so it stays a non-negative integer. */
+	const paletteSeed = Math.abs(Math.trunc(palette));
+	const worlds = system
+		? system.bodies.map(({ archetype, id, seed }) => ({ archetype, id, params: worldParams(archetype, seed) }))
+		: (Object.keys(PALETTES) as WorldArchetype[]).map(archetype => ({ archetype, id: archetype, params: worldParams(archetype, paletteSeed) }));
+	const width = WORLD_WIDTH[quality];
+	const slots = worlds.length + 3;
+	const rowLength = slots * BODY_STEP;
+	/** Puts the star 45 degrees to the side of the row's center. */
+	const rowDistance = 2 * rowLength;
+
+	scene.hold(true);
+	const canvas = document.createElement('canvas');
+	Object.assign(canvas.style, { height: '100%', left: '0', pointerEvents: 'auto', position: 'fixed', top: '0', width: '100%', zIndex: '2147483647' });
+	document.body.append(canvas);
+	const renderer = new WebGPURenderer({ antialias: true, canvas, forceWebGL: webgl });
+	renderer.toneMapping = NeutralToneMapping;
+	renderer.setClearColor(0x000000, 1);
+	renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+	const baker = new WorldBaker(renderer);
+	const bodies: Mesh[] = [];
+	const maps: Texture[] = [];
+	const targets: RenderTarget[] = [];
+	const view = new Scene();
+	const camera = new PerspectiveCamera(FOV, 1, 1, 5000);
+	let light: Sun | null = null;
+
+	const draw = () => {
+		camera.updateMatrixWorld();
+		light?.fit(camera, canvas.clientHeight, false);
+		renderer.render(view, camera);
+	};
+	/** The row fills the width, or a body the height on a tall screen. */
+	const resize = () => {
+		renderer.setSize(window.innerWidth, window.innerHeight);
+		camera.aspect = window.innerWidth / window.innerHeight;
+		camera.updateProjectionMatrix();
+		const tan = Math.tan((FOV / 2) * (Math.PI / 180));
+		const distance = Math.max((rowLength / 2 / (tan * camera.aspect)) * FRAME_MARGIN, (BODY_RADIUS * 2) / tan);
+		camera.position.set(rowDistance, 0, -rowDistance + distance);
+		camera.lookAt(rowDistance, 0, -rowDistance);
+		draw();
+	};
+	let dragging = false;
+	const onDown = () => (dragging = true);
+	const onUp = () => (dragging = false);
+	const onMove = ({ movementX }: PointerEvent) => {
+		if (!dragging) return;
+		for (const body of bodies) body.rotation.y += movementX * 0.01;
+		draw();
+	};
+	/** Captured, so the map or a modal under the viewer don't take the same key. */
+	const onKey = (event: KeyboardEvent) => {
+		if (event.key !== 'Escape') return;
+		event.stopImmediatePropagation();
+		close();
+	};
+	const listeners = new AbortController();
+	const listen = () => {
+		const { signal } = listeners;
+		canvas.addEventListener('pointerdown', onDown, { signal });
+		window.addEventListener('blur', onUp, { signal });
+		window.addEventListener('pointercancel', onUp, { signal });
+		window.addEventListener('pointermove', onMove, { signal });
+		window.addEventListener('pointerup', onUp, { signal });
+		window.addEventListener('resize', resize, { signal });
+		window.addEventListener('keydown', onKey, { capture: true, signal });
+	};
+
+	let texturesBefore = 0;
+	let freed: { texturesAfter: number; texturesBefore: number } | null = null;
+	const closed = () => freed !== null;
+	const close = () => {
+		if (freed) return freed;
+		listeners.abort();
+		view.traverse(object => {
+			if (object instanceof Mesh) object.geometry.dispose();
+			if (object instanceof Mesh || object instanceof Sprite) for (const material of [object.material].flat()) material.dispose();
+		});
+		for (const target of targets) target.dispose();
+		for (const map of maps) map.dispose();
+		baker.dispose();
+		freed = { texturesAfter: renderer.info.memory.textures, texturesBefore };
+		/** A renderer that never initialized has nothing to dispose and rejects. */
+		renderer.dispose().catch(() => {});
+		canvas.remove();
+		scene.hold(false);
+		return freed;
+	};
+
+	const report: WorldReport = { backend: 'WebGL 2', bakes: [], compileMs: {}, systemBytes: 0, textures: 0, width };
+	try {
+		await renderer.init();
+		if (closed()) return { close, report };
+		report.backend = 'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL 2';
+		listen();
+		/** The first draw creates the renderer's output textures, which outlive the bodies: they count on both sides. */
+		resize();
+		texturesBefore = renderer.info.memory.textures;
+
+		for (const archetype of new Set([...worlds.map(world => world.archetype), 'rocky' as const])) {
+			const start = performance.now();
+			await baker.compile([archetype]);
+			if (closed()) return { close, report };
+			report.compileMs[archetype] = performance.now() - start;
+		}
+
+		const bake = async (archetype: WorldArchetype, params: WorldParams, id: string) => {
+			const start = performance.now();
+			const target = baker.bake(archetype, params, width);
+			const cpuMs = performance.now() - start;
+			targets.push(target);
+			await renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1);
+			report.bakes.push({ archetype, cpuMs, gpuMs: performance.now() - start, id });
+			report.systemBytes += (width * (width / 2) * 4 * 4) / 3;
+			return texture(target.texture).rgb;
+		};
+		const reveal = uniform(1);
+		let slot = 0;
+		const place = (object: Object3D) => {
+			object.position.set(rowDistance + (slot++ - (slots - 1) / 2) * BODY_STEP, 0, -rowDistance);
+			view.add(object);
+		};
+		const placeBody = (mesh: Mesh) => {
+			bodies.push(mesh);
+			place(mesh);
+		};
+
+		const masks = await loadSurface('sun').catch(() => null);
+		if (masks) maps.push(masks);
+		if (closed()) return { close, report };
+		/** Only a swatch of the star's color: its corona and glow would wash the row out. The light comes from the origin. */
+		light = new Sun(masks, { radius: BODY_RADIUS, tint: system ? starTint(system.star.temperature) : 0xffffff });
+		light.corona = false;
+		place(light.group);
+		for (const { archetype, id, params } of worlds) {
+			const albedo = await bake(archetype, params, id);
+			if (closed()) return { close, report };
+			placeBody(globe(finishOf(archetype, params.colors))(reveal, albedo, BODY_RADIUS));
+		}
+		const mercury = await loadSurface('mercury');
+		maps.push(mercury);
+		if (closed()) return { close, report };
+		placeBody(globe()(reveal, texture(mercury).rgb, BODY_RADIUS));
+		const reference = await bake('rocky', MERCURY, 'mercury');
+		if (closed()) return { close, report };
+		placeBody(globe()(reveal, reference, BODY_RADIUS));
+
+		report.textures = renderer.info.memory.textures;
+		draw();
+		console.table(report.bakes);
+	} catch (error) {
+		/** Closing mid-bake leaves the GPU call without its target, which is no error to report. */
+		const wasClosed = closed();
+		close();
+		if (!wasClosed) throw error;
+	}
+	return { close, report };
+}

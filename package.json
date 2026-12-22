@@ -3,11 +3,13 @@
 	"version": "0.0.1",
 	"private": true,
 	"scripts": {
+		"bake:ship": "bun --preload ./tests/preload.ts src/lib/cosmos/bake/bakeShip.ts",
 		"dev": "vite dev",
 		"build": "vite build",
 		"preview": "vite preview",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"test": "bun test --parallel",
 		"benchmark": "vite dev --open /benchmark",
 		"bench": "bun run scripts/benchmark.ts",
 		"db:start": "supabase start",
@@ -19,16 +21,16 @@
 		"db:types": "supabase gen types typescript > src/lib/types/supabase.ts"
 	},
 	"devDependencies": {
-		"@sveltejs/adapter-cloudflare": "9.0.0",
-		"@sveltejs/kit": "3.4.0",
-		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"@sveltejs/adapter-cloudflare": "9.1.0",
+		"@sveltejs/kit": "3.5.3",
+		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@tailwindcss/vite": "4.3.5",
-		"@types/bun": "^1.4.5",
+		"@types/bun": "^1.5.0",
 		"@types/node": "^26.6.6",
 		"@types/three": "^0.187.0",
 		"supabase": "^3.2.0",
-		"svelte": "^5.59.0",
-		"svelte-check": "4.7.8",
+		"svelte": "^5.63.0",
+		"svelte-check": "4.8.1",
 		"tailwindcss": "4.3.5",
 		"typescript": "6.0.3",
 		"vite": "8.3.8",
@@ -48,7 +50,7 @@
 		"#lib/*": "./src/lib/*",
 		"#stores/*": "./src/lib/stores/*"
 	},
-	"packageManager": "bun@1.4.4",
+	"packageManager": "bun@1.5.0",
 	"trustedDependencies": [
 		"esbuild",
 		"workerd"

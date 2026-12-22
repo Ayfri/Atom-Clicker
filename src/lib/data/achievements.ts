@@ -3,6 +3,7 @@ import type { GameManager } from '#helpers/managers/GameManager.svelte.js';
 import { tierIconStack } from '#helpers/iconStacks.js';
 import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
+import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 import { formatNumber } from '#lib/utils.js';
@@ -14,6 +15,7 @@ import { GUEST_STAR_TIERS, guestStarAchievementId } from '#data/guestStars.js';
 import { CURRENCY_ICON_NAMES, GENERATOR_ICON_NAMES } from '#data/iconNames.js';
 import { NEUTRINO_TIERS, neutrinoAchievementId } from '#data/neutrinos.js';
 import { SKILL_UPGRADES } from '#data/skillTree.js';
+import { SHIELD_IDS, SHIELDS } from '#data/starship.js';
 import { UPGRADES } from '#data/upgrades.js';
 
 const SPECIAL_ACHIEVEMENTS: Achievement[] = [
@@ -414,6 +416,66 @@ function createNeutrinoAchievements(): Achievement[] {
 	}));
 }
 
+const galaxyLocked = () => !galaxyManager.unlocked;
+
+/**
+ * Audited: settled systems, surveyed bodies and shields never go down, and the audit refuses a `settled` flag on an unbuilt colony.
+ * No achievement counts held Colonists, they get spent.
+ */
+function createSystemAchievements(): Achievement[] {
+	const names = ['First Colony', 'Two Suns', 'Interstellar'];
+	return [1, 2, 3].map((tier, index) => ({
+		audited: true,
+		id: `galaxy_systems_${tier}`,
+		name: names[index],
+		description: tier === 1 ? 'Settle a star system' : `Settle ${tier} star systems`,
+		iconStack: tierIconStack('orbit', index, tier),
+		condition: () => galaxyManager.systems >= tier,
+		hiddenCondition: galaxyLocked,
+	}));
+}
+
+/** The tiers stop at 30 because the three reachable systems hold 34 bodies, planets, moons, belts, asteroids and comets. */
+function createSurveyedWorldAchievements(): Achievement[] {
+	const names = ['Surveyor', 'Cartographer', 'World Walker', 'Astronomer'];
+	return [5, 10, 15, 30].map((tier, index) => ({
+		audited: true,
+		id: `galaxy_bodies_${tier}`,
+		name: names[index],
+		description: `Survey ${tier} bodies in other star systems`,
+		iconStack: tierIconStack('globe', index, tier),
+		condition: () => galaxyManager.surveyedBodies.length >= tier,
+		hiddenCondition: galaxyLocked,
+	}));
+}
+
+function createShieldAchievements(): Achievement[] {
+	return SHIELD_IDS.map((id, index) => ({
+		audited: true,
+		id: `galaxy_shield_${id}`,
+		name: SHIELDS[id].name,
+		description: `Fit the ${SHIELDS[id].name}`,
+		iconStack: tierIconStack('shieldCheck', index),
+		condition: () => galaxyManager.shields.includes(id),
+		hiddenCondition: galaxyLocked,
+	}));
+}
+
+/** Audited: `sunFound` only grows, and the audit refuses a star without a colony. */
+function createColonySkyAchievements(): Achievement[] {
+	return [
+		{
+			audited: true,
+			id: 'galaxy_sun_found',
+			name: 'Pale Yellow Dot',
+			description: 'Find the Sun in the sky of a colony',
+			iconStack: tierIconStack('star', 0),
+			condition: () => galaxyManager.sunFound.length > 0,
+			hiddenCondition: galaxyLocked,
+		},
+	];
+}
+
 function createCurrencyAchievements(types: CurrencyName[], audited = false): AchievementGroup[] {
 	return types
 		.map(type => CURRENCIES[type])
@@ -582,6 +644,10 @@ export const ACHIEVEMENT_GROUPS: AchievementGroup[] = [
 	{ achievements: createGuestStarAchievements(), name: 'Guest Stars', tiered: true },
 	{ achievements: createNeutrinoAchievements(), name: 'Neutrinos', tiered: true },
 	...createCurrencyAchievements([CurrenciesTypes.STARLIGHT], true),
+	{ achievements: createSystemAchievements(), name: 'Systems', tiered: true },
+	{ achievements: createSurveyedWorldAchievements(), name: 'Surveyed Worlds', tiered: true },
+	{ achievements: createShieldAchievements(), name: 'Shields', tiered: false },
+	{ achievements: createColonySkyAchievements(), name: 'Colony Sky', tiered: false },
 ];
 
 export const ACHIEVEMENTS = Object.fromEntries(ACHIEVEMENT_GROUPS.flatMap(group => group.achievements).map(achievement => [achievement.id, achievement]));
