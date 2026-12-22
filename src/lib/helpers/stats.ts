@@ -95,7 +95,7 @@ export const statsConfig = {
 		defaultValue: {
 			automation: { autoClick: false, autoClickPhotons: false, electronize: false, generators: [], protonize: false, reactor: false, ship: false, system: false, upgrades: false },
 			display: { notation: 'suffix' },
-			gameplay: { goalLine: true, keepScreenOn: false, offlineProgressEnabled: true },
+			gameplay: { goalLine: true, keepScreenOn: false, offlineProgressEnabled: true, updateNews: true },
 			upgrades: { displayAlreadyBought: false },
 		} satisfies Settings,
 		layer: LAYERS.NEVER,

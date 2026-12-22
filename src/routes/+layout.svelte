@@ -9,7 +9,9 @@
 	import SEO from '#components/system/SEO.svelte';
 	import Hints from '#components/tutorial/Hints.svelte';
 	import TooltipPortal from '#components/ui/TooltipPortal.svelte';
+	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
+	import { changelog } from '#stores/changelog.svelte.js';
 	import { prestigeStore } from '#stores/prestige.svelte.js';
 	import { supabaseAuth } from '#stores/supabaseAuth.svelte.js';
 	import { toastStore } from '#stores/toasts.svelte.js';
@@ -49,14 +51,20 @@
 	$effect(() => {
 		if (!updated.current || updatePromptShown) return;
 		updatePromptShown = true;
+		void promptReload();
+	});
+
+	/** An old build can't submit its score, so with the update news turned off the prompt stays and only loses the name of the update. */
+	async function promptReload() {
+		const bigUpdate = gameManager.settings.gameplay.updateNews ? await changelog.waitingBigUpdate() : null;
 		toastStore.info({
 			action: () => location.reload(),
 			actionLabel: 'Reload',
 			duration: 0,
-			message: 'Reload to get the latest version, your progress is saved.',
-			title: 'New Version Available',
+			message: bigUpdate ? 'A big update is waiting. Reload to play it, your progress is saved.' : 'Reload to get the latest version, your progress is saved.',
+			title: bigUpdate ?? 'New Version Available',
 		});
-	});
+	}
 </script>
 
 <SEO />

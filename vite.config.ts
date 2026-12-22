@@ -5,9 +5,11 @@ import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { defineConfig, type Plugin } from 'vite';
+import { latestBigUpdate } from './src/lib/changelog.ts';
 
+const changelog = readFileSync('static/Changelog.md', 'utf8');
 /** The newest changelog heading, so the Settings dot knows about unread changes without fetching the file. */
-const changelogVersion = readFileSync('static/Changelog.md', 'utf8').match(/^# (.+)$/m)?.[1].trim() ?? '';
+const changelogVersion = changelog.match(/^# (.+)$/m)?.[1].trim() ?? '';
 
 /**
  * Dev server only: `cosmosBake()` in the console posts every map it baked here as one form, written to `static/cosmos/<id>.webp`. A
@@ -33,7 +35,7 @@ const cosmosBake: Plugin = {
 };
 
 export default defineConfig({
-	define: { __CHANGELOG_VERSION__: JSON.stringify(changelogVersion) },
+	define: { __BIG_UPDATE__: JSON.stringify(latestBigUpdate(changelog)), __CHANGELOG_VERSION__: JSON.stringify(changelogVersion) },
 	plugins: [
 		cosmosBake,
 		tailwindcss(),

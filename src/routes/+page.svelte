@@ -14,6 +14,7 @@
 	import { autoBuyManager } from '#stores/autoBuy.svelte.js';
 	import { autoSave } from '#stores/autoSave.svelte.js';
 	import { autoUpgradeManager } from '#stores/autoUpgrade.svelte.js';
+	import { changelog } from '#stores/changelog.svelte.js';
 	/** Side-effect import: builds the install store at load, it pushes the installed app flag into the game. */
 	import '#stores/install.svelte.js';
 	import { leaderboard } from '#stores/leaderboard.svelte.js';
@@ -150,6 +151,18 @@
 		});
 	}
 
+	function announceBigUpdate() {
+		const bigUpdate = changelog.takeBigUpdate();
+		if (!bigUpdate || !gameManager.settings.gameplay.updateNews) return;
+		toastStore.info({
+			action: () => ui.openSettings('changelog'),
+			actionLabel: "See what's new",
+			duration: 0,
+			message: 'A big update is out.',
+			title: bigUpdate,
+		});
+	}
+
 	/** Account bootstrap is network-bound, so it runs beside the game loop instead of delaying it. */
 	async function bootstrapAccount() {
 		await supabaseAuth.init();
@@ -218,6 +231,7 @@
 			ui.openModal(OfflineProgress);
 		}
 
+		announceBigUpdate();
 		reveals.arm();
 
 		lastUpdateTime = performance.now();

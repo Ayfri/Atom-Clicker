@@ -5,7 +5,7 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import type { NumberNotation } from '#lib/types/game.js';
 	import { ui } from '#stores/ui.svelte.js';
-	import { Coffee, Lightbulb, MoonStar, Numbers, RotateCcw, Target } from '@lucide/svelte';
+	import { Coffee, Lightbulb, Megaphone, MoonStar, Numbers, RotateCcw, Target } from '@lucide/svelte';
 
 	const notations: { id: NumberNotation; label: string }[] = [
 		{ id: 'suffix', label: '1.50Qa' },
@@ -42,6 +42,10 @@
 
 	<SettingRow description="Show a line naming your next goal and how close you are." icon={Target} title="Next goal">
 		<Switch bind:checked={gameManager.settings.gameplay.goalLine} label="Next goal" />
+	</SettingRow>
+
+	<SettingRow description="Tell me when a big update is out." icon={Megaphone} title="Update news">
+		<Switch bind:checked={gameManager.settings.gameplay.updateNews} label="Update news" />
 	</SettingRow>
 
 	<SettingRow description="Show every tip again from the start." icon={RotateCcw} title="Replay tips">

@@ -54,7 +54,7 @@
 		{
 			label: 'Game',
 			tabs: [
-				{ component: Gameplay, description: 'Offline progress, numbers, tips and goals', icon: SlidersHorizontal, id: 'gameplay', label: 'Gameplay' },
+				{ component: Gameplay, description: 'Offline progress, numbers, tips and news', icon: SlidersHorizontal, id: 'gameplay', label: 'Gameplay' },
 				{ component: GlobalStats, description: 'Your progress in numbers', icon: ChartLine, id: 'stats', label: 'Stats' },
 				{ component: Changelog, description: 'What changed in each update', icon: FileText, id: 'changelog', label: 'Changelog', notification: () => changelog.unread },
 				inApp

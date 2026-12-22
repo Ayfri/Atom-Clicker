@@ -410,6 +410,8 @@ export interface Settings {
 		/** Holds a screen wake lock while the game is visible. */
 		keepScreenOn: boolean;
 		offlineProgressEnabled: boolean;
+		/** Announces a big update, on the first visit after it and in a tab still open on the previous version. */
+		updateNews: boolean;
 	};
 	upgrades: {
 		displayAlreadyBought: boolean;
