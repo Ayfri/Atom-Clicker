@@ -1,5 +1,6 @@
 import { FeatureTypes } from '#data/features.js';
 import type { GameManager } from '#helpers/managers/GameManager.svelte.js';
+import { formatDuration } from '#lib/utils.js';
 
 /** The gain a prestige has to reach, as a multiple of the last one of its kind, far under the 0.5/s `protonise_rate` warning of the audit. */
 export const GAIN_RATIO = 5;
@@ -32,6 +33,19 @@ export class AutoPrestige {
 
 	protonized(gain: number) {
 		this.#protonize = gain;
+	}
+
+	/** When the next one fires if the gain stays where it is, which only a growing gain makes sooner. */
+	forecast(manager: GameManager, kind: 'electronize' | 'protonize'): string {
+		const gain = kind === 'electronize' ? manager.electronizeElectronsGain : manager.protoniseProtonsGain;
+		if (gain <= 0) return 'Waiting for a first gain.';
+		const last = (kind === 'electronize' ? this.#electronize : this.#protonize) ?? gain;
+		const run = manager.clock() - manager.runStartedAt;
+		const left = (ms: number) => formatDuration(Math.max(0, ms - run));
+		if (gain >= GAIN_RATIO * last) return `Next in ${left(MIN_AUTO_RUN_MS)}.`;
+		const now = `now ${+(gain / last).toFixed(2)}x`;
+		if (gain > last) return `Next in ${left(PLATEAU_RUN_MS)}, sooner at ${GAIN_RATIO}x the last gain (${now}).`;
+		return `Waiting to beat the last gain (${now}).`;
 	}
 
 	/** The Electronize goes first, it empties the atoms so no Protonize follows in the same tick. */

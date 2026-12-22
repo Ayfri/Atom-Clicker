@@ -152,6 +152,29 @@ describe('auto Electronize', () => {
 	});
 });
 
+describe('forecast', () => {
+	const forecast = (runMs: number) => {
+		gameManager.runStartedAt = gameManager.clock() - runMs;
+		return gameManager.autoPrestige.forecast(gameManager, 'protonize');
+	};
+
+	test('counts down to the shortest run at 5x the last gain and to the plateau above it', () => {
+		gameManager.autoPrestige.protonized(100);
+		withProtonGain(500);
+		expect(forecast(MIN_AUTO_RUN_MS - 90_500)).toStartWith('Next in 1m 30s.');
+		expect(forecast(PLATEAU_RUN_MS)).toStartWith('Next in 0s.');
+		withProtonGain(200);
+		expect(forecast(PLATEAU_RUN_MS - 90_500)).toBe('Next in 1m 30s, sooner at 5x the last gain (now 2x).');
+	});
+
+	test('names no time while nothing would fire', () => {
+		expect(forecast(0)).toBe('Waiting for a first gain.');
+		gameManager.autoPrestige.protonized(100);
+		withProtonGain(50);
+		expect(forecast(PLATEAU_RUN_MS)).toBe('Waiting to beat the last gain (now 0.5x).');
+	});
+});
+
 describe('colony skills', () => {
 	const hint = (id: string) => HINTS.find(entry => entry.id === id)!;
 	const settle = (count: number) =>

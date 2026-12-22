@@ -19,8 +19,10 @@
 	import { LAYERS } from '#helpers/stats.js';
 	import type { EffectStat, PrestigeListItem } from '#lib/types/game.js';
 	import { formatNumber } from '#lib/utils.js';
+	import { clock } from '#stores/clock.svelte.js';
 	import { prestigeStore } from '#stores/prestige.svelte.js';
 	import { Info, Sparkles } from '@lucide/svelte';
+	import { untrack } from 'svelte';
 
 	interface Props {
 		animation: 'electronize' | 'protonise';
@@ -47,6 +49,11 @@
 
 	const title = $derived(animation === 'protonise' ? 'Protonize' : 'Electronize');
 	const auto = $derived(animation === 'protonise' ? ({ feature: FeatureTypes.AUTO_PROTONIZE, key: 'protonize' } as const) : ({ feature: FeatureTypes.AUTO_ELECTRONIZE, key: 'electronize' } as const));
+	/** Read once a second: the gain moves at 50 Hz. */
+	const forecast = $derived.by(() => {
+		void clock.now;
+		return untrack(() => gameManager.autoPrestige.forecast(gameManager, auto.key));
+	});
 	const color = $derived(CURRENCIES[currency].color);
 	const shade = (percent: number) => `color-mix(in oklab, ${color} ${percent}%, black)`;
 	const buttonGradient = $derived(`linear-gradient(100deg, ${shade(38)}, ${shade(68)}, ${shade(38)})`);
@@ -286,6 +293,7 @@
 				<AutoButton
 					description="{title} on its own once the gain reaches {GAIN_RATIO}x the last one, or beats it at all after {PLATEAU_RUN_MS / 60_000} minutes. A run always lasts {MIN_AUTO_RUN_MS / 60_000} minutes at least"
 					onClick={() => (gameManager.settings.automation[auto.key] = !gameManager.settings.automation[auto.key])}
+					status={forecast}
 					toggled={gameManager.settings.automation[auto.key]}
 				/>
 				at {GAIN_RATIO}x the last gain, after {MIN_AUTO_RUN_MS / 60_000} min
