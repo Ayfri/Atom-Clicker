@@ -8,7 +8,7 @@
 		const { drive, homes, location } = galaxyManager;
 		const { kind } = STARS_BY_ID[starId];
 		if (starId === location) return 'The ship is here.';
-		if (starId !== 'sol' && !galaxyManager.charts.includes(starId)) return 'Measure it from an observatory to plot a course: its distance is still a guess.';
+		if (starId !== 'sol' && !galaxyManager.charts.includes(starId)) return 'Measure it from an observatory to plot a course.';
 		if (!galaxyManager.supportedKinds.includes(kind)) {
 			const shield = Object.values(SHIELDS).find(entry => entry.kind === kind);
 			return shield ? `Needs the ${shield.name}.` : 'Too harsh for this hull.';

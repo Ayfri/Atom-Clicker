@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { dev } from '$app/env';
 	import { NEARBY_STARS, type NearbyStar, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
+	import { CHARTS_NEEDED } from '#data/starship.js';
 	import { Hyperspace } from '#helpers/canvas/Hyperspace.js';
 	import { type MapStar, StarMap } from '#helpers/canvas/StarMap.js';
 	import { cosmosFx } from '#helpers/cosmosFx.js';
@@ -314,7 +315,7 @@
 							starId={selected}
 						/>
 					{:else}
-						<p class="text-center text-xs text-white/60 md:text-left">Tap a named star to see if the ship can reach it.</p>
+						<p class="text-center text-xs text-white/60 md:text-left">{galaxyManager.shipCharts === CHARTS_NEEDED ? 'Tap a star to measure it or to see if the ship can reach it.' : 'Tap a named star to see if the ship can reach it.'}</p>
 					{/if}
 				</div>
 			{/if}

@@ -442,7 +442,18 @@ describe('StarMap gestures', () => {
 		expect(selections).toEqual(['sol', null]);
 	});
 
-	test('a grey star cannot be tapped', () => {
+	test('a star waiting to be measured is tapped, and named once selected', () => {
+		const map = createMap();
+		show();
+		const stars: MapStar[] = [...STARS, { color: '#ffd9a0', id: 'measurable', label: 'Ross 128', look: 'grey', position: [-6, 0, -5], progress: null }];
+		map.setState({ ...STATE, stars });
+		const at = project([-6, 0, -5], mapFrame({ tilt: 0.55, yaw: 0, zoom: 1 }, CANVAS_SIZE, CANVAS_SIZE, NO_PAN));
+		fire('pointerdown', { clientX: at.x, clientY: at.y, pointerId: 1 });
+		fire('pointerup', { clientX: at.x, clientY: at.y, pointerId: 1 });
+		expect(selections).toEqual(['measurable']);
+	});
+
+	test('a star too far to measure cannot be tapped', () => {
 		const map = createMap();
 		show();
 		map.setState(STATE);

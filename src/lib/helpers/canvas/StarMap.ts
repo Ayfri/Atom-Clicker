@@ -18,13 +18,13 @@ const HARSH_LABEL = 'rgba(255, 255, 255, 0.5)';
 const HARSH_RING = 'rgba(255, 255, 255, 0.4)';
 const LABEL = 'rgba(255, 255, 255, 0.92)';
 const LABEL_SHADOW = 'rgba(0, 0, 0, 0.9)';
-/** A map opened from the Cosmos starts on the Sun where the scene showed it, `zoom` times closer, and eases out: the solar system shrinks into the map's Sun. */
+/** A map opened from the Cosmos starts on the ship's star where the scene showed it, `zoom` times closer, and eases out: the system shrinks into its star. */
 const OPENING = { seconds: 1.1, zoom: 3 } as const;
 const PAN_SECONDS = 0.3;
 /** The ring of a colony star: a track, an arc for the share of bodies surveyed, and a workshop tick of length `tick` per colony piece paid. */
 const PROGRESS = { arc: '#ff9e7a', radius: 7, tick: 3, track: 'rgba(255, 255, 255, 0.15)', workshop: '#ffd27a' } as const;
 const RETICLE = { ring: 14, tick: 8 } as const;
-/** Scratch point of the opening's Sun, so a draw allocates nothing. */
+/** Scratch point of the opening's star, so a draw allocates nothing. */
 const SCRATCH: Projected = { depth: 0, footX: 0, footY: 0, id: '', scale: 0, x: 0, y: 0 };
 /** The label of the selected star clears its reticle ring on every side. */
 const SELECTED_GAP = RETICLE.ring - LABEL_GAP.side + 3;
@@ -49,6 +49,7 @@ const ZOOM_IN_PULL = { amount: 0.45, resetMs: 600 } as const;
 export interface MapStar {
 	color: string;
 	id: string;
+	/** Null for a star that can't be tapped. */
 	label: string | null;
 	look: 'grey' | 'harsh' | 'home' | 'lit';
 	/** Light-years, scene frame, y is ecliptic north. */
@@ -118,7 +119,7 @@ export class StarMap extends CanvasLoop {
 	private readonly mapped: MapFrame = { cosTilt: 0, cosYaw: 0, cx: 0, cy: 0, distance: 0, focal: 0, focus: ORIGIN, sinTilt: 0, sinYaw: 0 };
 	/** The boxes of the ring, galactic core, reach and route labels, filled by each draw: the star labels keep off them. */
 	private readonly obstacles: LabelRect[] = Array.from({ length: PLANE_BOXES + 1 }, () => ({ bottom: 0, left: 0, right: 0, top: 0 }));
-	/** Seconds into the opening (`OPENING.seconds` when settled) and where the Sun starts from the canvas center. It adds to the view, so a gesture never fights it. */
+	/** Seconds into the opening (`OPENING.seconds` when settled) and where the ship's star starts from the canvas center. It adds to the view, so a gesture never fights it. */
 	private readonly opening = { elapsed: OPENING.seconds as number, x: 0, y: 0 };
 	private readonly pan = { x: 0, y: 0 };
 	private readonly panFrom = { x: 0, y: 0 };
@@ -159,7 +160,7 @@ export class StarMap extends CanvasLoop {
 		super.destroy();
 	}
 
-	/** Plays the opening from the Sun at client point `x`, `y`, see `OPENING`. Reduced motion opens on the settled view. */
+	/** Plays the opening from the ship's star at client point `x`, `y`, see `OPENING`. Reduced motion opens on the settled view. */
 	openFrom(x: number, y: number) {
 		if (prefersReducedMotion.current) return;
 		const rect = this.canvas.getBoundingClientRect();
@@ -186,9 +187,12 @@ export class StarMap extends CanvasLoop {
 				sprite: star.look === 'home' || star.look === 'lit' ? this.sprite(star.color, paintStar(star.color), 128) : null,
 				star,
 			}));
+		}
+		if (state.stars !== previous.stars || state.selected !== previous.selected) {
 			this.labels = [];
 			for (const slot of this.slots) {
-				if (slot.star.label === null || slot.star.look === 'grey') continue;
+				/** Over a hundred stars wait to be measured at once: only the selected one is named. */
+				if (slot.star.label === null || (slot.star.look === 'grey' && slot.star.id !== state.selected)) continue;
 				this.labels.push({ align: 'left', always: false, gap: 0, height: LABEL_HEIGHT, hidden: false, rank: 0, slot, text: slot.star.label, textX: 0, textY: 0, width: 0, x: 0, y: 0 });
 			}
 			this.measureLabels();
@@ -285,9 +289,10 @@ export class StarMap extends CanvasLoop {
 			if (point.scale === 0) continue;
 			const near = clamp(point.scale / focusScale, DEPTH_SIZE.min, DEPTH_SIZE.max);
 			if (star.look === 'grey') {
-				ctx.fillStyle = GREY_DOT;
+				const measurable = star.label !== null;
+				ctx.fillStyle = measurable ? star.color : GREY_DOT;
 				ctx.beginPath();
-				ctx.arc(point.x, point.y, 1.4 * near, 0, TAU);
+				ctx.arc(point.x, point.y, (measurable ? 2 : 1.4) * near, 0, TAU);
 				ctx.fill();
 			} else if (star.look === 'harsh') {
 				ctx.globalAlpha = 0.6;
@@ -388,14 +393,14 @@ export class StarMap extends CanvasLoop {
 		this.redraw();
 	}
 
-	/** The frame around the ship's star, during the opening closer and with the Sun eased in from where the scene showed it. */
+	/** The frame around the ship's star, during the opening closer and with that star eased in from where the scene showed it. */
 	private currentFrame() {
 		const frame = mapFrame(this.view, this.width, this.height, this.pan, this.focus, this.mapped);
 		const { elapsed, x, y } = this.opening;
 		if (elapsed >= OPENING.seconds) return frame;
 		const left = 1 - easeOut(elapsed / OPENING.seconds);
 		frame.distance /= 1 + (OPENING.zoom - 1) * left;
-		project(ORIGIN, frame, '', SCRATCH);
+		project(this.focus, frame, '', SCRATCH);
 		if (SCRATCH.scale === 0) return frame;
 		frame.cx += (this.width / 2 + x - SCRATCH.x) * left;
 		frame.cy += (this.height / 2 + y - SCRATCH.y) * left;
@@ -487,7 +492,7 @@ export class StarMap extends CanvasLoop {
 		const start = performance.now();
 		const rect = this.canvas.getBoundingClientRect();
 		this.projectAll(this.currentFrame());
-		const pickable = this.slots.filter(({ star }) => star.look !== 'grey').map(({ point }) => point);
+		const pickable = this.slots.filter(({ star }) => star.label !== null).map(({ point }) => point);
 		this.onSelect(pickStar(pickable, event.clientX - rect.left, event.clientY - rect.top, TAP_RADIUS[pointerKind(event)]));
 		perfTracker.track('input:map-tap', start);
 	};
