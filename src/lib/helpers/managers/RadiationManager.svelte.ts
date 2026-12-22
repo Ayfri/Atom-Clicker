@@ -203,6 +203,23 @@ class RadiationManager {
 		return this.multiplierFor(this.offlineAvgCpm);
 	}
 
+	/** Levels the Electrons held pay for in a row. */
+	affordableLevels(upgradeId: string): number {
+		const upgrade = RADIATION_UPGRADES[upgradeId];
+		const level = this.upgradeLevels[upgradeId] ?? 0;
+		let left = currenciesManager.getAmount(CurrenciesTypes.ELECTRONS);
+		let count = 0;
+		while (level + count < upgrade.maxLevel && (left -= getRadiationUpgradePrice(upgrade, level + count).amount) >= 0) count++;
+		return count;
+	}
+
+	/** Returns the number of levels bought. */
+	purchaseMaxUpgrade(upgradeId: string): number {
+		let bought = 0;
+		while (this.purchaseUpgrade(upgradeId)) bought++;
+		return bought;
+	}
+
 	purchaseUpgrade(upgradeId: string): boolean {
 		const upgrade = RADIATION_UPGRADES[upgradeId];
 		if (!upgrade) return false;

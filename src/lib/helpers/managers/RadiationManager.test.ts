@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { CurrenciesTypes } from '#data/currencies.js';
+import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 import { ROD_MATERIALS } from '#data/rods.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -58,6 +59,28 @@ describe('reactor', () => {
 		expect(radiationManager.tickOffline(3600)).toBe(1);
 		radiationManager.tick(1000);
 		expect(radiationManager.mass).toBe(0);
+	});
+});
+
+describe('upgrades', () => {
+	const ID = 'coolant_pumps';
+
+	test('buying the maximum gets the levels announced and leaves less than the next price', () => {
+		currenciesManager.add(CurrenciesTypes.ELECTRONS, 500);
+		const announced = radiationManager.affordableLevels(ID);
+		expect(announced).toBeGreaterThan(1);
+		expect(radiationManager.purchaseMaxUpgrade(ID)).toBe(announced);
+		expect(radiationManager.upgradeLevels[ID]).toBe(announced);
+		expect(gameManager.electrons).toBeGreaterThanOrEqual(0);
+		expect(radiationManager.affordableLevels(ID)).toBe(0);
+	});
+
+	test('buying the maximum stops at the last level', () => {
+		currenciesManager.add(CurrenciesTypes.ELECTRONS, 1e12);
+		const { maxLevel } = RADIATION_UPGRADES[ID];
+		expect(radiationManager.affordableLevels(ID)).toBe(maxLevel);
+		expect(radiationManager.purchaseMaxUpgrade(ID)).toBe(maxLevel);
+		expect(radiationManager.purchaseMaxUpgrade(ID)).toBe(0);
 	});
 });
 
