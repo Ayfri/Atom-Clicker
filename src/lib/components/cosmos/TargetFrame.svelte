@@ -18,10 +18,10 @@
 
 	let { children, color, id, kicker, name, onClose, track }: Props = $props();
 
-	const PANEL_WIDTH = 288;
-	/** Fixed, so the line knows where the title ends without reading the layout. */
-	const TITLE_HEIGHT = 64;
-	const MARGIN = 16;
+	const PANEL_WIDTH = 320;
+	/** From the panel's top to the rule under its title, fixed so the line to the world carries it on without reading the layout. */
+	const TITLE_HEIGHT = 76;
+	const MARGIN = 24;
 	/** Room the brackets keep around the world, and the smallest box they draw. */
 	const AIR = 1.14;
 	const MIN_HALF = 24;
@@ -32,8 +32,8 @@
 	let width = $state(0);
 
 	/** Beside a world seen from the distance the camera flies to, which draws it at a sixth of the view's height. */
-	const left = $derived(Math.max(MARGIN, width / 2 - 0.2 * height - PANEL_WIDTH - 72));
-	const top = $derived(Math.max(120, height * 0.22));
+	const left = $derived(Math.max(MARGIN, width / 2 - 0.2 * height - PANEL_WIDTH - 56));
+	const top = $derived(Math.max(112, height * 0.21));
 
 	let frame = $state<HTMLElement>();
 	let line = $state<SVGPolylineElement>();
@@ -50,7 +50,7 @@
 			if (!shown) return;
 			box.style.width = box.style.height = `${2 * half}px`;
 			box.style.transform = `translate(${x - half}px, ${y - half}px)`;
-			if (reached) leader.setAttribute('points', `${x0},${y0} ${x0 + PANEL_WIDTH},${y0} ${x - half},${y - half * 0.6}`);
+			if (reached) leader.setAttribute('points', `${x0 + PANEL_WIDTH},${y0} ${x - half},${y - half * 0.6}`);
 		});
 	};
 </script>
@@ -88,11 +88,11 @@
 			style:max-height="calc(100% - {top}px - 14rem)"
 			style:top="{top}px"
 			style:width="{PANEL_WIDTH}px"
-			class="custom-scrollbar pointer-events-auto absolute overflow-y-auto overscroll-contain [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]"
+			class="custom-scrollbar pointer-events-auto absolute overflow-y-auto overscroll-contain rounded-xl bg-cosmos-hud/80 ring-1 ring-white/10"
 		>
 			<header
 				style:height="{TITLE_HEIGHT}px"
-				class="flex items-start"
+				class="flex items-start border-b border-cosmos-reticle/30 pt-3 pr-2 pl-4"
 			>
 				<div class="min-w-0 flex-1">
 					<p class="truncate text-[10px] font-semibold tracking-[0.18em] text-white/50 uppercase">{kicker}</p>
@@ -114,7 +114,7 @@
 					<X size={16} />
 				</button>
 			</header>
-			<div class="flex flex-col gap-3 pt-3 [&_button[aria-keyshortcuts]]:-ml-2.5">
+			<div class="flex flex-col gap-3 px-4 pt-3 pb-4 [&_button[aria-keyshortcuts]]:-ml-2.5">
 				{@render children()}
 			</div>
 		</article>
