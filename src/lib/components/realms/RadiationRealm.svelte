@@ -135,8 +135,8 @@
 						{#snippet content()}
 							<div class="flex flex-col gap-1 text-left text-xs font-normal text-white/70">
 								<p>
-									A running core glows with Cherenkov radiation and makes <CurrencyLabel name={CurrenciesTypes.BLUE_LIGHT} />, more the closer it runs to its
-									cap.
+									A running core glows with Cherenkov radiation and makes <CurrencyLabel name={CurrenciesTypes.BLUE_LIGHT} />, more the harder it runs, up to
+									the cap of its first rods.
 								</p>
 								<p class="text-white/50">
 									It grows with each <CurrencyLabel name={CurrenciesTypes.BLUE_LIGHT} /> gain: Blue Yield, Full Spectrum, your Blue spectrum level and your Ionizes.

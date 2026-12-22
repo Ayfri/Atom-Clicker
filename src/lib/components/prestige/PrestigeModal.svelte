@@ -12,7 +12,7 @@
 	import { RealmTypes } from '#data/realms.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { effectBreakdown } from '#helpers/effects.js';
-	import { GAIN_RATIO } from '#helpers/managers/autoPrestige.js';
+	import { GAIN_RATIO, MIN_AUTO_RUN_MS, PLATEAU_RUN_MS } from '#helpers/managers/autoPrestige.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { clamp } from '#helpers/math.js';
@@ -284,11 +284,11 @@
 		{#if gameManager.features[auto.feature]}
 			<div class="flex items-center gap-2 text-xs text-white/50" data-hint="auto-toggle">
 				<AutoButton
-					description="{title} on its own once the gain reaches {GAIN_RATIO}x the last one"
+					description="{title} on its own once the gain reaches {GAIN_RATIO}x the last one, or beats it at all after {PLATEAU_RUN_MS / 60_000} minutes. A run always lasts {MIN_AUTO_RUN_MS / 60_000} minutes at least"
 					onClick={() => (gameManager.settings.automation[auto.key] = !gameManager.settings.automation[auto.key])}
 					toggled={gameManager.settings.automation[auto.key]}
 				/>
-				at {GAIN_RATIO}x the last gain
+				at {GAIN_RATIO}x the last gain, after {MIN_AUTO_RUN_MS / 60_000} min
 			</div>
 		{/if}
 

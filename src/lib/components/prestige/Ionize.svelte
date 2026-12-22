@@ -6,6 +6,7 @@
 	import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 	import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
+	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { IONIZE_CPM_STEP, IONIZE_HOLD_SECONDS, radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
@@ -89,6 +90,8 @@
 				{ currencies: [CurrenciesTypes.STARLIGHT], label: 'Starlight and the Cosmos' },
 			]
 		:	[]),
+		...(radiationManager.rods > 0 ? [{ label: 'Control rods' }] : []),
+		...(periodicManager.unlocked ? [{ label: galaxyManager.unlocked ? 'The Periodic Table, the starship and its colonies' : 'The Periodic Table' }] : []),
 	]);
 	/** Read at the count the Ionize reaches, the flash already pays with the next Starlight multiplier. */
 	const flash = $derived(cosmosManager.flashFor(radiationManager.flashCpm, radiationManager.ionizeCpm, ionizes + 1));
