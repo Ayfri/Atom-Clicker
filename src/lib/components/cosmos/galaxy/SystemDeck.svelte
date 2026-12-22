@@ -99,7 +99,8 @@
 			if (state === 'detected') return { disabled: true, hint, id: index, label: 'Locating', minor, sub: '…' };
 			if (state === 'located') return { hint, id: index, label: 'Signal', minor, sub: index === here && trip === null ? 'Here' : flightLabel(flightTo(index)), tone: 'signal' };
 			const { id, name } = system.bodies[index];
-			return { flag: state === 'colony' && colony, hint, id: index, label: name, minor, sub: colony ? `Lv ${galaxyManager.level(id)}` : 'No colony yet', tone: studies.has(index) ? 'affordable' : undefined };
+			const level = galaxyManager.level(id);
+			return { flag: state === 'colony' && colony, hint, id: index, label: name, minor, sub: !colony ? 'No colony yet' : level ? `Lv ${level}` : '', tone: studies.has(index) ? 'affordable' : undefined };
 		};
 		return rows.flatMap(row => [stopOf(row, false), ...row.children.map(child => stopOf(child, true))]);
 	});

@@ -15,7 +15,8 @@
 	let held: HTMLElement | null = null;
 
 	function step(by: 1 | -1) {
-		const stops = [...document.querySelectorAll<HTMLButtonElement>('[data-rail] button:not(:disabled)')];
+		/** The deep sky's group is a stop only while closed: a step onto it opens it, the next one walks in. */
+		const stops = [...document.querySelectorAll<HTMLButtonElement>('[data-rail] button:not(:disabled, [aria-expanded="true"])')];
 		if (!stops.length) return;
 		const current = stops.findIndex(stop => stop.getAttribute('aria-pressed') === 'true');
 		const next = current < 0 && by < 0 ? stops.length - 1 : (current + by + stops.length) % stops.length;

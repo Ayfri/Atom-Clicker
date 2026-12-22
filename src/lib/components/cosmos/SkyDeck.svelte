@@ -24,6 +24,7 @@
 	/** Outer worlds and the deep sky show as pictures more than as places, so they share one size. */
 	const SIZE = 25;
 	const MINOR_SIZE = 15;
+	const BRIEFS: Record<string, string> = { cmb: 'Cosmic background', kilonova: 'Kilonova' };
 
 	const selected = $derived(scene.selected);
 	const sheetOpen = $derived(realmManager.cosmosPanel === 'ship');
@@ -44,12 +45,12 @@
 				const level = cosmosManager.level(id);
 				return {
 					apart: DEEP_SKY.has(id),
-					brief: String(level),
+					brief: BRIEFS[id],
 					hint: id === 'earth' ? 'cosmos-rail' : undefined,
 					id,
 					label: name,
 					minor: orbits !== undefined,
-					sub: `Lv ${level}`,
+					sub: level ? `Lv ${level}` : '',
 					tone: studies.has(id) ? 'affordable' : undefined,
 				};
 			});
@@ -93,8 +94,10 @@
 <!-- The realm switcher owns the corner. -->
 <div class="pointer-events-none absolute right-44 bottom-1 left-6 z-10">
 	<OrbitRail
+		apartLabel="Deep sky"
 		{glyph}
 		label="Objects of your sky"
+		onClear={() => (scene.selected = null)}
 		onPick={id => scene.focus(String(id))}
 		onShip={() => (realmManager.cosmosPanel = 'ship')}
 		{selected}
