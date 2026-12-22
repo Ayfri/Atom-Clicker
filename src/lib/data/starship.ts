@@ -83,9 +83,9 @@ export interface Drive {
 	title: string;
 }
 
-export const FIRST_FLIGHT_MS = 6 * 3_600_000;
+export const FIRST_FLIGHT_MS = 5 * 3_600_000;
 /** A jump back to a home system takes this long whatever the distance, the route is already known. */
-export const HOP_MS = 45_000;
+export const HOP_MS = 30_000;
 
 const ORION_MS_PER_LY = FIRST_FLIGHT_MS / STARS_BY_ID.tau_ceti.distance;
 
@@ -141,10 +141,10 @@ export const COLONY_COLONISTS = 100;
  * or settled colonies reopen and pay again.
  */
 export const COLONY_PIECES = [
-	{ id: 'station', name: 'Orbital station', price: { amount: 2.5e15, currency: CurrenciesTypes.STARLIGHT } },
-	{ id: 'pad', name: 'Landing pad', price: { amount: 5e15, currency: CurrenciesTypes.STARLIGHT } },
-	{ id: 'habitat', name: 'Habitat dome', price: { amount: 7.5e15, currency: CurrenciesTypes.STARLIGHT } },
-	{ id: 'mast', name: 'Comms mast', price: { amount: 1e16, currency: CurrenciesTypes.STARLIGHT } },
+	{ id: 'station', name: 'Orbital station', price: { amount: 1.5e15, currency: CurrenciesTypes.STARLIGHT } },
+	{ id: 'pad', name: 'Landing pad', price: { amount: 3e15, currency: CurrenciesTypes.STARLIGHT } },
+	{ id: 'habitat', name: 'Habitat dome', price: { amount: 4.5e15, currency: CurrenciesTypes.STARLIGHT } },
+	{ id: 'mast', name: 'Comms mast', price: { amount: 6e15, currency: CurrenciesTypes.STARLIGHT } },
 ] as const satisfies readonly { id: string; name: string; price: Price }[];
 
 /**
@@ -181,14 +181,14 @@ export const isBuilt = (pieces: readonly GalaxyColonyPiece[], now: number) =>
 	pieces.length === COLONY_PIECES.length && pieces.every(({ at, ms }) => at + ms <= now);
 
 /** The time of a piece before Prefab Modules. The audit keeps its own floor for it (`PIECE_MS_FLOOR`), so a change here doesn't move what it accepts. */
-export const COLONY_PIECE_MS = 5 * 60_000;
+export const COLONY_PIECE_MS = 4 * 60_000;
 /** The shortest trip. The audit reads the live value to bound how fast a system is surveyed, so it never goes up. */
 export const MOON_TRIP_MS = 60_000;
-export const TRIP_MAX_MS = 15 * 60_000;
+export const TRIP_MAX_MS = 12 * 60_000;
 /** Only paces the gesture: the audit bounds surveys by the trips. */
 export const SURVEY_HOLD_MS = 3_000;
-const TRIP_BASE_MS = 2 * 60_000;
-const TRIP_MS_PER_AU = 60_000;
+const TRIP_BASE_MS = 90_000;
+const TRIP_MS_PER_AU = 45_000;
 
 /**
  * Trips within a group (a planet and its moons) take `MOON_TRIP_MS`, others grow with the radial AU gap and never with `phase`,
@@ -267,24 +267,24 @@ export const flightLabel = (ms: number) => {
 	return ms >= 60_000 ? `${Math.floor(ms / 60_000)}m` : `${Math.floor(ms / 1000)}s`;
 };
 
-/** Each price is about a day of its currency's income when a balanced run identifies the part's elements, so the elements pace the ship. */
+/** Each price is under a day of its currency's income when a balanced run identifies the part's elements, so the elements pace the ship. */
 export const PAID_PARTS: Record<PaidPartId, PaidPart> = {
-	antenna: { elements: zs('Au'), name: 'High-gain antenna', price: { amount: 40e9, currency: CurrenciesTypes.BLUE_LIGHT } },
-	battery: { elements: zs('Li'), name: 'Battery bank', price: { amount: 5e9, currency: CurrenciesTypes.BLUE_LIGHT } },
-	cabin: { elements: zs('Fe Ni'), name: 'Crew module', price: { amount: 3e15, currency: CurrenciesTypes.STARLIGHT } },
-	clock: { elements: zs('Cs'), name: 'Atomic clock', price: { amount: 50e9, currency: CurrenciesTypes.RED_LIGHT } },
-	computer: { elements: zs('Si'), name: 'Flight computer', price: { amount: 6e9, currency: CurrenciesTypes.RED_LIGHT } },
-	life: { elements: zs('C N O'), name: 'Life support', price: { amount: 1.5e9, currency: CurrenciesTypes.GREEN_LIGHT } },
-	plate: { elements: zs('W'), name: 'Pusher plate', price: { amount: 6e15, currency: CurrenciesTypes.STARLIGHT } },
-	pulse: { elements: zs('U'), name: 'Pulse units', price: { amount: 1e6, currency: CurrenciesTypes.DECAY_EVENTS } },
-	radiators: { elements: zs('Cu Ag'), name: 'Radiators', price: { amount: 4e15, currency: CurrenciesTypes.STARLIGHT } },
-	rods: { elements: zs('Gd Hf'), name: 'Control rods', price: { amount: 30e9, currency: CurrenciesTypes.GREEN_LIGHT } },
-	rtg: { elements: zs('Po'), name: 'RTG power', price: { amount: 25e9, currency: CurrenciesTypes.BLUE_LIGHT } },
-	shadow: { elements: zs('Pb'), name: 'Shadow shield', price: { amount: 120e9, currency: CurrenciesTypes.RED_LIGHT } },
-	shield: { elements: zs('B'), name: 'Neutron shield', price: { amount: 8e9, currency: CurrenciesTypes.GREEN_LIGHT } },
-	telescope: { elements: zs('Be'), name: 'Telescope', price: { amount: 20e9, currency: CurrenciesTypes.RED_LIGHT } },
-	thrusters: { elements: zs('Xe'), name: 'Ion thrusters', price: { amount: 15e9, currency: CurrenciesTypes.BLUE_LIGHT } },
-	truss: { elements: zs('Al Ti'), name: 'Truss', price: { amount: 1.5e15, currency: CurrenciesTypes.STARLIGHT } },
+	antenna: { elements: zs('Au'), name: 'High-gain antenna', price: { amount: 28e9, currency: CurrenciesTypes.BLUE_LIGHT } },
+	battery: { elements: zs('Li'), name: 'Battery bank', price: { amount: 3.5e9, currency: CurrenciesTypes.BLUE_LIGHT } },
+	cabin: { elements: zs('Fe Ni'), name: 'Crew module', price: { amount: 2e15, currency: CurrenciesTypes.STARLIGHT } },
+	clock: { elements: zs('Cs'), name: 'Atomic clock', price: { amount: 35e9, currency: CurrenciesTypes.RED_LIGHT } },
+	computer: { elements: zs('Si'), name: 'Flight computer', price: { amount: 4e9, currency: CurrenciesTypes.RED_LIGHT } },
+	life: { elements: zs('C N O'), name: 'Life support', price: { amount: 1e9, currency: CurrenciesTypes.GREEN_LIGHT } },
+	plate: { elements: zs('W'), name: 'Pusher plate', price: { amount: 4e15, currency: CurrenciesTypes.STARLIGHT } },
+	pulse: { elements: zs('U'), name: 'Pulse units', price: { amount: 6e5, currency: CurrenciesTypes.DECAY_EVENTS } },
+	radiators: { elements: zs('Cu Ag'), name: 'Radiators', price: { amount: 2.5e15, currency: CurrenciesTypes.STARLIGHT } },
+	rods: { elements: zs('Gd Hf'), name: 'Control rods', price: { amount: 20e9, currency: CurrenciesTypes.GREEN_LIGHT } },
+	rtg: { elements: zs('Po'), name: 'RTG power', price: { amount: 17e9, currency: CurrenciesTypes.BLUE_LIGHT } },
+	shadow: { elements: zs('Pb'), name: 'Shadow shield', price: { amount: 80e9, currency: CurrenciesTypes.RED_LIGHT } },
+	shield: { elements: zs('B'), name: 'Neutron shield', price: { amount: 5e9, currency: CurrenciesTypes.GREEN_LIGHT } },
+	telescope: { elements: zs('Be'), name: 'Telescope', price: { amount: 13e9, currency: CurrenciesTypes.RED_LIGHT } },
+	thrusters: { elements: zs('Xe'), name: 'Ion thrusters', price: { amount: 10e9, currency: CurrenciesTypes.BLUE_LIGHT } },
+	truss: { elements: zs('Al Ti'), name: 'Truss', price: { amount: 1e15, currency: CurrenciesTypes.STARLIGHT } },
 };
 
 export const PAID_PART_IDS = PART_IDS.filter((id): id is PaidPartId => id !== 'charts');

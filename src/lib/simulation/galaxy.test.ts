@@ -8,6 +8,7 @@ import { STARS_BY_ID } from '#data/stars.js';
 import {
 	CHARTS_PART,
 	COLONY_COLONISTS,
+	COLONY_PIECE_MS,
 	COLONY_PIECES,
 	DRIVES,
 	flightMs,
@@ -138,7 +139,7 @@ describe('the path to three colonies', () => {
 		play(bot, () => galaxyManager.systems === 1, 100_000, () => (flight ??= galaxyManager.flight));
 
 		expect(flight!.arrivesAt - flight!.departedAt).toBe(flightMs('sol', 'epsilon_indi', ['sol'], 0.9 ** 5 * 0.85 ** 3));
-		expect(galaxyManager.colonies[0].pieces.map(({ ms }) => ms)).toEqual(COLONY_PIECES.map(() => 75_000));
+		expect(galaxyManager.colonies[0].pieces.map(({ ms }) => ms)).toEqual(COLONY_PIECES.map(() => COLONY_PIECE_MS / 4));
 		const state = JSON.parse(JSON.stringify(gameManager.getCurrentState())) as GameState;
 		expect(galaxyIssues(state, gameManager.clock(), readGalaxy(state.galaxy))).toEqual([]);
 	}, 120_000);

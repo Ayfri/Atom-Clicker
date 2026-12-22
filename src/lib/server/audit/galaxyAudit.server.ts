@@ -45,7 +45,7 @@ export type AuditedGalaxy = Pick<GalaxyState, 'charts' | 'colonies' | 'drives' |
  */
 export const MIN_FLIGHT_FACTOR = 0.36;
 
-/** The piece time with both Prefab Modules levels (300 s * 0.25 = 75 s), a literal on purpose: it never follows `COLONY_PIECE_MS` up. */
+/** The piece time with both Prefab Modules levels (240 s * 0.25), a literal on purpose: it never follows `COLONY_PIECE_MS` up. */
 export const PIECE_MS_FLOOR = 60_000;
 
 /** Frozen at the parts and chart targets that existed when colonies shipped: a later one never applies to colonies already founded. Prices are read live. */

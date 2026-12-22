@@ -77,7 +77,7 @@ describe('flightLeft', () => {
 
 describe('flightLabel', () => {
 	test('shows hours with two-digit minutes, then minutes, then seconds, rounding down', () => {
-		expect(flightLabel(FIRST_FLIGHT_MS)).toBe('6h 00m');
+		expect(flightLabel(FIRST_FLIGHT_MS)).toBe('5h 00m');
 		expect(flightLabel(3_600_000 + 5 * 60_000 + 59_000)).toBe('1h 05m');
 		expect(flightLabel(3_599_999)).toBe('59m');
 		expect(flightLabel(45_000)).toBe('45s');

@@ -40,6 +40,7 @@ import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 import { loadSavedState, SAVE_KEY, serializeSaveState, validateAndRepairGameState } from '#helpers/save/saves.js';
 import { ELECTRONS_PROTONS_REQUIRED } from '#lib/constants.js';
 import type { GalaxyColony, GalaxyState } from '#lib/types/game.js';
+import { formatDuration } from '#lib/utils.js';
 import { floodReactor, payEveryPart } from '../../../../tests/galaxyFixtures.js';
 import { useMemoryStorage } from '../../../../tests/memoryStorage.js';
 
@@ -2085,16 +2086,16 @@ describe('speed-ups', () => {
 		expect(galaxyManager.landed).toEqual({ at: arrivesAt, star: 'tau_ceti' });
 	});
 
-	test('a piece bought after both Prefab Modules takes 75 s, an earlier one keeps its 300 s, and the Colonists are paid once', () => {
+	test('a piece bought after both Prefab Modules takes a quarter of the time, an earlier one keeps its own, and the Colonists are paid once', () => {
 		landAndFound('tau_ceti', T);
 		starlight();
 		expect(galaxyManager.buildPiece(T)).toBe(true);
 		PREFAB.forEach(buy);
-		const times = [T + PIECE, T + PIECE + 75_000, T + PIECE + 150_000];
+		const times = [T + PIECE, T + PIECE * 1.25, T + PIECE * 1.5];
 		times.forEach(at => expect(galaxyManager.buildPiece(at)).toBe(true));
-		expect(galaxyManager.colonies[0].pieces.map(({ ms }) => ms)).toEqual([PIECE, 75_000, 75_000, 75_000]);
+		expect(galaxyManager.colonies[0].pieces.map(({ ms }) => ms)).toEqual([PIECE, PIECE / 4, PIECE / 4, PIECE / 4]);
 		const found = earned();
-		const last = times[2] + 75_000;
+		const last = times[2] + PIECE / 4;
 		galaxyManager.tick(last - 1);
 		expect(galaxyManager.systems).toBe(0);
 		galaxyManager.tick(last);
@@ -2111,7 +2112,7 @@ describe('speed-ups', () => {
 		expect(gameManager.electronize()).toBe(true);
 		expect(galaxyManager.pieceTime()).toBe(PIECE * 0.25);
 		expect(galaxyManager.flightTimeFrom('sol', 'tau_ceti')).toBe(Math.round(FIRST_FLIGHT_MS * FASTEST));
-		expect(HINTS.find(({ id }) => id === 'system:build')!.text).toContain('1m 15s');
+		expect(HINTS.find(({ id }) => id === 'system:build')!.text).toContain(formatDuration(PIECE / 4));
 	});
 
 	test('the ship-speed hint shows for an affordable level once the shipyard is open and is done once one is owned', () => {

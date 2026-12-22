@@ -1063,7 +1063,7 @@ describe('galaxy', () => {
 			expect(issuesOf(flown(Math.round(FIRST_FLIGHT_MS * 0.3)))).toContain('systems');
 		});
 
-		test('a piece may take the 75 s of both Prefab Modules levels, the audit floor is 60 s', () => {
+		test('a piece may take the time of both Prefab Modules levels, down to the audit floor', () => {
 			const piece = (ms: number) => (state: GameState) => (state.galaxy.colonies[0].pieces[0].ms = ms);
 			expect(issuesOf(piece(COLONY_PIECE_MS * 0.25))).toEqual([]);
 			expect(issuesOf(piece(PIECE_MS_FLOOR))).toEqual([]);
