@@ -14,16 +14,19 @@
 	import { FeatureTypes } from '#data/features.js';
 	import { REALMS } from '#data/realms.js';
 	import { MAX_FORGES } from '#data/sites.js';
+	import { ROD_MATERIALS } from '#data/rods.js';
 	import { SKILL_UPGRADES } from '#data/skillTree.js';
+	import { PART_IDS, SHIELD_IDS } from '#data/starship.js';
 	import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
+	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { quarksManager } from '#helpers/managers/QuarksManager.svelte.js';
 	import { radiationManager } from '#helpers/managers/RadiationManager.svelte.js';
 	import { formatDuration, formatNumber, formatNumberFull } from '#lib/utils.js';
 	import { clock } from '#stores/clock.svelte.js';
-	import { CalendarDays, CircleArrowUp, Clock, Factory, FlaskRound, MousePointerClick, Orbit, Radiation, Rainbow, RotateCcw, TrendingUp, Trophy } from '@lucide/svelte';
+	import { CalendarDays, CircleArrowUp, Clock, Factory, FlaskRound, MousePointerClick, Orbit, Radiation, Rainbow, Rocket, RotateCcw, TrendingUp, Trophy } from '@lucide/svelte';
 	import type { Component, Snippet } from 'svelte';
 
 	type TitleIcon = Component<{ class?: string; color?: string; size?: number }>;
@@ -37,6 +40,7 @@
 	const radiationUnlocked = $derived(gameManager.features[FeatureTypes.RADIATION_REALM] || radiationManager.unlocked);
 	const sumOf = (counts: Record<string, number>) => Object.values(counts).reduce((total, count) => total + count, 0);
 	const instrumentsOwned = $derived(COSMOS_INSTRUMENTS.filter(instrument => cosmosManager.owns(instrument)).length);
+	const shipParts = $derived(PART_IDS.filter(id => galaxyManager.progress[id] === 1).length);
 	const studyLevels = $derived(sumOf(cosmosManager.studies));
 	const skyTaps = $derived(sumOf(cosmosManager.clicks));
 	const dailyQuestsClaimed = $derived(gameManager.dailyStats.questIds.filter(id => quarksManager.claimedQuestIds.includes(id)).length);
@@ -140,7 +144,7 @@
 	</div>
 {/snippet}
 
-<!-- Starlight and Decay Events never reset, so a run share would always read full. -->
+<!-- Starlight, Decay Events and Colonists never reset, so a run share would always read full. -->
 {#snippet lasting(type: CurrencyName)}
 	{const earned = $derived(gameManager.currencies[type].earnedAllTime)}
 	<div class="flex flex-col gap-3 rounded-xl border border-white/10 bg-black/20 p-4">
@@ -287,6 +291,9 @@
 					{@render row('Empty in', Number.isFinite(radiationManager.timeToEmpty) ? formatDuration(radiationManager.timeToEmpty * 1000) : 'Never')}
 					{@render row('Production multiplier',`×${formatNumber(radiationManager.radiationMultiplier)}`)}
 					{@render row('Ionized all time', formatNumber(gameManager.totalIonizesAllTime, 0))}
+					{#if radiationManager.rods > 0}
+						{@render row('Control rods', ROD_MATERIALS[radiationManager.rods].name)}
+					{/if}
 				</div>
 			</div>
 		</section>
@@ -324,6 +331,25 @@
 			<div class="mt-3 grid gap-x-8 rounded-xl border border-white/10 bg-black/20 px-4 py-2.5 md:grid-cols-2">
 				{@render row('Decay Events / s', formatNumber(periodicManager.decayEventsPerSecond))}
 				{@render row('Neutrinos caught', formatNumber(periodicManager.neutrinos, 0))}
+			</div>
+		</section>
+	{/if}
+
+	{#if galaxyManager.unlocked}
+		<section>
+			{@render title(Rocket, 'Interstellar', CURRENCIES[CurrenciesTypes.COLONISTS].color)}
+			<div class="grid gap-3 md:grid-cols-2">
+				{@render lasting(CurrenciesTypes.COLONISTS)}
+				<div class="flex flex-col gap-3 rounded-xl border border-white/10 bg-black/20 p-4">
+					{@render bar('Starship parts', shipParts, PART_IDS.length, CURRENCIES[CurrenciesTypes.COLONISTS].color, `${shipParts} / ${PART_IDS.length}`)}
+					{@render bar('Shields', galaxyManager.shields.length, SHIELD_IDS.length, CURRENCIES[CurrenciesTypes.COLONISTS].color, `${galaxyManager.shields.length} / ${SHIELD_IDS.length}`)}
+				</div>
+			</div>
+			<div class="mt-3 grid gap-x-8 rounded-xl border border-white/10 bg-black/20 px-4 py-2.5 md:grid-cols-2">
+				{@render row('Systems settled', formatNumber(galaxyManager.systems, 0))}
+				{@render row('Worlds surveyed', formatNumber(galaxyManager.surveyedBodies.length, 0))}
+				{@render row('Stars measured', formatNumber(galaxyManager.charts.length, 0))}
+				{@render row('Drive', galaxyManager.drive.name)}
 			</div>
 		</section>
 	{/if}
