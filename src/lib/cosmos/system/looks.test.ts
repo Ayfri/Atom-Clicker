@@ -183,6 +183,16 @@ describe.each(ALL_STARS.map(star => [star.id, star] as const))('star look of %s'
 		else expect(radius).toBeGreaterThan(truth);
 	});
 
+	test('a giant is drawn smaller than its star, except around a dead star, and bigger than its moons', () => {
+		for (const body of system.bodies) {
+			if (body.archetype !== 'gas') continue;
+			const drawn = lookOf(body, system).radius;
+			const worlds = system.bodies.filter(({ archetype, kind }) => kind === 'planet' && archetype !== 'gas').map(world => lookOf(world, system).radius);
+			if (SUN_RADIUS * star.radius >= EARTH_RADIUS) expect(drawn, body.name).toBeLessThanOrEqual(Math.max(radius, 1.3 * Math.max(0, ...worlds), 2));
+			for (const moon of system.bodies.filter(({ parent }) => parent === body.index)) expect(drawn, moon.name).toBeGreaterThan(2 * lookOf(moon, system).radius);
+		}
+	});
+
 	test('never fills the overview nor the colony sky', () => {
 		const reach = 1.8 * Math.max(...planets.map(({ distance, eccentricity = 0 }) => distance * (1 + eccentricity)));
 		expect(radius / reach).toBeLessThan(0.04);

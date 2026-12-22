@@ -46,12 +46,26 @@ export function finishOf(archetype: WorldArchetype, [, , third]: Palette): Globe
 	}
 }
 
+/** Planets are drawn about 9 times too big next to their star, so a giant stays under this share of its star's radius... */
+const GIANT_SHARE = 0.6;
+/** ...but over the biggest rocky world and well over its own moons. */
+const OVER_WORLDS = 1.3;
+const OVER_MOONS = 2.5;
+
+/** Scene radius a body is drawn at. Only giants are drawn smaller, and never around a white dwarf or a neutron star, which they really dwarf. */
+function drawnRadius(body: GeneratedBody, system: GeneratedSystem) {
+	const radius = sceneRadius(body);
+	if (body.archetype !== 'gas' || SUN_RADIUS * system.star.radius < LEAST_STAR_RADIUS) return radius;
+	const floors = system.bodies.map(other => (other.parent === body.index ? OVER_MOONS : other.kind === 'planet' && other.archetype !== 'gas' ? OVER_WORLDS : 0) * sceneRadius(other));
+	return Math.min(radius, Math.max(GIANT_SHARE * starRadius(system), ...floors));
+}
+
 /** The bodies whose shadow falls on `body`: a giant gets its moons', a moon its planet's and its sibling's. At most two, so the shader stays small. */
 export function occludersOf(body: GeneratedBody, system: GeneratedSystem) {
 	const planet = body.parent ?? body.index;
 	return system.bodies
 		.filter(other => other.index !== body.index && (other.parent === planet || (body.parent !== null && other.index === planet)))
-		.map(other => ({ id: other.id, radius: sceneRadius(other) }));
+		.map(other => ({ id: other.id, radius: drawnRadius(other, system) }));
 }
 
 /** A generated body in the scene's scale, its orbit from `orbitOf`. */
@@ -59,7 +73,7 @@ export function lookOf(body: GeneratedBody, system: GeneratedSystem): BodyLook {
 	const { archetype, orbit, seed } = body;
 	const occluders = occludersOf(body, system);
 	const finish: GlobeOptions = { ...finishOf(archetype, worldParams(archetype, seed).colors), ...(occluders.length ? { shade: vec3(eclipse(occluders)) } : {}) };
-	const radius = sceneRadius(body);
+	const radius = drawnRadius(body, system);
 	if (body.parent !== null) return { build: globe({ ...finish, segments: MOON_SEGMENTS }), ...orbitOf(system, body), radius, spin: 'locked' };
 	const gas = archetype === 'gas';
 	const { pole, spin } = poleOf(body);
@@ -99,14 +113,15 @@ const OVERVIEW_SHARE = 0.038;
 const COLONY_SKY = 4.2;
 
 /**
- * Radius and color of a star's disc in the Sun's scale: true radius, except giants and compact systems are drawn smaller.
+ * Radius of a star's disc in the Sun's scale: true radius, except giants and compact systems are drawn smaller.
  * A tiny star raised to `LEAST_STAR_RADIUS` stays inside the clearance.
  */
-export function starLook(system: GeneratedSystem) {
-	const { radius, temperature } = system.star;
-	const planets = system.bodies.flatMap(body => (body.kind === 'planet' ? [lookOf(body, system)] : []));
+function starRadius(system: GeneratedSystem) {
+	const planets = system.bodies.flatMap(body => (body.kind === 'planet' ? [orbitOf(system, body)] : []));
 	const reach = 1.8 * Math.max(...planets.map(({ distance, eccentricity = 0 }) => distance * (1 + eccentricity)));
 	const colony = system.bodies[system.colony];
-	const sky = lookOf(system.bodies[colony.parent ?? colony.index], system).distance / COLONY_SKY;
-	return { radius: Math.min(Math.max(SUN_RADIUS * radius, LEAST_STAR_RADIUS), clearanceOf(system) / STAR_CLEARANCE, reach * OVERVIEW_SHARE, sky), tint: starTint(temperature) };
+	const sky = orbitOf(system, system.bodies[colony.parent ?? colony.index]).distance / COLONY_SKY;
+	return Math.min(Math.max(SUN_RADIUS * system.star.radius, LEAST_STAR_RADIUS), clearanceOf(system) / STAR_CLEARANCE, reach * OVERVIEW_SHARE, sky);
 }
+
+export const starLook = (system: GeneratedSystem) => ({ radius: starRadius(system), tint: starTint(system.star.temperature) });

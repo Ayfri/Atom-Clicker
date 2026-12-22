@@ -287,7 +287,8 @@ const build = (star: NearbyStar): GeneratedSystem => {
 			name: known.name,
 			parent: null,
 			period: known.period,
-			radius: archetype === 'gas' ? giantRadius() : Math.cbrt(known.mass),
+			/** The square root lands within 7% of Uranus, Neptune and Saturn, past them a giant stops growing with its mass. */
+			radius: archetype === 'gas' ? Math.min(giantRadius(), Math.sqrt(known.mass)) : Math.cbrt(known.mass),
 		});
 	}
 
