@@ -515,9 +515,10 @@ class GalaxyManager {
 			} else if (at !== this.studying.at) this.studying = { at, id };
 		}
 		this.testShield(deltaMs);
-		if (this.colonies.some(({ deepScanAt, pieces }) => (deepScanAt ?? 0) > now || pieces.some(({ at }) => at > now))) {
-			this.colonies = this.colonies.map(({ deepScanAt, pieces, ...colony }) => ({
+		if (this.colonies.some(({ at, deepScanAt, pieces }) => at > now || (deepScanAt ?? 0) > now || pieces.some(({ at }) => at > now))) {
+			this.colonies = this.colonies.map(({ at, deepScanAt, pieces, ...colony }) => ({
 				...colony,
+				at: Math.min(at, now),
 				...(deepScanAt === undefined ? {} : { deepScanAt: Math.min(deepScanAt, now) }),
 				pieces: pieces.map(piece => (piece.at > now ? { ...piece, at: now } : piece)),
 			}));

@@ -928,8 +928,8 @@ describe('galaxy', () => {
 		test('a clock set back an hour after the station was bought refuses no honest save', () => {
 			const rewound = playGalaxy(HOUR);
 			const [tau] = rewound.state.galaxy.colonies;
-			/** The station sits before the founding by more than the clock margin, which is what an ordering rule on it would refuse. */
-			expect(tau.pieces[0].at).toBeLessThan(tau.at - CLOCK_TOLERANCE_MS);
+			/** The founding moves back with the station, so the two keep their order. */
+			expect(tau.pieces[0].at).toBeGreaterThanOrEqual(tau.at);
 			expect(audit(rewound).issues).toEqual([]);
 		});
 

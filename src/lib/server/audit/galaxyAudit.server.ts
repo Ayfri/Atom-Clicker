@@ -188,10 +188,10 @@ export function galaxyIssues(state: GameState, now: number, galaxy: AuditedGalax
 	let exact = 0;
 	colonies.forEach(({ at, deepScanAt, pieces, settled, star }, i) => {
 		check(frontierStars.includes(star), 'systems');
-		/** The date margin, not the clock one: a clock set back after a founding makes the next look earlier, and `at` never moves with it. */
+		/** The date margin, not the clock one: a clock set back after a founding moves `at` to the new time, which can be earlier than the flight allows. */
 		const earliest = i === 0 ? state.startDate + flight('sol', star) : colonies[i - 1].at + gap(i, star);
 		check(at >= earliest - DATE_TOLERANCE_MS && at <= latest, 'systems');
-		/** A piece follows the one under it only, not the founding: a clock set back moves pieces, `colony.at` stays. */
+		/** A piece follows the one under it only, not the founding: a clock set back moves both. */
 		pieces.forEach((piece, k) => {
 			check((k === 0 || piece.at >= pieces[k - 1].at + pieces[k - 1].ms - CLOCK_TOLERANCE_MS) && piece.ms >= PIECE_MS_FLOOR && piece.at <= latest, 'systems');
 		});

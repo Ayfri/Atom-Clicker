@@ -626,6 +626,12 @@ describe('colonies', () => {
 			expect(galaxyManager.buildPiece(back + PIECE)).toBe(true);
 		});
 
+		test('a clock set back moves the founding too, so the next colony never looks earlier than this one', () => {
+			landAndFound('tau_ceti', T);
+			galaxyManager.tick(T - YEAR);
+			expect(galaxyManager.colonies[0].at).toBe(T - YEAR);
+		});
+
 		test('a loaded piece that starts in the far future restarts on the first tick', () => {
 			galaxyManager.loadState({ ...EMPTY, charts: [...STAR_CHART_TARGETS], colonies: [{ at: T, pieces: [{ at: 1e15, ms: PIECE }], settled: false, star: 'tau_ceti' }] });
 			expect(galaxyManager.colonies[0].pieces).toEqual([{ at: 1e15, ms: PIECE }]);
