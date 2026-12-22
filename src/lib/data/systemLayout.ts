@@ -1,5 +1,5 @@
 import { AU_PER_EARTH_RADIUS, type GeneratedBody, type GeneratedSystem, orbitAnglesOf } from '#data/systems.js';
-import { EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, JOVIAN_SPREAD, type Orbit, orbitPoint, sceneTime, SUN_RADIUS, trueAnomaly, TURN, wrap } from '#helpers/kepler.js';
+import { EARTH_ORBIT, EARTH_RADIUS, EARTH_YEAR, JOVIAN_SPREAD, type Orbit, orbitPoint, SCENE_PACE, sceneTime, SUN_RADIUS, trueAnomaly, TURN, wrap } from '#helpers/kepler.js';
 import { createRandom } from '#helpers/random.js';
 
 /** Seconds per day of a moon's orbit: the pace of Io, whose 1.769 days last 24 s in the scene. */
@@ -8,6 +8,8 @@ const SOLAR_DAYS_PER_YEAR = 365.25;
 /** Planets keep this many star radii (plus their own) clear of the star, moons this many planet radii clear of theirs. */
 export const STAR_CLEARANCE = 1.5;
 const MOON_CLEARANCE = 1.2;
+/** Every orbit, moons included, is this much wider than the fit below, so neighbors don't crowd each other. One factor for all keeps the scanner's timings. */
+export const ORBIT_SPREAD = 1.5;
 /** Every fit leaves this much room, so the strict clearances never sit on a boundary. */
 const MARGIN = 1.05;
 
@@ -75,7 +77,11 @@ function layoutOf(system: GeneratedSystem): Layout {
 				? Math.max(base[0], (starReach + MARGIN * room[0]) / (1 - orbit.eccentricity))
 				: Math.max(base[i], distances[i - 1] + 2 * MARGIN * Math.max(room[i - 1], room[i]));
 	});
-	const layout = { au: planets.map(({ orbit }) => orbit.distance), distances, spreads };
+	const layout = {
+		au: planets.map(({ orbit }) => orbit.distance),
+		distances: distances.map(distance => distance * ORBIT_SPREAD),
+		spreads: spreads.map(spread => spread * ORBIT_SPREAD),
+	};
 	layouts.set(system, layout);
 	return layout;
 }
@@ -85,7 +91,7 @@ export function sceneDistanceOf(system: GeneratedSystem, au: number) {
 	const { au: orbits, distances } = layoutOf(system);
 	const next = orbits.findIndex(orbit => orbit >= au);
 	if (next < 0) return distances.at(-1)! * (au / orbits.at(-1)!);
-	const [from, start] = next === 0 ? [0, STAR_CLEARANCE * SUN_RADIUS * system.star.radius] : [orbits[next - 1], distances[next - 1]];
+	const [from, start] = next === 0 ? [0, ORBIT_SPREAD * STAR_CLEARANCE * SUN_RADIUS * system.star.radius] : [orbits[next - 1], distances[next - 1]];
 	return start + ((au - from) / (orbits[next] - from)) * (distances[next] - start);
 }
 
@@ -116,11 +122,11 @@ export function poleOf({ archetype, seed }: Pick<GeneratedBody, 'archetype' | 's
 	return { pole: [Math.sin(tilt) * Math.cos(azimuth), Math.cos(tilt), Math.sin(tilt) * Math.sin(azimuth)] as const, spin };
 }
 
-/** Where `Body.place` puts the body at wall time `at` (ms), at scene pace 1. */
+/** Where `Body.place` puts the body at wall time `at` (ms), at `SCENE_PACE`. */
 function positionAt(system: GeneratedSystem, index: number, at: number, out: Point): Point {
 	const body = system.bodies[index];
 	const orbit = orbitOf(system, body);
-	orbitPoint(orbit, trueAnomaly(orbit, orbit.phase + (sceneTime(at, 1) / orbit.period) * TURN), out);
+	orbitPoint(orbit, trueAnomaly(orbit, orbit.phase + (sceneTime(at, SCENE_PACE) / orbit.period) * TURN), out);
 	if (body.parent === null) return out;
 	/** The giant's equator is the moon orbit's reference plane: turn the scene's up axis onto the giant's pole (Rodrigues' rotation). */
 	const [px, cos, pz] = poleOf(system.bodies[body.parent]).pole;
@@ -152,7 +158,7 @@ function viewOf(system: GeneratedSystem, index: number, at: number) {
 }
 
 /**
- * Azimuth in [0, 2π) of the body around the vertical axis seen from the colony world at wall time `at` (ms), at pace 1.
+ * Azimuth in [0, 2π) of the body around the vertical axis seen from the colony world at wall time `at` (ms), at `SCENE_PACE`.
  * @see Scanner
  */
 export const bearingAt = (system: GeneratedSystem, index: number, at: number) => viewOf(system, index, at).bearing;

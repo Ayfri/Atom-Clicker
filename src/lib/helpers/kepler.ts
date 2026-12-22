@@ -3,6 +3,8 @@
 /** Seconds per turn, compressed so the system visibly moves without turning days into a blur. */
 export const EARTH_YEAR = 720;
 export const TURN = Math.PI * 2;
+/** Scene seconds per real second. The scanner reads the same clock (`bearingAt`), so its beam meets the worlds where they are drawn. */
+export const SCENE_PACE = 0.75;
 
 /** The scenes' scale, here so the layout of a generated system (`systemLayout.ts`) is computed without Three.js. */
 export const EARTH_RADIUS = 1.6;

@@ -3,7 +3,7 @@ import { type Mesh, PerspectiveCamera, Scene, Vector3, type WebGPURenderer } fro
 import { STARS_BY_ID } from '#data/stars.js';
 import { firstCrossing, nextCrossing } from '#data/starship.js';
 import { generateSystem } from '#data/systems.js';
-import { sceneTime } from '#helpers/kepler.js';
+import { SCENE_PACE, sceneTime } from '#helpers/kepler.js';
 import type { GalaxyScan } from '#lib/types/game.js';
 import { BakeQueue } from './bakeQueue.js';
 import { Scanner } from './scanner.js';
@@ -17,7 +17,7 @@ const START = Date.UTC(2026, 10, 24, 9, 30);
 const camera = new PerspectiveCamera(50, 1, 0.05, 1e5);
 camera.position.set(0, 100, 100);
 
-const at = (now: number, dt = 0.016): RouteClock => ({ dt, now, rate: 1, scene: sceneTime(now, 1) });
+const at = (now: number, dt = 0.016): RouteClock => ({ dt, now, rate: SCENE_PACE, scene: sceneTime(now, SCENE_PACE) });
 
 const built = (scan: Partial<GalaxyScan> = {}) => {
 	const bodies = new SystemBodies(new Scene(), system, new BakeQueue(renderer, system.bodies), 5, [], []);

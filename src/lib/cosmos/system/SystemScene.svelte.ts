@@ -3,6 +3,7 @@ import { texture, vec3 } from 'three/tsl';
 import { MathUtils, type Object3D, type Texture, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { SOL, STARS_BY_ID } from '#data/stars.js';
 import { PART_IDS, STAR_CHART_TARGETS } from '#data/starship.js';
+import { ORBIT_SPREAD } from '#data/systemLayout.js';
 import { generateSystem, luminosityOf } from '#data/systems.js';
 import { sceneTime } from '#helpers/kepler.js';
 import { perfTracker } from '#helpers/perf/perfTracker.js';
@@ -18,7 +19,7 @@ import { orbitFade } from '../orbits.js';
 import { behindCamera, hitSize, screenPoint, SHIP_PICK_RADIUS } from '../picking.js';
 import { BLOOM_STRENGTH, type CosmosQuality, createRenderer, MAX_PIXEL_RATIO, SceneStage } from '../sceneStage.svelte.js';
 import { ScreenTrack } from '../screenTrack.js';
-import { detail, exposure, glare, realism, REALISTIC_PACE } from '../shading.js';
+import { detail, exposure, glare, realism, scenePace } from '../shading.js';
 import { Sky } from '../sky.js';
 import { EARTH_ORBIT, ORIGIN, STAR_DISTANCE } from '../space.js';
 import { PlanetMarkers, signalSprite } from '../sprites.js';
@@ -178,12 +179,12 @@ export class SystemScene {
 		/** The uniforms are shared with the Solar System's scene: its exposure, glare and detail must not leak in. */
 		this.realistic = realistic;
 		realism.value = this.#realismGoal = realistic ? 1 : 0;
-		this.#simTime = sceneTime(Date.now(), REALISTIC_PACE ** realism.value);
+		this.#simTime = sceneTime(Date.now(), scenePace());
 		glare.value = 0;
 		detail.value = quality === 'low' ? 0 : 1;
 
 		const nearby = STARS_BY_ID[star];
-		this.#habitable = Math.sqrt(luminosityOf(nearby)) * EARTH_ORBIT;
+		this.#habitable = Math.sqrt(luminosityOf(nearby)) * EARTH_ORBIT * ORBIT_SPREAD;
 		const system = generateSystem(nearby);
 		this.#bakes = new BakeQueue(renderer, system.bodies);
 		const { radius, tint } = starLook(system);
@@ -406,7 +407,7 @@ export class SystemScene {
 		this.#bakes.requeueAll();
 	}
 
-	/** Cross-fades to the star's real light: inverse-square falloff, black night sides, no drawn limbs or corona. The clock slows to `REALISTIC_PACE`. */
+	/** Cross-fades to the star's real light: inverse-square falloff, black night sides, no drawn limbs or corona. The clock slows with it (`scenePace`). */
 	setRealistic(realistic: boolean) {
 		this.realistic = realistic;
 		this.#realismGoal = realistic ? 1 : 0;
@@ -516,7 +517,7 @@ export class SystemScene {
 		const dt = this.stage.tick(now, (this.mode === 'overview' || this.mode === 'sun') && !this.#flight.active);
 		if (dt === null) return;
 		const start = performance.now();
-		this.#simTime += this.#pace.step(Date.now(), REALISTIC_PACE ** realism.value);
+		this.#simTime += this.#pace.step(Date.now(), scenePace());
 		this.#system.place(this.#simTime);
 		this.#placeShip(dt);
 		this.#sky.update(dt);
@@ -584,7 +585,7 @@ export class SystemScene {
 		this.#signal.visible = false;
 		/** The way to the clear sky ran the bodies ahead of the wall clock, which the scanner beam still follows. */
 		this.#warp = null;
-		this.#simTime = sceneTime(Date.now(), REALISTIC_PACE ** realism.value);
+		this.#simTime = sceneTime(Date.now(), scenePace());
 		this.#look.clear();
 		this.#system.showOrbitLines(this.orbits);
 		this.stage.camera.fov = OVERVIEW_FOV;
@@ -682,7 +683,7 @@ export class SystemScene {
 		const clock = this.#clock;
 		clock.dt = dt;
 		clock.now = Date.now();
-		clock.rate = REALISTIC_PACE ** realism.value;
+		clock.rate = scenePace();
 		clock.scene = this.#simTime;
 		this.#route.place(this.#ship, this.#system, this.#shipBody, this.#trip, clock);
 		this.#drive.update(clock.now, this.#trip !== null);

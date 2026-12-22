@@ -24,6 +24,7 @@ import {
 	vec3,
 } from 'three/tsl';
 import { BackSide, type Material, Mesh, MeshBasicNodeMaterial, type Node, SphereGeometry, Vector3 } from 'three/webgpu';
+import { SCENE_PACE } from '#helpers/kepler.js';
 import { EARTH_ORBIT, RADII, type RoundBody } from './space.js';
 
 /** Sun at the origin, so the light direction is the way back to it. */
@@ -34,8 +35,10 @@ export const surfacePoint = positionLocal.normalize();
 
 /** 0 for the cartoon lighting, 1 for the realistic one, eased in between. */
 export const realism = uniform(0);
-/** Clock factor in realistic lighting: a day takes 13 minutes, a year 4 hours. */
-export const REALISTIC_PACE = 0.05;
+/** Clock factor in realistic lighting: a day takes 18 minutes, a year over 5 hours. */
+const REALISTIC_PACE = 0.05;
+/** Scene seconds per real second, slower as the light turns realistic. */
+export const scenePace = () => SCENE_PACE * REALISTIC_PACE ** realism.value;
 /** Squared distance from the Sun the view is exposed for, since sunlight falls off with its square. */
 export const exposure = uniform(EARTH_ORBIT ** 2);
 /** Sunlight against the exposure, softened by a power law (the plain ratio leaves Jupiter a dark smudge) and capped so inner planets seen from far out don't burn white. */

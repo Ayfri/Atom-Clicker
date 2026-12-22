@@ -23,7 +23,7 @@ import { OrbitRig } from './orbitRig.js';
 import { DAY_MS, J2000, orbitFade } from './orbits.js';
 import { BLOOM_STRENGTH, type CosmosQuality, createRenderer, MAX_PIXEL_RATIO, SceneStage } from './sceneStage.svelte.js';
 import { ScreenTrack } from './screenTrack.js';
-import { detail, realism, REALISTIC_PACE } from './shading.js';
+import { detail, realism, scenePace } from './shading.js';
 import { SharpMaps } from './sharpMaps.js';
 import { ShipDock } from './shipDock.js';
 import { Nebula, Sky } from './sky.js';
@@ -373,7 +373,7 @@ export class CosmosScene {
 		this.tune({ pixelRatio: high ? Math.min(devicePixelRatio, DEFAULT_TUNING.pixelRatio) : 1 });
 	}
 
-	/** Cross-fades to real sunlight, the clock slows to `REALISTIC_PACE`. */
+	/** Cross-fades to real sunlight, the clock slows with it (`scenePace`). */
 	setRealistic(realistic: boolean) {
 		this.realistic = realistic;
 		this.#realismGoal = realistic ? 1 : 0;
@@ -497,7 +497,7 @@ export class CosmosScene {
 		const dt = this.stage.tick(now, this.#tuning.idleCap && this.mode === 'overview' && !this.#flight.active);
 		if (dt === null) return;
 		const start = performance.now();
-		this.#simTime += dt * REALISTIC_PACE ** realism.value;
+		this.#simTime += dt * scenePace();
 		this.#place();
 		this.#sky.update(dt);
 

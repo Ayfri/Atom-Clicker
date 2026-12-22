@@ -4,7 +4,7 @@ import { STARS_BY_ID } from '#data/stars.js';
 import { beamAngle, firstCrossing, SWEEP_MS } from '#data/starship.js';
 import { bearingAt } from '#data/systemLayout.js';
 import { generateSystem } from '#data/systems.js';
-import { sceneTime } from '#helpers/kepler.js';
+import { SCENE_PACE, sceneTime } from '#helpers/kepler.js';
 import { OrbitLine } from '../orbits.js';
 import { PICK_RADIUS } from '../picking.js';
 import { BakeQueue } from './bakeQueue.js';
@@ -70,12 +70,12 @@ describe('positionAt and centerOf', () => {
 		const planet = moon.parent!;
 		const at = (wall: number) => {
 			const built = new SystemBodies(new Scene(), withMoons, new BakeQueue(renderer, withMoons.bodies), 5, [], []);
-			built.place(sceneTime(wall, 1));
+			built.place(sceneTime(wall, SCENE_PACE));
 			return built.positionOf(moon.index).clone().sub(built.positionOf(planet));
 		};
 		const first = Date.UTC(2026, 10, 24, 9, 30);
 		/** A whole number of periods and a quarter more: the moon is a quarter of its circular orbit on. */
-		const later = first + new SystemBodies(new Scene(), withMoons, new BakeQueue(renderer, withMoons.bodies), 5, [], []).looks[moon.index].period * 3.25 * 1000;
+		const later = first + new SystemBodies(new Scene(), withMoons, new BakeQueue(renderer, withMoons.bodies), 5, [], []).looks[moon.index].period * 3.25 * (1000 / SCENE_PACE);
 		expect(at(first).angleTo(at(later))).toBeCloseTo(Math.PI / 2, 5);
 		expect(at(first).angleTo(at(first))).toBeCloseTo(0, 5);
 	});
@@ -98,7 +98,7 @@ describe('bearingAt', () => {
 	test('is the azimuth the scene places each body at as seen from the colony world, and the beam is there when the sweep says', () => {
 		for (const wall of [Date.UTC(2026, 10, 24, 9, 30), Date.UTC(2026, 11, 14, 22, 5, 17)]) {
 			const built = new SystemBodies(new Scene(), system, new BakeQueue(renderer, system.bodies), 5, [], []);
-			built.place(sceneTime(wall, 1));
+			built.place(sceneTime(wall, SCENE_PACE));
 			for (const { index } of system.bodies) {
 				if (index === system.colony) continue;
 				const bearing = bearingAt(system, index, wall);
@@ -120,7 +120,7 @@ describe('bearingAt', () => {
 		for (const moons of withMoons) {
 			const built = new SystemBodies(new Scene(), moons, new BakeQueue(renderer, moons.bodies), 5, [], []);
 			for (const wall of [Date.UTC(2026, 10, 24, 9, 30), Date.UTC(2026, 11, 14, 22, 5, 17)]) {
-				built.place(sceneTime(wall, 1));
+				built.place(sceneTime(wall, SCENE_PACE));
 				for (const { index, name } of moons.bodies) {
 					if (index === moons.colony) continue;
 					const bearing = bearingAt(moons, index, wall);
@@ -135,7 +135,7 @@ describe('bearingAt', () => {
 		const built = new SystemBodies(new Scene(), system, new BakeQueue(renderer, system.bodies), 5, [], []);
 		for (let hour = 0; hour < 24 * 365; hour += 11) {
 			const wall = Date.UTC(2026, 10, 24) + hour * 3_600_000;
-			built.place(sceneTime(wall, 1));
+			built.place(sceneTime(wall, SCENE_PACE));
 			for (const { index } of system.bodies) {
 				if (system.bodies[index].parent !== null || index === system.colony) continue;
 				const { x, z } = built.positionOf(index);
