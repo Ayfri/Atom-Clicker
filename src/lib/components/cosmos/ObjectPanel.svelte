@@ -4,6 +4,7 @@
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { formatNumber, formatNumberFull } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import SiteLine from '#components/cosmos/SiteLine.svelte';
@@ -26,7 +27,7 @@
 	const level = $derived(cosmosManager.level(id));
 	const cost = $derived(studyCost(object, level));
 	const skyLight = $derived(cosmosManager.skyLightOf(id));
-	const affordable = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) >= cost);
+	const affordable = $derived(realmManager.slow(() => currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)) >= cost);
 	const studying = $derived(cosmosManager.studying?.id === id);
 	const otherStudying = $derived(cosmosManager.studying !== null && !studying);
 	const tappable = $derived(CLICKABLE_OBJECTS.includes(object));

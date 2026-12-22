@@ -30,6 +30,7 @@
 	import { Hold } from '#helpers/Hold.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import FillLine from '#components/cosmos/FillLine.svelte';
 	import Value from '#components/ui/Value.svelte';
@@ -79,7 +80,7 @@
 			<button
 				class="relative -mt-1.5 flex min-h-11 min-w-38 shrink-0 touch-none flex-col items-center justify-center overflow-hidden rounded-lg bg-cosmos-reticle px-3 leading-tight font-semibold text-cosmos-sky transition-colors select-none hover:bg-cosmos-reticle/80 disabled:cursor-not-allowed disabled:opacity-40"
 				data-hint="map-measure"
-				disabled={currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) < price}
+				disabled={realmManager.slow(() => currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)) < price}
 				type="button"
 				{...hold.events}
 			>

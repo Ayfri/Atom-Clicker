@@ -272,12 +272,22 @@ class CosmosManager {
 		return merged;
 	}
 
-	/** Returns the Starlight credited. */
-	tick(deltaMs: number): number {
-		const starlight = (this.starlightPerSecond * deltaMs) / 1000;
-		if (starlight > 0) currenciesManager.add(CurrenciesTypes.STARLIGHT, starlight);
+	/** Credits what the sky radiates in `deltaMs` and returns it. */
+	radiate(deltaMs: number): number {
+		const starlight = this.#radiated(deltaMs);
+		currenciesManager.add(CurrenciesTypes.STARLIGHT, starlight);
+		return starlight;
+	}
+
+	#radiated(deltaMs: number): number {
+		return Math.max((this.starlightPerSecond * deltaMs) / 1000, 0);
+	}
+
+	/** Returns the Starlight earned. `skipProduction` leaves the radiated part to the caller of `radiate`, see `GameManager.tick`. */
+	tick(deltaMs: number, skipProduction = false): number {
+		const starlight = skipProduction ? this.#radiated(deltaMs) : this.radiate(deltaMs);
 		this.advance(deltaMs);
-		return Math.max(starlight, 0) + this.#flushClicks(deltaMs);
+		return starlight + this.#flushClicks(deltaMs);
 	}
 
 	/** A widening level and a running study are saved as done, and unflushed taps up to one second of the tap bound. */

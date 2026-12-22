@@ -14,6 +14,7 @@
 	import { cosmosFx } from '#helpers/cosmosFx.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
+	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { reveal } from '#helpers/reveals.svelte.js';
 	import type { EffectStat } from '#lib/types/game.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
@@ -69,7 +70,7 @@
 		'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white/6 px-2.5 py-1.5 ring-1 ring-cosmos-signal/30 transition-colors enabled:hover:bg-cosmos-signal/15 disabled:cursor-not-allowed disabled:ring-white/8',
 		!cosmosManager.unlocked && 'opacity-40',
 	]);
-	const starlight = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT));
+	const starlight = $derived(realmManager.slow(() => currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)));
 
 	const shown = $derived(new Set(cosmosManager.objects.map(object => object.id)));
 

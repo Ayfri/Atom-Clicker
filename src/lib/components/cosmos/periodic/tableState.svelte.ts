@@ -45,7 +45,8 @@ export class TableState {
 	/** Elements whose spectrum reveal still plays: identified only once its comets land. */
 	reading = new SvelteSet<number>();
 	reveal = $state.raw<Reveal | null>(null);
-	starlight = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT));
+	/** Only tells what can be paid, the header shows the live balance. */
+	starlight = $derived(realmManager.slow(() => currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)));
 	toasts = $state.raw<{ color: string; id: number; text: string }[]>([]);
 
 	sites = $derived(SITE_IDS.map(id => ({ id, site: SITES[id], status: periodicManager.statuses[id] })).toSorted((a, b) => RANK[a.status.kind] - RANK[b.status.kind]));

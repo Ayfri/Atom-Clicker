@@ -1057,8 +1057,8 @@ export class GameManager {
 	}
 
 	/**
-	 * `skipProduction` is what the browser passes: generator and auto-click atoms are summed per commit in `+page.svelte` for a smooth
-	 * counter and XP bar, so crediting them here too would pay them twice. The simulation has no commit loop and pays here.
+	 * `skipProduction` is what the browser passes: generator atoms, auto-click atoms and Starlight are paid per commit in `+page.svelte` for
+	 * smooth counters and XP bar, so crediting them here too would pay them twice. The simulation has no commit loop and pays here.
 	 */
 	tick(deltaTime = 1000, skipAchievements = false, skipProduction = false) {
 		const seconds = deltaTime / 1000;
@@ -1074,7 +1074,7 @@ export class GameManager {
 
 		radiationManager.tick(deltaTime);
 		if (this.features[FeatureTypes.REACTOR_AUTOPILOT] && this.settings.automation.reactor) steerReactor(this);
-		const starlight = cosmosManager.tick(deltaTime);
+		const starlight = cosmosManager.tick(deltaTime, skipProduction);
 		if (starlight > 0) this.dailyStats.starlightEarned = (this.dailyStats.starlightEarned ?? 0) + starlight;
 		periodicManager.tick(deltaTime);
 		galaxyManager.tick(this.tickTime, deltaTime);

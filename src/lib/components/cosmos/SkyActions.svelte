@@ -31,12 +31,12 @@
 	const NOTE = 'max-w-md text-center text-xs text-white/55 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]';
 	const TABLE_LINK = 'max-w-md justify-center text-center [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]';
 
-	/** Only tells whether the sky can be observed, so it follows the 10 Hz pulse. */
+	/** Both balances only tell what can be paid, so they follow the 10 Hz pulse. */
 	const atoms = $derived(realmManager.slow(() => currenciesManager.getAmount(CurrenciesTypes.ATOMS)));
 	const instrument = $derived(cosmosManager.nextInstrument);
 	const next = $derived(cosmosManager.nextDiscovery);
 	const research = $derived(cosmosManager.research);
-	const starlight = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT));
+	const starlight = $derived(realmManager.slow(() => currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)));
 </script>
 
 <div

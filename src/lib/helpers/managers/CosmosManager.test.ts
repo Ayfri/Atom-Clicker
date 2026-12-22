@@ -307,6 +307,19 @@ describe('sky', () => {
 			expect(cosmosManager.tick(1000)).toBeCloseTo(rate);
 		});
 
+		test('pays the same second whether the tick or the commits credit it, and never twice', () => {
+			const rate = cosmosManager.starlightPerSecond;
+			for (let i = 0; i < 50; i++) cosmosManager.radiate(20);
+			expect(starlight()).toBeCloseTo(rate);
+
+			gameManager.tick(1000, true, true);
+			expect(starlight()).toBeCloseTo(rate);
+			expect(gameManager.dailyStats.starlightEarned).toBeCloseTo(rate);
+
+			gameManager.tick(1000, true);
+			expect(starlight()).toBeCloseTo(2 * rate);
+		});
+
 		test('counts and pays at most MAX_CLICKS_PER_SECOND taps per elapsed second, the excess is dropped', () => {
 			const rate = cosmosManager.starlightPerSecond;
 			clicks('sun', 600);

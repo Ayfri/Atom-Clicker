@@ -10,6 +10,7 @@
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { tintOf } from '#lib/cosmos/system/palettes.js';
 	import { formatNumber } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
@@ -30,7 +31,7 @@
 
 	const level = $derived(galaxyManager.level(body.id));
 	const cost = $derived(bodyStudyCost(body, level));
-	const affordable = $derived(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT) >= cost);
+	const affordable = $derived(realmManager.slow(() => currenciesManager.getAmount(CurrenciesTypes.STARLIGHT)) >= cost);
 	const studying = $derived(galaxyManager.studying?.id === body.id);
 	const otherStudying = $derived(galaxyManager.studying !== null && !studying);
 	const feeds = $derived(worldGenerator(body));

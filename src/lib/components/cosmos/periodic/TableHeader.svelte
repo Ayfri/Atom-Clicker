@@ -4,6 +4,7 @@
 	import Currency from '#components/ui/Currency.svelte';
 	import { CURRENCIES, CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 	import { ELEMENT_COUNT, type LightColor } from '#data/elements.js';
+	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { reveal as revealIn } from '#helpers/reveals.svelte.js';
@@ -123,7 +124,7 @@
 						name={CurrenciesTypes.STARLIGHT}
 						size={16}
 					/>
-					{formatNumber(table.starlight)}
+					{formatNumber(currenciesManager.getAmount(CurrenciesTypes.STARLIGHT))}
 				</span>
 				<span class="text-[10px] font-bold tracking-[0.3em] text-white/45 uppercase">Starlight</span>
 			</div>

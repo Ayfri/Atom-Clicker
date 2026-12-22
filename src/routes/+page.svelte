@@ -2,6 +2,7 @@
 	import { COLLIDER_REFRESH_MS } from '#data/collider.js';
 	import { FeatureTypes } from '#data/features.js';
 	import { colliderManager } from '#helpers/managers/ColliderManager.svelte.js';
+	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
@@ -102,6 +103,7 @@
 		pendingAtoms += ((gameManager.atomsPerSecond + gameManager.clickPower * gameManager.autoClicksPerSecond) * paidMs) / 1000;
 		lastUpdateTime = now;
 		commitPendingAtoms();
+		cosmosManager.radiate(paidMs);
 		if (++commits % COMMITS_PER_PULSE === 0) realmManager.pulse();
 		perfTracker.track('loop:commit', now);
 		perfTracker.flushAfter();
