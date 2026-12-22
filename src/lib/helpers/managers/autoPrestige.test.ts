@@ -174,7 +174,7 @@ describe('colony skills', () => {
 		expect(gameManager.purchaseSkill(ELECTRONIZE)).toBe(true);
 	});
 
-	test('atoms:colony-automation shows with a settled System and is done once Auto Protonize is owned', () => {
+	test('atoms:colony-automation shows with a settled System and is done once every colony skill is owned', () => {
 		const colony = hint('atoms:colony-automation');
 		gameManager.skillUpgrades = ['autoClicker'];
 		expect(colony.show!()).toBe(false);
@@ -182,12 +182,16 @@ describe('colony skills', () => {
 		expect(colony.show!()).toBe(true);
 		expect(colony.done!()).toBe(false);
 
-		currenciesManager.add(CurrenciesTypes.DECAY_EVENTS, SKILL_UPGRADES[PROTONIZE].cost.amount);
-		expect(gameManager.purchaseSkill(PROTONIZE)).toBe(true);
+		gameManager.skillUpgrades = ['autoClicker', PROTONIZE];
+		expect(colony.show!()).toBe(false);
+		expect(colony.done!()).toBe(false);
+		settle(2);
+		expect(colony.show!()).toBe(true);
+		gameManager.skillUpgrades = ['autoClicker', PROTONIZE, ELECTRONIZE, 'colonyReactorAutopilot'];
 		expect(colony.done!()).toBe(true);
 	});
 
-	test('atoms:auto-toggle shows for a skill with its toggle off and is done once a toggle is turned on', () => {
+	test('atoms:auto-toggle shows for a skill with its toggle off and points at its button and is done once every toggle is on', () => {
 		const toggle = hint('atoms:auto-toggle');
 		gameManager.settings.automation.protonize = gameManager.settings.automation.electronize = false;
 		gameManager.skillUpgrades = ['autoClicker'];
@@ -197,7 +201,15 @@ describe('colony skills', () => {
 		expect(toggle.done!()).toBe(false);
 
 		gameManager.settings.automation.protonize = true;
-		expect(toggle.done!()).toBe(true);
 		expect(toggle.show!()).toBe(false);
+		expect(toggle.done!()).toBe(false);
+
+		gameManager.settings.automation.reactor = false;
+		gameManager.skillUpgrades = ['autoClicker', PROTONIZE, ELECTRONIZE, 'colonyReactorAutopilot'];
+		gameManager.settings.automation.electronize = true;
+		expect(toggle.show!()).toBe(true);
+		expect(toggle.targets).toContain('#nav-ionize');
+		gameManager.settings.automation.reactor = true;
+		expect(toggle.done!()).toBe(true);
 	});
 });

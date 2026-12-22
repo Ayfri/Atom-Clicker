@@ -1,13 +1,16 @@
+import { CHROMATIC_UPGRADES } from '#data/chromatic.js';
 import { APERTURE_WIDEN_MS, COSMOS_INSTRUMENTS, COSMOS_OBJECTS_BY_ID } from '#data/cosmos.js';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { ELEMENTS, FAMILIES, zs } from '#data/elements.js';
 import { familyProgress } from '#data/hints.js';
 import { RealmTypes, type RealmType } from '#data/realms.js';
+import { RADIATION_UPGRADES } from '#data/radiationUpgrades.js';
 import { reactorCeiling, RODS_ELEMENT } from '#data/rods.js';
 import { CHAINS, FORGED_BY, SITES, type SiteId } from '#data/sites.js';
 import { SKILL_UPGRADES } from '#data/skillTree.js';
 import { STARS_BY_ID } from '#data/stars.js';
 import { CHARTS_NEEDED, COLONY_PIECES, DRIVES, flightLeft, hasGasGiant, PAID_PARTS, PART_IDS, SHIELD_HOLD_MS, type ShieldId, SHIELDS } from '#data/starship.js';
+import { chromaticManager } from '#helpers/managers/ChromaticManager.svelte.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -57,13 +60,26 @@ export function skillStep(id: string): GoalStep {
 	};
 }
 
+/** Blue Coolant sits in the Prism, the next place to go once the reactor's own cap upgrades are maxed. */
+function capStep(target: number): GoalStep {
+	const { coolant_pumps, fusion_ignition } = RADIATION_UPGRADES;
+	const prism =
+		chromaticManager.level('blue_coolant') < CHROMATIC_UPGRADES.blue_coolant.maxLevel &&
+		[coolant_pumps, fusion_ignition].every(({ id, maxLevel }) => radiationManager.getUpgradeEffect(id) >= maxLevel);
+	return {
+		label: prism ? `Raise the reactor cap with ${CHROMATIC_UPGRADES.blue_coolant.name} in the Prism` : 'Raise the reactor cap with its upgrades',
+		place: { realm: prism ? RealmTypes.PHOTONS : RealmTypes.RADIATION },
+		progress: { current: radiationManager.maxCpm, target, unit: CPM },
+	};
+}
+
 export function ionizeStep(): GoalStep {
 	if (!radiationManager.unlocked) return skillStep('radiationRealm');
 	const { currentCpm, ionizeCpm, ionizeHold, ionizeReady, mass, maxCpm } = radiationManager;
 	const place: GoalPlace = { realm: RealmTypes.RADIATION };
 	if (ionizeReady) return { label: 'Ionize now', place: { modal: 'ionize' } };
 	if (mass === 0) return { label: 'Turn Electrons into core mass', place };
-	if (maxCpm < ionizeCpm) return { label: 'Raise the reactor cap with its upgrades', place, progress: { current: maxCpm, target: ionizeCpm, unit: CPM } };
+	if (maxCpm < ionizeCpm) return capStep(ionizeCpm);
 	if (currentCpm < ionizeCpm) return { label: 'Push the core past the line', place, progress: { current: currentCpm, target: ionizeCpm, unit: CPM } };
 	return { label: 'Hold the line', place, progress: { current: ionizeHold, target: IONIZE_HOLD_SECONDS, unit: 's' } };
 }
@@ -252,7 +268,7 @@ export function shieldStep(id: ShieldId): GoalStep {
 	if (reactorCeiling(radiationManager.rods) < shield.cpm) return rodsStep();
 	const place: GoalPlace = { realm: RealmTypes.RADIATION };
 	const { currentCpm, maxCpm } = radiationManager;
-	if (maxCpm < shield.cpm) return { label: 'Raise the reactor cap with its upgrades', place, progress: { current: maxCpm, target: shield.cpm, unit: CPM } };
+	if (maxCpm < shield.cpm) return capStep(shield.cpm);
 	/** The earlier shields are fitted, so tested: this one is the shield the reactor tests now. */
 	if (!galaxyManager.tested.includes(id)) {
 		const label = `Hold ${formatNumber(shield.cpm, 0)} ${CPM} for ${SHIELD_HOLD_MS / 60_000} minute`;

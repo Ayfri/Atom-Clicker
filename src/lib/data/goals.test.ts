@@ -268,6 +268,27 @@ describe('shield goal', () => {
 		expect(goal.step()).toMatchObject({ label: 'Fit Flare shield I', place: 'ship' });
 	});
 
+	test('once the reactor upgrades are maxed, the cap is raised by Blue Coolant in the Prism', () => {
+		periodicManager.identified = [...PART_ELEMENTS, ...zs('Pb')];
+		radiationManager.rods = 4;
+		radiationManager.upgradeLevels = { coolant_pumps: 20, fusion_ignition: 10 };
+		const goal = GOALS.find(({ id }) => id === 'galaxy:shield')!;
+		expect(goal.step()).toMatchObject({ label: expect.stringContaining('Blue Coolant'), place: { realm: 'photons' } });
+	});
+
+	test('a later shield opens new stars without undoing the goal of the ones Flare shield I opened', () => {
+		const goal = GOALS.find(({ id }) => id === 'galaxy:colonies')!;
+		galaxyManager.charts = [...STAR_CHART_TARGETS];
+		galaxyManager.shields = ['flare_1'];
+		galaxyManager.colonies = ['tau_ceti', 'epsilon_indi'].map(star => ({ at: 0, pieces: [], settled: true, star }));
+		expect(goal.done()).toBe(false);
+		galaxyManager.colonies = [...galaxyManager.colonies, { at: 0, pieces: [], settled: true, star: 'epsilon_eridani' }];
+		expect(goal.done()).toBe(true);
+		galaxyManager.shields = ['flare_1', 'flare_2'];
+		expect(galaxyManager.frontier).toContain('barnards_star');
+		expect(goal.done()).toBe(true);
+	});
+
 	test('after Daedalus, the ladder names the next shield to test, then its Colonists, until every kind of star is shielded', () => {
 		const goal = GOALS.find(({ id }) => id === 'galaxy:shields')!;
 		periodicManager.identified = [...new Set([...PART_ELEMENTS, ...HALOGENS, ...zs('Pb'), ...zs('B')])];

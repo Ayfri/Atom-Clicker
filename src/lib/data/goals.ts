@@ -23,7 +23,8 @@ import {
 import { familyProgress } from '#data/hints.js';
 import { RealmTypes } from '#data/realms.js';
 import { TOP_RODS } from '#data/rods.js';
-import { CHARTS_NEEDED, SHIPYARD_ELEMENTS, STAR_CHART_TARGETS } from '#data/starship.js';
+import { STARS_BY_ID } from '#data/stars.js';
+import { CHARTS_NEEDED, SHIPYARD_ELEMENTS, STAR_CHART_TARGETS, survivableKinds } from '#data/starship.js';
 import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -64,9 +65,11 @@ const electronizeStep = (): GoalStep => {
 };
 
 const hasStudy = () => Object.keys(cosmosManager.studies).length > 0 || cosmosManager.studying !== null;
-/** Over the ship's own chart targets only: a star measured from the map later must not undo a goal already passed. */
+const FLARE_KINDS = survivableKinds(['flare_1']);
+/** The ship's own chart targets Flare shield I opens: a star measured from the map or opened by a later shield must not undo a goal already passed. */
+const FLARE_TARGETS = STAR_CHART_TARGETS.filter(star => FLARE_KINDS.includes(STARS_BY_ID[star].kind));
 const allSettled = () =>
-	galaxyManager.shipCharts === CHARTS_NEEDED && galaxyManager.frontier.filter(star => STAR_CHART_TARGETS.includes(star)).every(star => galaxyManager.colonies.some(colony => colony.star === star && colony.settled));
+	galaxyManager.shipCharts === CHARTS_NEEDED && FLARE_TARGETS.every(star => galaxyManager.colonies.some(colony => colony.star === star && colony.settled));
 
 /**
  * In the order a player meets them, from the first click to the end of the current content. A done main goal passes every goal before it, so a main goal

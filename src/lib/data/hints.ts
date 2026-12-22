@@ -56,10 +56,11 @@ export interface Hint {
 const INSTALL_HINT_PLAY_MS = 3_600_000;
 const SKILL_TREE_ROOTS = Object.values(SKILL_UPGRADES).filter(skill => !skill.requires || skill.requires.length === 0);
 const AUTOMATIONS = [
-	[FeatureTypes.AUTO_PROTONIZE, 'protonize'],
-	[FeatureTypes.AUTO_ELECTRONIZE, 'electronize'],
-	[FeatureTypes.REACTOR_AUTOPILOT, 'reactor'],
+	[FeatureTypes.AUTO_PROTONIZE, 'protonize', '#nav-protonise'],
+	[FeatureTypes.AUTO_ELECTRONIZE, 'electronize', '#nav-electronize'],
+	[FeatureTypes.REACTOR_AUTOPILOT, 'reactor', '#nav-ionize'],
 ] as const;
+const idleAutomation = () => AUTOMATIONS.find(([feature, toggle]) => gameManager.features[feature] && !gameManager.settings.automation[toggle]);
 const AFFINITY_ELEMENTS = [...new Set(Object.values(GENERATOR_ELEMENTS).flat())];
 const FAMILY_MEMBERS = FAMILY_IDS.map(family => ELEMENTS.filter(element => element.family === family).map(element => element.z));
 
@@ -235,7 +236,7 @@ export const HINTS: Hint[] = [
 		title: 'Faster ship',
 	},
 	{
-		done: () => gameManager.skillUpgrades.includes('colonyAutoProtonize'),
+		done: () => SYSTEM_SKILLS.every(({ id }) => gameManager.skillUpgrades.includes(id)),
 		id: 'atoms:colony-automation',
 		placement: 'right',
 		realm: RealmTypes.ATOMS,
@@ -245,12 +246,15 @@ export const HINTS: Hint[] = [
 		title: 'Colony automation',
 	},
 	{
-		done: () => AUTOMATIONS.some(([, toggle]) => gameManager.settings.automation[toggle]),
+		done: () => AUTOMATIONS.every(([, toggle]) => gameManager.settings.automation[toggle]),
 		id: 'atoms:auto-toggle',
 		placement: 'left',
 		realm: RealmTypes.ATOMS,
-		show: () => AUTOMATIONS.some(([feature, toggle]) => gameManager.features[feature] && !gameManager.settings.automation[toggle]),
-		targets: ['[data-hint="auto-toggle"]', '#nav-protonise', '#nav-electronize', '#nav-ionize'],
+		show: () => idleAutomation() !== undefined,
+		get targets() {
+			const button = idleAutomation()?.[2];
+			return ['[data-hint="auto-toggle"]', ...(button ? [button] : [])];
+		},
 		text: 'Turn on the automation you bought.',
 		title: 'Automation',
 	},
@@ -379,7 +383,7 @@ export const HINTS: Hint[] = [
 		realm: RealmTypes.RADIATION,
 		show: () => gameManager.cherenkovLight > 0,
 		targets: ['[data-hint="radiation-cherenkov"]'],
-		text: 'A running reactor glows blue and makes Blue Light, more the closer it runs to its cap.',
+		text: 'A running reactor glows blue and makes Blue Light, more the harder it runs, up to the cap of its first rods.',
 		title: 'Cherenkov Light',
 	},
 	{
@@ -389,7 +393,7 @@ export const HINTS: Hint[] = [
 		realm: RealmTypes.RADIATION,
 		show: () => !!periodicManager.nextRods?.elements.every(z => periodicManager.identifiedSet.has(z)),
 		targets: ['[data-hint="rods"]'],
-		text: 'Lead is in: fit new control rods to push the reactor past its ceiling for the Flare shield test.',
+		text: 'New control rods raise the output cap of the reactor for good. Each better material waits for its own elements.',
 		title: 'Control Rods',
 	},
 	{
