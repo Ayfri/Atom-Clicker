@@ -1,4 +1,4 @@
-# Unreleased: Interstellar
+# What's new 22-12-2026: Interstellar
 
 ## New
 
