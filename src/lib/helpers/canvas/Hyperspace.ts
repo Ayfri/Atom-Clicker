@@ -53,7 +53,11 @@ const SHAKE_PX = 5;
 const SLICE_COUNT = 16;
 /** Field depths per second at full warp: a star crosses the whole field in under half a second. */
 const SPEED = 2.2;
-const STAR_SIZE = { arrived: 120, cruise: 30 } as const;
+/**
+ * The destination in px: a point at the departure, `near` at the end of the cruise, `arrived` once the arrival run ends. It grows by the same
+ * factor for each share of the trip, because a true 1/distance would stay a point until the last minutes.
+ */
+const STAR_SIZE = { arrived: 480, far: 12, near: 170 } as const;
 const STILL_WARP = 0.18;
 /** A cruise surge as the flight screen comes up over the Cosmos or leaves it: the warp jumps to `warp` and eases back over `seconds`. */
 const SURGE = { seconds: 1.2, warp: 0.75 } as const;
@@ -145,6 +149,8 @@ const paintVignette = (ctx: CanvasRenderingContext2D, half: number) => {
  */
 export class Hyperspace extends CanvasLoop {
 	private readonly abort = new AbortController();
+	/** An arrival run just ended: the star keeps its size while the panel fades over the system. */
+	private arrived = false;
 	/** Scratch of `bucket`. */
 	private readonly buckets = {
 		next: new Uint16Array(BUCKETS + 1),
@@ -173,7 +179,11 @@ export class Hyperspace extends CanvasLoop {
 	private readonly turn = { cosPitch: 1, cosYaw: 1, sinPitch: 0, sinYaw: 0, swayX: 0, swayY: 0 };
 	private width = 0;
 
-	constructor(canvas: HTMLCanvasElement) {
+	/** `progress` is the share of the trip covered, from 0 to 1, read on each frame. */
+	constructor(
+		canvas: HTMLCanvasElement,
+		private readonly progress: () => number,
+	) {
 		super(canvas, 'canvas:hyperspace');
 		const { signal } = this.abort;
 		canvas.addEventListener('pointerdown', this.onDown, { signal });
@@ -190,6 +200,7 @@ export class Hyperspace extends CanvasLoop {
 	/** A hidden, covered or reduced-motion canvas draws the still frame and finishes at once: nobody would see the run. */
 	play(kind: 'arrive' | 'depart', color: string, onDone: () => void) {
 		this.paint(color);
+		this.arrived = false;
 		this.cruising = false;
 		this.kind = kind;
 		this.elapsed = 0;
@@ -205,6 +216,7 @@ export class Hyperspace extends CanvasLoop {
 	/** The field between runs, moving on from where the last run left the stars. */
 	cruise(color: string) {
 		this.paint(color);
+		this.arrived = false;
 		this.cruising = !prefersReducedMotion.current;
 		if (this.cruising) this.update();
 		this.redraw();
@@ -262,7 +274,8 @@ export class Hyperspace extends CanvasLoop {
 		this.project(turn.swayX, turn.swayY, 1e6);
 		const starX = cx + (focal * AT.x) / AT.z;
 		const starY = cy + (focal * AT.y) / AT.z;
-		const ahead = Math.max(width, height) * 0.9;
+		const size = this.starSize();
+		const ahead = Math.max(width, height) * (0.08 + 0.82 * Math.min(1, size / STAR_SIZE.near));
 		ctx.globalAlpha = 0.25 + 0.35 * warp;
 		ctx.drawImage(HALO.sprite(this.color), starX - ahead / 2, starY - ahead / 2, ahead, ahead);
 
@@ -303,7 +316,6 @@ export class Hyperspace extends CanvasLoop {
 			}
 		}
 
-		const size = this.starSize();
 		ctx.globalAlpha = 1;
 		if (this.star) ctx.drawImage(this.star, starX - size / 2, starY - size / 2, size, size);
 
@@ -343,6 +355,7 @@ export class Hyperspace extends CanvasLoop {
 	}
 
 	private end() {
+		this.arrived = this.kind === 'arrive';
 		this.kind = null;
 		this.elapsed = PLAY_S;
 		const done = this.onDone;
@@ -403,7 +416,7 @@ export class Hyperspace extends CanvasLoop {
 
 	private paint(color: string) {
 		this.color = color;
-		this.star = this.sprite(`star:${color}`, paintStar(color), 128);
+		this.star = this.sprite(`star:${color}`, paintStar(color), 256);
 	}
 
 	/** Writes into `AT` the point `x`, `y` (field units) at depth `z` as the turned view sees it: `AT.x / AT.z` and `AT.y / AT.z` are its screen offsets in focal lengths. */
@@ -418,9 +431,11 @@ export class Hyperspace extends CanvasLoop {
 	}
 
 	private starSize(): number {
-		if (this.kind !== 'arrive' || this.elapsed < ARRIVE_DROP_S) return STAR_SIZE.cruise;
+		const { arrived, far, near } = STAR_SIZE;
+		if (this.arrived) return arrived;
+		if (this.kind !== 'arrive' || this.elapsed < ARRIVE_DROP_S) return far * (near / far) ** this.progress();
 		const grow = (this.elapsed - ARRIVE_DROP_S) / (PLAY_S - ARRIVE_DROP_S);
-		return STAR_SIZE.cruise + (STAR_SIZE.arrived - STAR_SIZE.cruise) * easeOut(grow);
+		return near + (arrived - near) * easeOut(grow);
 	}
 
 	/**

@@ -18,8 +18,9 @@ const HARSH_LABEL = 'rgba(255, 255, 255, 0.5)';
 const HARSH_RING = 'rgba(255, 255, 255, 0.4)';
 const LABEL = 'rgba(255, 255, 255, 0.92)';
 const LABEL_SHADOW = 'rgba(0, 0, 0, 0.9)';
-/** A map opened from the Cosmos starts on the ship's star where the scene showed it, `zoom` times closer, and eases out: the system shrinks into its star. */
-const OPENING = { seconds: 1.1, zoom: 3 } as const;
+/** A map opened from the Cosmos starts on the ship's star where the scene showed it, `zoom` times closer, and eases out over `openMs`: the system shrinks into its star. The way back plays it in reverse over `closeMs`. */
+export const OPENING = { closeMs: 750, openMs: 1100, zoom: 3 } as const;
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - 4 * (1 - t) ** 3);
 const PAN_SECONDS = 0.3;
 /** The ring of a colony star: a track, an arc for the share of bodies surveyed, and a workshop tick of length `tick` per colony piece paid. */
 const PROGRESS = { arc: '#ff9e7a', radius: 7, tick: 3, track: 'rgba(255, 255, 255, 0.15)', workshop: '#ffd27a' } as const;
@@ -119,8 +120,8 @@ export class StarMap extends CanvasLoop {
 	private readonly mapped: MapFrame = { cosTilt: 0, cosYaw: 0, cx: 0, cy: 0, distance: 0, focal: 0, focus: ORIGIN, sinTilt: 0, sinYaw: 0 };
 	/** The boxes of the ring, galactic core, reach and route labels, filled by each draw: the star labels keep off them. */
 	private readonly obstacles: LabelRect[] = Array.from({ length: PLANE_BOXES + 1 }, () => ({ bottom: 0, left: 0, right: 0, top: 0 }));
-	/** Seconds into the opening (`OPENING.seconds` when settled) and where the ship's star starts from the canvas center. It adds to the view, so a gesture never fights it. */
-	private readonly opening = { elapsed: OPENING.seconds as number, x: 0, y: 0 };
+	/** `left` is the share of the opening still to play, 0 when settled, run from `from` over `ms`. `x`, `y` is where the ship's star starts from the canvas center. It adds to the view, so a gesture never fights it. */
+	private readonly opening = { closing: false, elapsed: 0, from: 0, left: 0, ms: 0, x: 0, y: 0 };
 	private readonly pan = { x: 0, y: 0 };
 	private readonly panFrom = { x: 0, y: 0 };
 	private readonly panTo = { x: 0, y: 0 };
@@ -164,9 +165,16 @@ export class StarMap extends CanvasLoop {
 	openFrom(x: number, y: number) {
 		if (prefersReducedMotion.current) return;
 		const rect = this.canvas.getBoundingClientRect();
-		this.opening.elapsed = 0;
+		this.playOpening(false, 1);
 		this.opening.x = x - rect.left - rect.width / 2;
 		this.opening.y = y - rect.top - rect.height / 2;
+		this.update();
+	}
+
+	/** Dives back into the ship's star, from wherever the opening is. */
+	closeInto() {
+		if (prefersReducedMotion.current) return;
+		this.playOpening(true, this.opening.left);
 		this.update();
 	}
 
@@ -223,7 +231,7 @@ export class StarMap extends CanvasLoop {
 			this.pan.x = this.panFrom.x + (this.panTo.x - this.panFrom.x) * progress;
 			this.pan.y = this.panFrom.y + (this.panTo.y - this.panFrom.y) * progress;
 		}
-		if (this.opening.elapsed < OPENING.seconds) this.opening.elapsed = Math.min(OPENING.seconds, this.opening.elapsed + dt);
+		this.stepOpening(dt);
 		const frame = this.currentFrame();
 		const { sinTilt } = frame;
 		this.projectAll(frame);
@@ -372,7 +380,7 @@ export class StarMap extends CanvasLoop {
 		}
 		ctx.shadowBlur = 0;
 		ctx.textBaseline = 'alphabetic';
-		return this.elapsed < PAN_SECONDS || this.opening.elapsed < OPENING.seconds;
+		return this.elapsed < PAN_SECONDS || this.opening.elapsed < this.opening.ms;
 	}
 
 	/** `fit` clears the canvas, and a selected star stays in view in the new size. */
@@ -393,12 +401,23 @@ export class StarMap extends CanvasLoop {
 		this.redraw();
 	}
 
+	private playOpening(closing: boolean, from: number) {
+		Object.assign(this.opening, { closing, elapsed: 0, from, left: from, ms: closing ? OPENING.closeMs : OPENING.openMs });
+	}
+
+	private stepOpening(dt: number) {
+		const { opening } = this;
+		if (opening.elapsed >= opening.ms) return;
+		opening.elapsed = Math.min(opening.ms, opening.elapsed + dt * 1000);
+		const t = opening.elapsed / opening.ms;
+		opening.left = opening.closing ? opening.from + (1 - opening.from) * easeInOut(t) : opening.from * (1 - easeOut(t));
+	}
+
 	/** The frame around the ship's star, during the opening closer and with that star eased in from where the scene showed it. */
 	private currentFrame() {
 		const frame = mapFrame(this.view, this.width, this.height, this.pan, this.focus, this.mapped);
-		const { elapsed, x, y } = this.opening;
-		if (elapsed >= OPENING.seconds) return frame;
-		const left = 1 - easeOut(elapsed / OPENING.seconds);
+		const { left, x, y } = this.opening;
+		if (left === 0) return frame;
 		frame.distance /= 1 + (OPENING.zoom - 1) * left;
 		project(this.focus, frame, '', SCRATCH);
 		if (SCRATCH.scale === 0) return frame;

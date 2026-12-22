@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { dev } from '$app/env';
 	import { NEARBY_STARS, type NearbyStar, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
-	import { CHARTS_NEEDED } from '#data/starship.js';
+	import { CHARTS_NEEDED, flightProgress } from '#data/starship.js';
 	import { Hyperspace } from '#helpers/canvas/Hyperspace.js';
-	import { type MapStar, StarMap } from '#helpers/canvas/StarMap.js';
+	import { type MapStar, OPENING, StarMap } from '#helpers/canvas/StarMap.js';
 	import { cosmosFx } from '#helpers/cosmosFx.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
@@ -27,8 +27,12 @@
 
 	/** Fades between screens, so the map, the flight screen and the scene behind never cut into each other. */
 	const FADE_MS = 400;
-	/** The scene behind shrinks to `map` around its Sun (the map opens from it) or rushes to `flight` into the screen during a flight, and plays backwards over `exitMs`. */
-	const SCENE_MOVE = { exitMs: 500, flight: 2.2, map: 0.15, openMs: 650 } as const;
+	/** Its HUD leaves first, so only the sky is seen shrinking into the map. */
+	const HUD_FADE_MS = 250;
+	/** The scene behind shrinks to `map` into its Sun, on the same curves as the map's own opening, or rushes to `flight` into the screen during a flight. A system just reached grows from `arrive`. */
+	const SCENE_MOVE = { arrive: 0.5, flight: 2.2, map: 0.03 } as const;
+	const EASE_OUT = 'cubic-bezier(0.215, 0.61, 0.355, 1)';
+	const EASE_IN_OUT = 'cubic-bezier(0.645, 0.045, 0.355, 1)';
 
 	const wide = new MediaQuery('(min-width: 768px)');
 
@@ -47,19 +51,25 @@
 	const overScene = untrack(() => cosmosFx.scene?.mode === 'overview');
 	const flying = untrack(() => galaxyManager.flight !== null);
 	/**
-	 * Where the scene showed the Sun when the map opened, in client px, null for a flight, without an overview or with the Sun off screen.
+	 * Where the scene showed the Sun when the map opened, in client px, the middle of the scene with the Sun off screen, null for a flight or without an overview.
 	 * A scene still growing back from the last panel is measured where it lands.
 	 */
 	const sun = untrack(() => {
 		if (!overScene || flying) return null;
 		for (const animation of cosmosFx.canvas?.getAnimations() ?? []) animation.finish();
-		return cosmosFx.spot('sun') ?? null;
+		const spot = cosmosFx.spot('sun');
+		if (spot || !cosmosFx.canvas) return spot ?? null;
+		const { height, left, top, width } = cosmosFx.canvas.getBoundingClientRect();
+		return { x: left + width / 2, y: top + height / 2 };
 	});
 	/** Only the first map opens from the Sun and only the first flight screen surges in, not the screens that follow them. */
 	let openFromSun = sun !== null;
 	let surgeIn = overScene && flying;
 	/** The panel's fade out once `close` started it, cancelled if the panel goes another way first so it never closes a later one. */
+	let backdrop: HTMLElement | undefined;
 	let exit: Animation | null = null;
+	let hudFades: Animation[] = [];
+	let leaving = $state(false);
 	let panel: HTMLElement | undefined;
 	let sceneMove: Animation | null = null;
 
@@ -108,7 +118,7 @@
 	};
 
 	const mountHyperspace: Attachment<HTMLCanvasElement> = canvas => {
-		const instance = untrack(() => new Hyperspace(canvas));
+		const instance = untrack(() => new Hyperspace(canvas, () => (galaxyManager.flight ? flightProgress(galaxyManager.flight, Date.now()) : Number(phase === 'arrive'))));
 		canvas.animate([{ opacity: 0 }, { opacity: 1 }], FADE_MS);
 		if (surgeIn) untrack(() => instance.surge());
 		surgeIn = false;
@@ -119,6 +129,9 @@
 		};
 	};
 
+	/** What the Cosmos shows over its scene, beside the panel. */
+	const hud = (node: HTMLElement) => [...(node.parentElement?.children ?? [])].filter(sibling => sibling !== node && !(sibling instanceof HTMLCanvasElement));
+
 	/** The panel fades in while the paused scene's last frame moves away on the compositor. A removal without `close` still brings the scene back. */
 	const openOverScene: Attachment<HTMLElement> = node =>
 		untrack(() => {
@@ -126,30 +139,52 @@
 			node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS, easing: 'ease-out' });
 			const scene = cosmosFx.canvas;
 			if (!scene || !overScene || prefersReducedMotion.current) return () => exit?.cancel();
+			const duration = OPENING.openMs;
+			/** The map draws over the shrinking scene, so its black only closes in once the scene is small. */
+			if (sun) backdrop?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: duration / 2, easing: 'ease-in' });
+			hudFades = hud(node).map(element => element.animate([{ opacity: 0 }], { duration: HUD_FADE_MS, fill: 'forwards' }));
 			const rect = scene.getBoundingClientRect();
+			const middle = node.querySelector('canvas')!.getBoundingClientRect();
+			/** The Sun slides to the middle of the map, where the map eases the same star. */
+			const slide = sun ? `translate(${middle.left + middle.width / 2 - sun.x}px, ${middle.top + middle.height / 2 - sun.y}px) ` : '';
 			const transformOrigin = sun ? `${sun.x - rect.left}px ${sun.y - rect.top}px` : '50% 50%';
-			const away = { opacity: 0, transform: `scale(${flying ? SCENE_MOVE.flight : SCENE_MOVE.map})`, transformOrigin };
-			const home = { opacity: 1, transform: 'scale(1)', transformOrigin };
-			const move = scene.animate([home, away], { duration: SCENE_MOVE.openMs, easing: 'cubic-bezier(0.55, 0, 0.75, 0.2)', fill: 'forwards' });
+			const away = { opacity: 0, transform: `${slide}scale(${flying ? SCENE_MOVE.flight : SCENE_MOVE.map})`, transformOrigin };
+			const home = { opacity: 1, transform: 'translate(0, 0) scale(1)', transformOrigin };
+			const move = scene.animate([home, { offset: 0.6, opacity: 1 }, away], { duration, easing: EASE_OUT, fill: 'forwards' });
 			sceneMove = move;
 			return () => {
 				exit?.cancel();
 				move.cancel();
-				if (!exit) scene.animate([away, home], { duration: SCENE_MOVE.exitMs, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' });
+				for (const fade of hudFades) fade.cancel();
+				if (!exit) scene.animate([away, home], { duration: OPENING.closeMs, easing: EASE_OUT });
 			};
 		});
+
+	/** The panel is fading out: the scene behind runs again, so a system just reached plays its entry under the fade. */
+	export const isLeaving = () => leaving;
 
 	/** Every way out of the panel, the dock's Map button included. It takes no input while it fades: a tap on Launch then would start a flight on a closing panel. */
 	export function close() {
 		if (exit) return;
 		if (!panel || prefersReducedMotion.current) return onClose();
 		panel.inert = true;
-		hyperspace?.surge();
-		if (sceneMove) {
-			sceneMove.playbackRate = SCENE_MOVE.openMs / SCENE_MOVE.exitMs;
-			sceneMove.reverse();
+		leaving = true;
+		if (phase !== 'arrive') hyperspace?.surge();
+		map?.closeInto();
+		const duration = OPENING.closeMs;
+		const scene = cosmosFx.canvas;
+		if (scene) {
+			/** The scene the panel opened over grows back from where it is now, another one was built for the system just reached. */
+			const { opacity, transform, transformOrigin } = getComputedStyle(scene);
+			const from = sceneMove?.effect instanceof KeyframeEffect && sceneMove.effect.target === scene ? { opacity, transform, transformOrigin } : { opacity: 0, transform: `scale(${SCENE_MOVE.arrive})` };
+			sceneMove?.cancel();
+			scene.animate([from, { offset: 0.4, opacity: 1 }, { opacity: 1, transform: 'none', transformOrigin: from.transformOrigin ?? transformOrigin }], { duration, easing: EASE_IN_OUT });
 		}
-		exit = panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: SCENE_MOVE.exitMs, easing: 'ease-in', fill: 'forwards' });
+		/** The HUD only comes back once the map is mostly gone, or their two titles overlap. */
+		for (const fade of hudFades) fade.cancel();
+		for (const element of hud(panel)) element.animate([{ opacity: 0 }, {}], { delay: duration * 0.6, duration: duration * 0.4, fill: 'backwards' });
+		backdrop?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration / 2, easing: 'ease-out', fill: 'forwards' });
+		exit = panel.animate([{ opacity: 1 }, { offset: 0.4, opacity: 1 }, { opacity: 0 }], { duration, fill: 'forwards' });
 		exit.onfinish = onClose;
 	}
 
@@ -225,10 +260,15 @@
 />
 
 <section
-	class="absolute inset-0 z-30 flex flex-col bg-black pb-(--cosmos-dock-height)"
+	class="absolute inset-0 z-30 flex flex-col pb-(--cosmos-dock-height)"
 	aria-label="Star map"
 	{@attach openOverScene}
 >
+	<div
+		bind:this={backdrop}
+		class="absolute inset-0 bg-black"
+		aria-hidden="true"
+	></div>
 	<!-- The header floats over the canvas, which fills the whole panel: a header in the flow cut the map off under a black band. -->
 	<header
 		class="pointer-events-none relative z-20 flex items-start gap-2 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:p-4 sm:pt-[max(1rem,env(safe-area-inset-top))]"

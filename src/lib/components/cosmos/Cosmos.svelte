@@ -235,6 +235,15 @@
 		if (galaxyManager.charts.length > 0 && !realmManager.shipIntroPlaying) realmManager.openMap();
 	}
 
+	/** The autopilot launches by itself: a player watching the system follows the ship instead of being cut to the Solar System. */
+	let lastFlight = untrack(() => galaxyManager.flight);
+	$effect.pre(() => {
+		const { flight } = galaxyManager;
+		const launched = flight !== null && lastFlight === null;
+		lastFlight = flight;
+		untrack(() => launched && system && actionable && realmManager.openMap());
+	});
+
 	let skyOpen = $state(wide.current);
 	let bodiesOpen = $state(wide.current);
 	const bodiesShown = $derived(
@@ -255,8 +264,9 @@
 			realmManager.playShipIntro();
 		}
 	});
-	$effect(() => scene?.setPaused(!actionable));
-	$effect(() => system?.setPaused(!actionable));
+	const sceneRuns = $derived(actionable || (mapPanel?.isLeaving() ?? false));
+	$effect(() => scene?.setPaused(!sceneRuns));
+	$effect(() => system?.setPaused(!sceneRuns));
 	$effect(() => fx?.setActive(actionable));
 	$effect(() => scene?.setBuilding(research !== null));
 	$effect(() => scene?.setLimit(cosmosManager.limit));
@@ -510,7 +520,7 @@
 				{@render shipSheet()}
 			{:else if bodiesShown}
 				<div
-					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[55dvh] flex-col md:inset-x-auto md:top-48 md:bottom-40 md:left-4 md:max-h-none md:w-[26rem]"
+					class="absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[55dvh] flex-col md:inset-x-auto md:top-52 md:bottom-40 md:left-4 md:max-h-none md:w-[26rem]"
 				>
 					<BodyList
 						onClose={() => (bodiesOpen = false)}
