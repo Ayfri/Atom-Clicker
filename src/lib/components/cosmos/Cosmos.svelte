@@ -26,8 +26,6 @@
 	import { ui } from '#stores/ui.svelte.js';
 	import CosmosHeader from '#components/cosmos/CosmosHeader.svelte';
 	import DiscoveryCard from '#components/cosmos/DiscoveryCard.svelte';
-	import { autopilots } from '#components/cosmos/galaxy/AutopilotPlan.svelte';
-	import BodyList from '#components/cosmos/galaxy/BodyList.svelte';
 	import MapPanel from '#components/cosmos/galaxy/MapPanel.svelte';
 	import ShipPanel from '#components/cosmos/galaxy/ShipPanel.svelte';
 	import ShipyardIntro from '#components/cosmos/galaxy/ShipyardIntro.svelte';
@@ -357,13 +355,6 @@
 		if (!wide.current) skyOpen = false;
 		scene?.focus(id);
 	}
-
-	function pickBody(index: number) {
-		if (!wide.current) bodiesOpen = false;
-		if (!system) return;
-		system.selected = index;
-		system.focus(index);
-	}
 </script>
 
 <svelte:window
@@ -519,25 +510,11 @@
 		{:else if system}
 			<SystemHud
 				listOpen={bodiesShown}
+				onListClose={() => (bodiesOpen = false)}
 				scene={system}
 			/>
 			{#if shipOpen}
 				{@render shipSheet()}
-			{:else if bodiesShown}
-				<div
-					class={[
-						'absolute inset-x-3 bottom-[calc(var(--cosmos-dock-height)+0.75rem)] z-20 flex max-h-[55dvh] flex-col md:inset-x-auto md:bottom-40 md:left-4 md:max-h-none md:w-[26rem]',
-						/** Under the title block, which the autopilot plan makes taller. */
-						Object.values(autopilots()).includes(true) ? 'md:top-72' : 'md:top-52',
-					]}
-				>
-					<BodyList
-						onClose={() => (bodiesOpen = false)}
-						onPick={pickBody}
-						selected={system.selected}
-						star={system.star}
-					/>
-				</div>
 			{/if}
 		{:else if !scene}
 			<p class="absolute inset-x-0 top-1/2 text-center text-sm text-white/50">Loading the cosmos…</p>

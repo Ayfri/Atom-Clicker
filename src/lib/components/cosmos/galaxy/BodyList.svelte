@@ -130,7 +130,7 @@
 	transition:fly|global={{ duration: 300, easing: cubicOut, x: '-110%' }}
 >
 	<header class="flex items-center gap-2 p-2 pl-4">
-		<h2 class="flex-1 text-sm font-semibold">Bodies <span class="ml-1 text-xs font-normal text-white/40 tabular-nums">{surveyed.length} of {system.bodies.length} surveyed</span></h2>
+		<h2 class="flex-1 text-sm font-semibold">Bodies</h2>
 		<button
 			class="grid size-11 shrink-0 place-items-center rounded-lg text-white/50 transition-colors hover:bg-white/10 hover:text-white md:size-9"
 			aria-label="Close"

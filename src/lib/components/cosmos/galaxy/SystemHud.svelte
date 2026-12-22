@@ -4,6 +4,7 @@
 	import { COLONY_PIECES, flightLabel, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
 	import { generateSystem } from '#data/systems.js';
 	import { cosmosFx, WORKSHOP } from '#helpers/cosmosFx.js';
+	import { Hold } from '#helpers/Hold.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -13,24 +14,27 @@
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import FillLine from '#components/cosmos/FillLine.svelte';
-	import AutopilotPlan from '#components/cosmos/galaxy/AutopilotPlan.svelte';
+	import AutopilotPlan, { autopilots } from '#components/cosmos/galaxy/AutopilotPlan.svelte';
 	import AutopilotToggles from '#components/cosmos/galaxy/AutopilotToggles.svelte';
 	import BodyCard from '#components/cosmos/galaxy/BodyCard.svelte';
+	import BodyList from '#components/cosmos/galaxy/BodyList.svelte';
 	import Scanner from '#components/cosmos/Scanner.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 	import Value from '#components/ui/Value.svelte';
-	import { Crosshair, Flag, Hammer, Orbit, Radar, Rocket, Telescope, X } from '@lucide/svelte';
+	import { Crosshair, Flag, Hammer, Map as MapIcon, Orbit, Radar, Rocket, Telescope, X } from '@lucide/svelte';
 	import { untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { prefersReducedMotion } from 'svelte/motion';
+	import { MediaQuery } from 'svelte/reactivity';
 
 	interface Props {
 		/** The body list is open: on phones it takes the bottom, where this HUD's stack gives way to it. */
 		listOpen: boolean;
+		onListClose: () => void;
 		scene: SystemScene;
 	}
 
-	let { listOpen, scene }: Props = $props();
+	let { listOpen, onListClose, scene }: Props = $props();
 
 	const CARD = 'flex w-full max-w-sm shrink-0 flex-col gap-3 rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10';
 	const VIEW_BUTTON =
@@ -67,8 +71,14 @@
 	/** On a trip the ship is at no body, so the one it left keeps its label. */
 	const labelled = $derived([...scan.detected, ...scan.located].filter(index => trip !== null || index !== here).sort((a, b) => a - b));
 
-	let holding = $state(false);
-	let holdTimer: ReturnType<typeof setTimeout> | undefined;
+	const wide = new MediaQuery('(min-width: 768px)');
+
+	const hold = new Hold(SURVEY_HOLD_MS, () => {
+		const index = here;
+		if (index === null || !galaxyManager.survey(index)) return;
+		scene.selected = index;
+		cosmosFx.survey(tile!);
+	});
 	let tile = $state<HTMLElement>();
 
 	$effect(() => scene.setBodies(scan, surveyed));
@@ -83,9 +93,9 @@
 	$effect(() => scene.setPieces(pieces));
 	$effect(() => scene.setShip(from, trip));
 	$effect(() => {
-		if (here === null || trip !== null || surveyed.includes(here)) holdEnd();
+		if (here === null || trip !== null || surveyed.includes(here)) hold.stop();
 	});
-	$effect(() => holdEnd);
+	$effect(() => hold.stop);
 
 	function found() {
 		if (galaxyManager.foundColony(gameManager.clock())) scene.focusShip();
@@ -95,28 +105,6 @@
 	function build() {
 		const index = paid;
 		if (galaxyManager.buildPiece(now)) scene.focusColony(index > 0);
-	}
-
-	function holdStart(index: number) {
-		if (holding) return;
-		holding = true;
-		holdTimer = setTimeout(() => {
-			holding = false;
-			if (!galaxyManager.survey(index)) return;
-			scene.selected = index;
-			cosmosFx.survey(tile!);
-		}, SURVEY_HOLD_MS);
-	}
-
-	function holdEnd() {
-		clearTimeout(holdTimer);
-		holding = false;
-	}
-
-	function pressKey(event: KeyboardEvent, index: number) {
-		if (event.key !== ' ' && event.key !== 'Enter') return;
-		event.preventDefault();
-		if (!event.repeat) holdStart(index);
 	}
 
 	function label(node: HTMLElement, index: number) {
@@ -136,8 +124,8 @@
 
 	/** Reads the fixed panels over the scene (`data-hud-obstacle`, each the box around its children) into the label obstacles, again whenever one resizes. */
 	const obstacles: Attachment<HTMLElement> = layer => {
-		/** The realm switcher unmounts while the Table is open and comes back as another element. */
-		void realmManager.tableOpen;
+		/** The realm switcher unmounts while the Table is open and comes back as another element, the body list with its button. */
+		void [listOpen, realmManager.tableOpen];
 		const panels = [...document.querySelectorAll<HTMLElement>('[data-hud-obstacle]')];
 		const boxes = scene.signalLabels.obstacles;
 		const read = () => {
@@ -183,6 +171,8 @@
 	}
 
 	function pick(index: number) {
+		/** On a phone the list covers the card of what was picked. */
+		if (listOpen && !wide.current) onListClose();
 		scene.selected = index;
 		scene.focus(index);
 	}
@@ -194,8 +184,7 @@
 		icon={Rocket}
 		label="Send the ship"
 		onclick={() => galaxyManager.sendShip(index, now)}
-		sub="{flightLabel(tripMs(system, from, index))} away"
-		title={trip !== null ? 'The ship is already on a trip.' : undefined}
+		sub={trip !== null ? 'Already on a trip' : `${flightLabel(tripMs(system, from, index))} away`}
 	/>
 {/snippet}
 
@@ -229,43 +218,79 @@
 	{/if}
 {/snippet}
 
-<!-- Under the header's Starlight on a phone, where it takes a row of its own. -->
-<div
-	class="pointer-events-none absolute top-40 left-3 z-10 flex flex-col gap-0.5 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] sm:top-8 sm:left-4"
-	data-hud-obstacle
->
-	<h2
-		class="text-xl font-bold"
-		style:color={starColor(star)}
+<!-- One column from `md` up, so the list starts under the title block however tall the autopilots make it. On a phone each part has its own place. -->
+<div class="pointer-events-none max-md:contents md:absolute md:top-8 md:bottom-40 md:left-4 md:z-10 md:flex md:w-104 md:flex-col md:items-start md:gap-3">
+	<!-- On a phone it takes the corner left free by the header's buttons and Starlight, the middle belongs to the planet. -->
+	<div
+		class="pointer-events-none flex flex-col gap-1 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)] max-md:absolute max-md:left-3 max-md:z-10 max-sm:top-[max(0.75rem,env(safe-area-inset-top))] max-sm:w-[calc(50%-6rem)] sm:max-md:top-8 md:shrink-0"
+		data-hud-obstacle
 	>
-		{star.name}
-	</h2>
-	<p class="text-xs text-white/55 tabular-nums">{surveyed.length} of {system.bodies.length} bodies</p>
-	<p class="flex items-center gap-1.5 text-xs font-semibold text-cosmos-reticle tabular-nums">
-		<Orbit
-			aria-hidden="true"
-			size={13}
-		/>
-		{galaxyManager.systems}
-		{galaxyManager.systems === 1 ? 'System' : 'Systems'}
-	</p>
-	<Value
-		class="gap-1.5 font-mono text-xs text-[#ff9e7a] tabular-nums"
-		currency={CurrenciesTypes.COLONISTS}
-		currencyClass="size-[13px]"
-	/>
-	<!-- A phone has no room left above the bottom stack: they are in the Starship sheet there. -->
-	<div class="max-sm:hidden">
-		<AutopilotToggles />
-		<!-- The Starship sheet opens over it and has its own. -->
-		{#if realmManager.cosmosPanel !== 'ship'}
-			<AutopilotPlan />
+		<h2
+			class="font-bold max-sm:text-sm max-sm:leading-tight sm:text-xl"
+			style:color={starColor(star)}
+		>
+			{star.name}
+		</h2>
+		{#if colony}
+			<div class="sm:w-52">
+				<p class="text-xs text-white/60 tabular-nums">
+					{surveyed.length} of {system.bodies.length} <span class="max-sm:hidden">bodies surveyed</span>
+				</p>
+				<div class="mt-1 h-0.5 rounded-full bg-white/15">
+					<div
+						class="h-full origin-left rounded-full bg-[#ff9e7a]"
+						style:width="{(100 * surveyed.length) / system.bodies.length}%"
+					></div>
+				</div>
+			</div>
+		{/if}
+		<p class="flex flex-wrap items-center gap-x-3 font-mono text-xs tabular-nums">
+			<Value
+				class="gap-1.5 text-[#ff9e7a]"
+				currency={CurrenciesTypes.COLONISTS}
+				currencyClass="size-[13px]"
+			/>
+			<span
+				class="pointer-events-auto flex items-center gap-1.5 text-cosmos-reticle"
+				title="Settled systems, in the whole galaxy"
+			>
+				<Orbit
+					aria-hidden="true"
+					size={13}
+				/>
+				{galaxyManager.systems}
+				<span class="max-sm:sr-only">{galaxyManager.systems === 1 ? 'System' : 'Systems'}</span>
+			</span>
+		</p>
+		<!-- A phone has no room left above the bottom stack: they are in the Starship sheet there. -->
+		<div class="max-sm:hidden">
+			<AutopilotToggles />
+			<!-- The Starship sheet opens over it and has its own. -->
+			{#if realmManager.cosmosPanel !== 'ship'}
+				<AutopilotPlan />
+			{/if}
+		</div>
+		{#if views}
+			<!-- On a phone the bottom stack has them. -->
+			<div class="pointer-events-auto mt-1 flex gap-2 max-sm:hidden">
+				{@render viewButtons()}
+			</div>
 		{/if}
 	</div>
-	{#if views}
-		<!-- On a phone they stay here only while a panel hides the bottom stack. -->
-		<div class={['pointer-events-auto mt-1 flex gap-2', !stackHidden && 'max-sm:hidden']}>
-			{@render viewButtons()}
+	{#if listOpen}
+		<!-- The inner box stays put while the list slides in, or the signal labels would avoid the place it slides from. -->
+		<div
+			class="pointer-events-auto z-20 flex min-h-0 w-full flex-col max-md:absolute max-md:inset-x-3 max-md:bottom-[calc(var(--cosmos-dock-height)+0.75rem)] max-md:max-h-[55dvh] max-md:w-auto"
+			data-hud-obstacle
+		>
+			<div class="flex min-h-0 flex-col">
+				<BodyList
+					onClose={onListClose}
+					onPick={pick}
+					selected={scene.selected}
+					star={scene.star}
+				/>
+			</div>
 		</div>
 	{/if}
 </div>
@@ -455,6 +480,16 @@
 				icon={Hammer}
 				label={'Build ' + nextPiece.name}
 				onclick={build}
+				sub="{paid + 1}/{COLONY_PIECES.length}"
+			/>
+		{/if}
+		{#if galaxyManager.systemDone && building === null && trip === null && selected === undefined && !autopilots().ship}
+			<ActionButton
+				class="shrink-0"
+				icon={MapIcon}
+				label="Pick the next star"
+				onclick={() => realmManager.openMap()}
+				sub="Every body here is surveyed"
 			/>
 		{/if}
 		{#if galaxyManager.deepScanReady(scene.star, now)}
@@ -496,27 +531,10 @@
 			<button
 				class="group relative flex h-14 w-full max-w-sm shrink-0 cursor-pointer touch-none items-center gap-3 overflow-hidden rounded-xl bg-cosmos-hud/90 pr-4 pl-2 text-left ring-1 ring-accent-400/45 shadow-[0_0_20px_rgb(74_144_226/0.35)] select-none hover:ring-accent-400 motion-safe:active:scale-[0.98]"
 				data-hint="system-survey"
-				onblur={holdEnd}
-				onclick={event => event.detail === 0 && holdStart(here)}
-				oncontextmenu={event => event.preventDefault()}
-				onkeydown={event => pressKey(event, here)}
-				onkeyup={event => {
-					if (event.key !== ' ' && event.key !== 'Enter') return;
-					/** Cancels the click a released key would raise, so only an activation with no key or pointer press (a screen reader's, `detail` 0) reaches `onclick`. */
-					event.preventDefault();
-					holdEnd();
-				}}
-				onlostpointercapture={holdEnd}
-				onpointercancel={holdEnd}
-				onpointerdown={event => {
-					if (event.button !== 0) return;
-					event.currentTarget.setPointerCapture(event.pointerId);
-					holdStart(here);
-				}}
-				onpointerup={holdEnd}
 				type="button"
+				{...hold.events}
 			>
-				{#if holding}
+				{#if hold.active}
 					<FillLine duration={SURVEY_HOLD_MS} />
 				{/if}
 				<span
@@ -524,12 +542,12 @@
 					class="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-500 text-white"
 				>
 					<Scanner
-						durationMs={holding ? SURVEY_HOLD_MS : 0}
+						durationMs={hold.active ? SURVEY_HOLD_MS : 0}
 						size={30}
 					/>
 				</span>
 				<span class="flex min-w-0 flex-col">
-					<span class="truncate text-sm font-semibold text-white">{holding ? 'Surveying…' : 'Hold to survey'}</span>
+					<span class="truncate text-sm font-semibold text-white">{hold.active ? 'Surveying…' : 'Hold to survey'}</span>
 					<span class="flex items-center gap-1.5 font-mono text-xs tabular-nums text-[#ff9e7a]">
 						<Currency
 							name={CurrenciesTypes.COLONISTS}

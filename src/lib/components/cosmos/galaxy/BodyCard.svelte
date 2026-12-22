@@ -56,7 +56,8 @@
 
 <!-- On phones it scrolls inside the height its wrapper leaves, children never shrink: a short wrapper would squash the buttons to a sliver. -->
 <article class="flex min-h-0 w-full max-w-sm flex-col gap-3 overflow-y-auto *:shrink-0 overscroll-contain rounded-xl bg-cosmos-hud/95 p-4 shadow-2xl ring-1 ring-white/10">
-	<header class="sticky top-0 z-10 -mx-4 -mt-4 flex items-start gap-1 bg-cosmos-hud px-4 pt-4 pb-1">
+	<!-- Sticky counts from inside the padding, so `top-0` would push the header down by it. -->
+	<header class="sticky -top-4 z-10 -mx-4 -mt-4 flex items-start gap-1 bg-cosmos-hud px-4 pt-4 pb-1">
 		<div class="min-w-0 flex-1">
 			<p class="text-[10px] font-semibold uppercase tracking-widest text-white/40">{kind}{body.index === system.colony ? ' · Your colony' : ''}</p>
 			<h2
