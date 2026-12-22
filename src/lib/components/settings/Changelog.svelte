@@ -94,8 +94,8 @@
 						{release.bigUpdate}
 					</span>
 				{/if}
-				{#if release === releases[0] && changelog.notifications === 'default' && gameManager.settings.gameplay.updateNews}
-					<div class="ml-auto self-center"><NotifyButton /></div>
+				{#if release === releases[0] && (changelog.notifications === 'default' || changelog.promptMissed) && gameManager.settings.gameplay.updateNews}
+					<div class="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2 self-center"><NotifyButton /></div>
 				{/if}
 			</header>
 

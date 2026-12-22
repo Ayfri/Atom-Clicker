@@ -5,10 +5,16 @@ import { latestBigUpdate } from '#lib/changelog.js';
 
 const BIG_UPDATE_KEY = 'atom-clicker-big-update-seen';
 const KEY = 'atom-clicker-changelog-seen';
+/** A request still unanswered after this long may have shown nothing. */
+const PROMPT_MS = 1500;
 
 class ChangelogStore {
-	/** `denied` also where the browser has no notifications: an embed on another site, or iOS outside the installed app. */
-	notifications = $state<NotificationPermission>(browser && 'Notification' in window && 'serviceWorker' in navigator ? Notification.permission : 'denied');
+	/** `unsupported` in an embed on another site, and on iOS outside the installed app. */
+	notifications = $state<'unsupported' | NotificationPermission>(
+		browser && window.parent === window && 'Notification' in window && 'serviceWorker' in navigator ? Notification.permission : 'unsupported',
+	);
+	/** Asked without getting an answer. Chrome can swallow the prompt on its own (a site few accept, a player who often refuses) and gives no way to tell. */
+	promptMissed = $state(false);
 	#seen = $state(getItem(KEY));
 
 	/** A player without a save starts with the current changelog read, so only returning players get the dot and the big update notice. */
@@ -47,7 +53,17 @@ class ChangelogStore {
 
 	/** Only from a click: browsers refuse, or hide for good, a prompt nothing on the page asked for. */
 	async askNotifications() {
-		this.notifications = await Notification.requestPermission();
+		const timer = setTimeout(() => (this.promptMissed = true), PROMPT_MS);
+		/** Allowing the site from the browser's own menu answers no request, only this event. */
+		navigator.permissions.query({ name: 'notifications' }).then(status => (status.onchange = () => this.#readPermission()));
+		await Notification.requestPermission();
+		clearTimeout(timer);
+		this.#readPermission();
+	}
+
+	#readPermission() {
+		this.notifications = Notification.permission;
+		this.promptMissed = this.notifications !== 'granted';
 	}
 
 	/** A system notification, for a player who is on another tab or app: the one looking at the game has the toast. Through the service worker, phones refuse `new Notification`. */

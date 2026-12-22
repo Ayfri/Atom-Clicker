@@ -82,9 +82,9 @@
 		<Switch bind:checked={gameManager.settings.gameplay.updateNews} label="Update news" />
 	</SettingRow>
 
-	{#if changelog.notifications === 'default' && gameManager.settings.gameplay.updateNews}
+	{#if (changelog.notifications === 'default' || changelog.notifications === 'denied') && gameManager.settings.gameplay.updateNews}
 		<SettingRow description="Also tell me when I am on another tab or app, while the game is open." icon={BellRing} title="Browser notification">
-			<NotifyButton />
+			<div class="flex w-36 shrink-0 flex-col items-end gap-2 text-right sm:w-64"><NotifyButton /></div>
 		</SettingRow>
 	{/if}
 {/snippet}
