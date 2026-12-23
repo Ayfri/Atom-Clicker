@@ -4,10 +4,11 @@
 	interface Props {
 		alt?: string;
 		class?: ClassValue;
+		loading?: 'eager' | 'lazy';
 		src?: string | null | undefined;
 	}
 
-	let { alt = '?', class: className, src }: Props = $props();
+	let { alt = '?', class: className, loading, src }: Props = $props();
 	/** Remembers which picture failed, so a new `src` gets its own try. */
 	let failedSrc = $state<Props['src']>();
 	const hasError = $derived(failedSrc === src);
@@ -29,6 +30,7 @@
 			class="h-full object-cover w-full"
 			onerror={() => (failedSrc = src)}
 			{alt}
+			{loading}
 			{src}
 		/>
 	{:else}

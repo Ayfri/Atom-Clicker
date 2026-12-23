@@ -1,3 +1,4 @@
+import { percentileOf } from '#data/rankings.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { browser, dev } from '$app/env';
 import { supabaseAuth } from '#stores/supabaseAuth.svelte.js';
@@ -48,11 +49,8 @@ class LeaderboardStore {
 	#notified = new Set<ScoreVerdict>();
 	#visiting = false;
 
-	/** Rank 1 of 100 is the top 1%, never shown as 0%. */
 	percentile(rank: number | null): number | null {
-		return rank && this.stats.rankedPlayers
-			? Math.max(1, Math.ceil(rank / this.stats.rankedPlayers * 100))
-			: null;
+		return rank && this.stats.rankedPlayers ? percentileOf(rank, this.stats.rankedPlayers) : null;
 	}
 
 	/** Places climbed since the previous visit, positive when moving up, null for a player absent back then. */

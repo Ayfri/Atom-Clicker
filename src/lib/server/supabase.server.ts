@@ -110,6 +110,25 @@ export const leaderboardService = {
 		}
 	},
 
+	/** The latest state of each ranked player that passed the audit, and how many achievements it saw them earn. */
+	async getAuditedPlayers() {
+		const { data, error } = await supabaseAdmin
+			.from('profiles')
+			.select('id, score_snapshots(snapshot), verified_achievements(count)')
+			.not('atoms', 'is', null)
+			.not('atoms', 'in', '("","NaN","Infinity")')
+			.eq('score_snapshots.status', 'valid')
+			.order('received_at', { ascending: false, referencedTable: 'score_snapshots' })
+			.limit(1, { referencedTable: 'score_snapshots' });
+
+		if (error) {
+			console.error('Error fetching audited players:', error);
+			throw error;
+		}
+
+		return data;
+	},
+
 	/** The save stays server-side, the profile route only publishes the stats it reads from it. */
 	async getPublicSave(userId: string) {
 		const { data, error } = await supabaseAdmin
