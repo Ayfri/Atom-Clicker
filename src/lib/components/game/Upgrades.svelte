@@ -134,7 +134,7 @@
 				</button>
 				{#if hasAutomation}
 					<AutoButton
-						description="Automatically buys the cheapest affordable upgrade."
+						description="Automatically buys every upgrade you can afford."
 						interval={gameManager.autoUpgradeInterval}
 						nextFire={autoUpgradeManager.nextFireTime}
 						onClick={(e) => {

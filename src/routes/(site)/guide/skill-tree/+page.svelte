@@ -83,7 +83,7 @@
 	</p>
 </Callout>
 <p>
-	Auto Upgrade does better than its description: each time it fires, it buys every upgrade you can afford, the cheapest first, in <Cur name="Atoms" />,
+	Each time Auto Upgrade fires, it buys every upgrade you can afford, the cheapest first, in <Cur name="Atoms" />,
 	<Cur name="Protons" /> and <Cur name="Electrons" />. If you are saving Protons or Electrons for something, turn it off with its Auto button.
 </p>
 

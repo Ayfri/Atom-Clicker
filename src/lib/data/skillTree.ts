@@ -164,7 +164,7 @@ export const SKILL_UPGRADES: Record<string, SkillUpgrade> = {
 	autoUpgrade: {
 		branch: 'automation',
 		cost: { amount: 25, currency: CurrenciesTypes.ELECTRONS },
-		description: 'Automatically buys the cheapest available upgrade every 30 seconds, sooner with Faster Auto Upgrade',
+		description: 'Automatically buys every upgrade you can afford every 30 seconds, sooner with Faster Auto Upgrade',
 		effects: [add('auto_upgrade', 0)],
 		icon: 'upgrade',
 		id: 'autoUpgrade',
