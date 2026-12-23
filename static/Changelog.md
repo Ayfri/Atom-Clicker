@@ -1,3 +1,7 @@
+# Unreleased
+
+- **Cosmos**: Tapping an object many times now makes it radiate more for good.
+
 # What's new 22-12-2026: Interstellar
 
 ## New

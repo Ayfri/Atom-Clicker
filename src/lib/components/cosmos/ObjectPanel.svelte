@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { CHROMATIC, CHROMATIC_COLORS } from '#data/chromatic.js';
-	import { CLICKABLE_OBJECTS, COSMOS_OBJECTS_BY_ID, SKY_CLICK_TIERS, STUDY_MS, studyCost } from '#data/cosmos.js';
+	import { CLICKABLE_OBJECTS, COSMOS_OBJECTS_BY_ID, skyTapBoostLabel, STUDY_MS, studyCost } from '#data/cosmos.js';
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -33,7 +33,6 @@
 	const otherStudying = $derived(cosmosManager.studying !== null && !studying);
 	const tappable = $derived(CLICKABLE_OBJECTS.includes(object));
 	const taps = $derived(cosmosManager.tapsOf(id));
-	const nextTier = $derived(SKY_CLICK_TIERS.find(tier => taps < tier));
 </script>
 
 <!-- On phones the panel scrolls inside the height its wrapper leaves, so the pinned header keeps the close button in reach. -->
@@ -120,7 +119,7 @@
 
 	{#if tappable}
 		<p class="text-xs tabular-nums text-white/50">
-			{formatNumberFull(taps)} taps · {nextTier ? `next at ${formatNumberFull(nextTier)}` : 'all tiers'}
+			{formatNumberFull(taps)} taps · {skyTapBoostLabel(taps)}
 		</p>
 	{/if}
 
