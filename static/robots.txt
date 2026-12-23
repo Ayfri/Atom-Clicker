@@ -1,4 +1,19 @@
+# Every crawler is welcome, AI ones included. The API only serves the running game.
 User-agent: *
-Allow: /
+Disallow: /api/
+
+# The leaderboard shows the names of real people, they stay out of training data.
+# Search engines are not listed: they have to read these pages to see they must not index them.
+# A crawler named here ignores the group above, so its rules are repeated.
+User-agent: Amazonbot
+User-agent: Applebot-Extended
+User-agent: Bytespider
+User-agent: CCBot
+User-agent: ClaudeBot
+User-agent: Google-Extended
+User-agent: GPTBot
+User-agent: meta-externalagent
+Disallow: /api/
+Disallow: /leaderboard
 
 Sitemap: https://atom-clicker.ayfri.com/sitemap.xml
