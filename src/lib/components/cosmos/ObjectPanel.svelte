@@ -5,10 +5,11 @@
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
-	import { formatNumber, formatNumberFull } from '#lib/utils.js';
+	import { formatNumberFull } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import SiteLine from '#components/cosmos/SiteLine.svelte';
-	import Currency from '#components/ui/Currency.svelte';
+	import StatIcon from '#components/cosmos/StatIcon.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { ChevronDown, Orbit, X } from '@lucide/svelte';
 	import { slide } from 'svelte/transition';
 
@@ -83,33 +84,37 @@
 		<div>
 			<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Radiates</dt>
 			<dd class="flex flex-col gap-0.5 font-mono tabular-nums">
-				<span class="flex items-center gap-1 text-cosmos-starlight">
-					<Currency
-						name={CurrenciesTypes.STARLIGHT}
-						size={14}
-					/>
-					{formatNumber(cosmosManager.starlightOf(id))}/s
-				</span>
+				<Value
+					class="text-cosmos-starlight"
+					currency={CurrenciesTypes.STARLIGHT}
+					currencyClass="size-3.5"
+					postfix="/s"
+					value={cosmosManager.starlightOf(id)}
+				/>
 				{#each CHROMATIC_COLORS as color (color)}
 					{const rate = $derived(skyLight[color] ?? 0)}
 					{#if rate > 0}
-						<span
-							class="flex items-center gap-1"
-							style:color={CURRENCIES[CHROMATIC[color].currency].color}
-						>
-							<Currency
-								name={CHROMATIC[color].currency}
-								size={14}
-							/>
-							{formatNumber(rate)}/s
-						</span>
+						<Value
+							style="color: {CURRENCIES[CHROMATIC[color].currency].color}"
+							currency={CHROMATIC[color].currency}
+							currencyClass="size-3.5"
+							postfix="/s"
+							value={rate}
+						/>
 					{/if}
 				{/each}
 			</dd>
 		</div>
 		<div>
 			<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Boost</dt>
-			<dd class="font-semibold text-white">+{Math.round(object.boost.amount * (level + 1) * 100)}% {object.boost.label}</dd>
+			<dd class="flex items-center gap-1 font-semibold text-white">
+				+{Math.round(object.boost.amount * (level + 1) * 100)}%
+				<StatIcon
+					size={14}
+					stat={object.boost.stat}
+				/>
+				{object.boost.label}
+			</dd>
 		</div>
 	</dl>
 

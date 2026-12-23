@@ -49,6 +49,7 @@
 	<dl class="flex flex-col gap-1.5">
 		<TargetFact
 			label={object.boost.label}
+			stat={object.boost.stat}
 			value="+{Math.round(object.boost.amount * (level + 1) * 100)}%"
 		/>
 		<TargetFact

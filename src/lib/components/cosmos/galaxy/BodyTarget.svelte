@@ -51,6 +51,7 @@
 		<dl class="flex flex-col gap-1.5">
 			<TargetFact
 				label={STAT_LABELS[body.boost.stat] ?? body.boost.stat}
+				stat={body.boost.stat}
 				value="+{bodyBoostPercent(body, level)}%"
 			/>
 			{#if feeds}
