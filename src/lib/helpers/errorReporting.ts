@@ -1,9 +1,8 @@
 import { browser, dev } from '$app/env';
+import { page } from '$app/state';
 import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 import { type BrowserInfo, getBrowserInfo, isCrawler } from '#helpers/clientInfo.js';
 import { isNoiseError } from '#helpers/errorNoise.js';
-import { gameManager } from '#helpers/managers/GameManager.svelte.js';
-import { supabaseAuth } from '#stores/supabaseAuth.svelte.js';
 
 interface ErrorReport {
 	browserInfo: BrowserInfo | null;
@@ -31,11 +30,15 @@ function isDuplicateError(errorMessage: string, stackTrace: string | null): bool
 	return false;
 }
 
-/** An allow-list rather than the whole state, so the payload stays small and a newly saved field never leaks in by accident. */
-function captureGameState(): Record<string, unknown> | null {
+/**
+ * An allow-list rather than the whole state, so the payload stays small and a newly saved field never leaks in by accident.
+ * The game is imported on demand: this module starts with every page, and the text pages load without the game.
+ */
+async function captureGameState(): Promise<Record<string, unknown> | null> {
 	if (!browser) return null;
 
 	try {
+		const { gameManager } = await import('#helpers/managers/GameManager.svelte.js');
 		const state = gameManager.getCurrentState();
 		const amount = (currency: CurrencyName) => state.currencies?.[currency]?.amount ?? 0;
 
@@ -72,19 +75,6 @@ function captureGameState(): Record<string, unknown> | null {
 	}
 }
 
-function createErrorReport(error: Error | string): ErrorReport {
-	const errorMessage = error instanceof Error ? error.message : String(error);
-	const stackTrace = error instanceof Error ? error.stack ?? null : null;
-
-	return {
-		browserInfo: getBrowserInfo(),
-		errorMessage,
-		gameState: captureGameState(),
-		stackTrace: sanitizeStackTrace(stackTrace),
-		url: browser ? window.location.href : null
-	};
-}
-
 export async function reportError(error: Error | string): Promise<void> {
 	if (!browser) return;
 
@@ -96,12 +86,22 @@ export async function reportError(error: Error | string): Promise<void> {
 	if (isCrawler()) return;
 
 	try {
-		const report = createErrorReport(error);
-		if (isNoiseError(report.errorMessage, report.stackTrace)) return;
-		if (isDuplicateError(report.errorMessage, report.stackTrace)) return;
+		const errorMessage = error instanceof Error ? error.message : error;
+		const stackTrace = sanitizeStackTrace(error instanceof Error ? (error.stack ?? null) : null);
+		if (isNoiseError(errorMessage, stackTrace) || isDuplicateError(errorMessage, stackTrace)) return;
+
+		/** The text pages have no game nor session to describe, and importing either would download the whole engine. */
+		const inGame = !page.route.id?.startsWith('/(site)');
+		const report: ErrorReport = {
+			browserInfo: getBrowserInfo(),
+			errorMessage,
+			gameState: inGame ? await captureGameState() : null,
+			stackTrace,
+			url: window.location.href,
+		};
 
 		/** The server attributes the report to the session behind this token, so an unauthenticated report stays anonymous. */
-		const authHeaders = await supabaseAuth.authHeaders().catch(() => ({}));
+		const authHeaders = inGame ? await (await import('#stores/supabaseAuth.svelte.js')).supabaseAuth.authHeaders().catch(() => ({})) : {};
 
 		await fetch('/api/errors', {
 			body: JSON.stringify(report),

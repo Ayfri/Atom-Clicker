@@ -1,3 +1,5 @@
+export const SITE_URL = 'https://atom-clicker.ayfri.com';
+
 export const APP_PRODUCTION_MULTIPLIER = 1.1;
 /** The same bonus as players read it, `10` for `+10%`. */
 export const APP_PRODUCTION_PERCENT = Math.round((APP_PRODUCTION_MULTIPLIER - 1) * 100);
