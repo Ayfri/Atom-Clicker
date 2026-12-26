@@ -1,28 +1,24 @@
 import { RANKINGS, type RankingId } from '#data/rankings.js';
 import type { ScoreSnapshot } from '#lib/server/audit/scoreAudit.server.js';
+import { memoize, sharedCache } from '#lib/server/sharedCache.server.js';
 import { leaderboardService, supabaseAdmin } from '#lib/server/supabase.server.js';
 import type { LeaderboardEntry } from '#lib/types/leaderboard.js';
 
-/** Every client polls the same board each minute, so an isolate answers from memory and only one request per TTL reaches Supabase. */
-const CACHE_TTL_MS = 30_000;
+/** The most players `get_leaderboard` is asked for. */
+const BOARD_SIZE = 1000;
+/** How long each Cloudflare location keeps a board: every client polls it and it weighs ~100 KB of Supabase egress. */
+const BOARD_TTL_S = 5 * 60;
+/** Two heartbeats of the client, so a single missed one does not put a player offline. */
+const ONLINE_WINDOW_MS = 5 * 60_000;
 
 interface LeaderboardResponse {
 	entries: LeaderboardEntry[];
 	stats: { rankedPlayers: number; totalUsers: number };
 }
 
-let cached: { at: number; body: Promise<LeaderboardResponse> } | undefined;
+export const getLeaderboard = sharedCache('leaderboard', BOARD_TTL_S, fetchLeaderboard);
 
-export function getLeaderboard(): Promise<LeaderboardResponse> {
-	if (!cached || Date.now() - cached.at > CACHE_TTL_MS) {
-		const body = fetchLeaderboard();
-		cached = { at: Date.now(), body };
-		body.catch(() => {
-			if (cached?.body === body) cached = undefined;
-		});
-	}
-	return cached.body;
-}
+const getAuditedPlayers = sharedCache('audited-players', BOARD_TTL_S, () => leaderboardService.getAuditedPlayers());
 
 /**
  * A username defaults to the full name of the Google account, search engines must not list those. The header repeats the `noindex` of the
@@ -40,22 +36,11 @@ export interface RankedPlayer {
 
 type Rankings = Record<RankingId, RankedPlayer[]>;
 
-let cachedRankings: { at: number; body: Promise<Rankings> } | undefined;
-
 /** Every ranking of the public page, best first. A player with nothing to show in one of them is left out of it. */
-export function getRankings(): Promise<Rankings> {
-	if (!cachedRankings || Date.now() - cachedRankings.at > CACHE_TTL_MS) {
-		const body = fetchRankings();
-		cachedRankings = { at: Date.now(), body };
-		body.catch(() => {
-			if (cachedRankings?.body === body) cachedRankings = undefined;
-		});
-	}
-	return cachedRankings.body;
-}
+export const getRankings = memoize(fetchRankings);
 
 async function fetchRankings(): Promise<Rankings> {
-	const [{ entries }, audited] = await Promise.all([getLeaderboard(), leaderboardService.getAuditedPlayers()]);
+	const [{ entries }, audited] = await Promise.all([getLeaderboard(), getAuditedPlayers()]);
 	const auditedById = new Map(audited.map(player => [player.id, player]));
 
 	const scored = entries.map(entry => {
@@ -98,20 +83,24 @@ function addRankToLeaderboard<T extends { atoms: string }>(entries: T[]): (T & {
 }
 
 async function fetchLeaderboard(): Promise<LeaderboardResponse> {
-	const [rawLeaderboard, totalUsers, { count: rankedCount }] = await Promise.all([
-		leaderboardService.getLeaderboard(1000),
-		leaderboardService.countUsers(),
+	const [rawLeaderboard, totalUsers] = await Promise.all([leaderboardService.getLeaderboard(BOARD_SIZE), leaderboardService.countUsers()]);
+
+	/** A board under the limit holds every ranked player, only a full one needs a count. */
+	let rankedPlayers = rawLeaderboard.length;
+	if (rankedPlayers === BOARD_SIZE) {
 		/** Same filter as get_leaderboard, rows emptied by a leaderboard reset count as accounts but not as ranked players. */
-		supabaseAdmin.from('profiles').select('*', { count: 'exact', head: true }).not('atoms', 'is', null).not('atoms', 'in', '("","NaN","Infinity")'),
-	]);
+		const { count } = await supabaseAdmin.from('profiles').select('*', { count: 'exact', head: true }).not('atoms', 'is', null).not('atoms', 'in', '("","NaN","Infinity")');
+		rankedPlayers = count ?? rankedPlayers;
+	}
 
 	const entries = addRankToLeaderboard(rawLeaderboard).map((entry) => {
-		/** Online means the flag is set and the heartbeat is fresh, so a closed tab times out after 2 minutes. */
+		/** Online means the flag is set and the last presence write is fresh, so a tab that closes without saying so times out. */
 		const lastSeen = new Date(entry.updated_at).getTime();
-		const isTrulyOnline = entry.is_online && (Date.now() - lastSeen < 120_000);
+		const isTrulyOnline = entry.is_online && (Date.now() - lastSeen < ONLINE_WINDOW_MS);
 
 		return {
-			atoms: parseFloat(entry.atoms),
+			/** Always finite, the shared cache is JSON and would turn Infinity or NaN into null. */
+			atoms: parseAtomsValue(entry.atoms),
 			equippedBanner: entry.equipped_banner ?? null,
 			is_online: isTrulyOnline,
 			/** last_updated only moves on a new record, updated_at follows every heartbeat and cloud save. */
@@ -127,7 +116,7 @@ async function fetchLeaderboard(): Promise<LeaderboardResponse> {
 	return {
 		entries,
 		stats: {
-			rankedPlayers: rankedCount ?? entries.length,
+			rankedPlayers,
 			totalUsers,
 		},
 	};

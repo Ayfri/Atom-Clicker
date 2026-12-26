@@ -1,6 +1,7 @@
 import { COLLIDER_COOLDOWN_SECONDS } from '#data/collider.js';
 import { SupabaseLite } from '#helpers/supabaseClient.js';
 import type { PreviousScore, ScoreAudit } from '#lib/server/audit/scoreAudit.server.js';
+import { sharedCache } from '#lib/server/sharedCache.server.js';
 import type { ColliderState } from '#lib/types/game.js';
 import { PUBLIC_SUPABASE_URL } from '$app/env/public';
 import { SUPABASE_SECRET_KEY } from '$app/env/private';
@@ -34,14 +35,9 @@ export async function resolveUserFromRequest(request: Request): Promise<string |
 	return data?.claims.role === 'authenticated' ? data.claims.sub : null;
 }
 
-const USER_COUNT_TTL_MS = 60_000;
-let userCount: { at: number; count: number } | undefined;
-
 export const leaderboardService = {
-	/** Every account, cached per Worker isolate because each audit and each page load asks for it. */
-	async countUsers(): Promise<number> {
-		if (userCount && Date.now() - userCount.at < USER_COUNT_TTL_MS) return userCount.count;
-
+	/** Every account, each audit and each page load asks for it. An hour late is harmless: 1,000 accounts move Community Power by 1%. */
+	countUsers: sharedCache('user-count', 60 * 60, async () => {
 		const { count, error } = await supabaseAdmin.from('profiles').select('*', { count: 'exact', head: true });
 
 		if (error || count === null) {
@@ -49,11 +45,10 @@ export const leaderboardService = {
 			throw error ?? new Error('Missing user count');
 		}
 
-		userCount = { at: Date.now(), count };
 		return count;
-	},
+	}),
 
-	async getLeaderboard(limit: number = 1000) {
+	async getLeaderboard(limit: number) {
 		const { data, error } = await supabaseAdmin.rpc('get_leaderboard', {
 			p_limit: limit
 		});
