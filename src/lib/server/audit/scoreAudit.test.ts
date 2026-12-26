@@ -60,6 +60,11 @@ interface Capture {
 }
 
 let captures: Capture[] = [];
+/** The client holds an ended run 5 minutes at most, and submits again a minute after sending it. */
+const HELD_MS = 5 * 60_000;
+const NEXT_MS = HELD_MS + 60_000;
+/** The state just before each prestige, and the first snapshot at least `NEXT_MS` after it. */
+const endedRuns: { ended: Capture; next?: Capture }[] = [];
 
 /** What the client sends: its current state without the settings, tutorial and daily stats. */
 function capture(): Capture {
@@ -106,7 +111,13 @@ const starlightLimit = (edit: (state: GameState) => void, base: Capture = lateRu
 
 /** Playing six hours takes several seconds, past the default hook timeout on a busy machine. */
 beforeAll(() => {
-	playHonestRun('balanced', 6, () => captures.push(capture()));
+	gameManager.beforePrestige = () => endedRuns.push({ ended: capture() });
+	playHonestRun('balanced', 6, () => {
+		const entry = capture();
+		captures.push(entry);
+		for (const run of endedRuns) if (entry.now >= run.ended.now + NEXT_MS) run.next ??= entry;
+	});
+	gameManager.beforePrestige = () => {};
 	captures = captures.filter((_, i) => i % 6 === 0);
 }, 60_000);
 
@@ -128,6 +139,18 @@ describe('honest states', () => {
 			pairs++;
 		}
 		expect(pairs).toBeGreaterThan(5);
+	});
+
+	test('pass when the end of a run arrives as late as the client holds it, then the new run after it', () => {
+		const followed = endedRuns.filter(run => run.next);
+		expect(followed.length).toBeGreaterThan(2);
+		for (const { ended, next } of followed) {
+			const late = audit({ ...ended, now: ended.now + HELD_MS });
+			expect(late.issues).toEqual([]);
+			const result = audit(next!, { receivedAt: next!.now - 60_000, snapshot: late.snapshot });
+			expect(result.issues).toEqual([]);
+			expect(result.warnings).toEqual([]);
+		}
 	});
 
 	test('read the score from the state, never from the client', () => {
