@@ -14,5 +14,22 @@
 	</head>
 	<body data-sveltekit-preload-data="hover">
 		<div style="display: contents">%sveltekit.body%</div>
+		<script>
+			/* Old syntax and inline styles on purpose: a browser this old may run neither the game nor its CSS. The two features only exist together from Chrome 111, Safari 16.4 and Firefox 128, the oldest Tailwind supports. */
+			if (location.pathname === '/' && !('CSSPropertyRule' in window && CSS.supports('color', 'color-mix(in oklab, red, red)'))) {
+				var notice = document.createElement('div');
+				notice.setAttribute('role', 'alert');
+				notice.style.cssText =
+					'position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;overflow:auto;padding:20vh 24px 24px;background:#1a1a1a;color:#fff;font:16px/1.5 sans-serif;text-align:center';
+				notice.innerHTML =
+					'<h1 style="margin:0 0 12px;font-size:24px;font-weight:700">Your browser is too old for Atom Clicker</h1>' +
+					'<p style="max-width:460px;margin:0 auto 24px;color:#cbd5e1">Update it to play. On iPhone and iPad, update iOS. If no update is available, try another browser or device.</p>' +
+					'<button style="padding:12px 20px;border:0;border-radius:8px;background:#316096;color:#fff;font:inherit;cursor:pointer">Try anyway</button>';
+				notice.querySelector('button').onclick = function () {
+					document.body.removeChild(notice);
+				};
+				document.body.appendChild(notice);
+			}
+		</script>
 	</body>
 </html>
