@@ -21,6 +21,8 @@ export type CloudSaveInfo = GameState & { lastSaveDate: number | null };
 const NEW_ACCOUNT_MS = 60_000;
 /** Half the time the server keeps a leaderboard, so every rebuilt board finds a recent presence. */
 const HEARTBEAT_INTERVAL = 150_000;
+/** Browsers refuse `keepalive` bodies past 64 KiB, counted over every such request in flight, so this leaves room for the others. */
+const MAX_KEEPALIVE_BYTES = 60_000;
 
 export const isNewAccount = (user: User | null | undefined) => !!user && Date.now() - Date.parse(user.created_at) < NEW_ACCOUNT_MS;
 
@@ -437,17 +439,19 @@ class SupabaseAuth {
 			query.set('save->>lastSaveDate', synced === null ? 'is.null' : `eq.${synced}`);
 		}
 		setItem(`cloudSavePendingAt:${userId}`, String(saveData.lastSaveDate));
+		/** Marks the player online again after another tab or device closing marked them offline, `undefined` leaves the column out. */
+		const body = JSON.stringify({ is_online: marksOnline || undefined, save: saveData, updated_at: new Date().toISOString() });
 
 		const response = await fetch(`${PUBLIC_SUPABASE_URL}/rest/v1/profiles?${query}`, {
-			/** Marks the player online again after another tab or device closing marked them offline, `undefined` leaves the column out. */
-			body: JSON.stringify({ is_online: marksOnline || undefined, save: saveData, updated_at: new Date().toISOString() }),
+			body,
 			headers: {
 				'apikey': PUBLIC_SUPABASE_PUBLISHABLE_KEY,
 				'Authorization': `Bearer ${accessToken}`,
 				'Content-Type': 'application/json',
 				'Prefer': 'return=representation',
 			},
-			keepalive: true,
+			/** A larger save goes as a plain request, which only lands while the page stays alive. */
+			keepalive: new Blob([body]).size < MAX_KEEPALIVE_BYTES,
 			method: 'PATCH',
 		});
 		if (!response.ok) throw new Error(`Cloud save failed: ${response.status} ${await response.text()}`);

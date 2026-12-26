@@ -12,8 +12,9 @@ const setBrowser = (browser: boolean) => mock.module('$app/env', () => ({ browse
 const auth = supabaseAuth as unknown as { handleAuthStateChange(user: User | null): Promise<void> };
 const profiles = { eq: () => profiles, select: () => profiles, single: async () => ({ data: { id: 'user-1' }, error: null }), update: () => profiles };
 
-/** Bodies of the writes sent to `profiles`. */
+/** Bodies of the writes sent to `profiles`, and whether each one asked to outlive the page. */
 const sent: Record<string, unknown>[] = [];
+const keptAlive: (boolean | undefined)[] = [];
 let answer = () => Response.json([{ id: 'user-1' }]);
 let heartbeat: () => Promise<void>;
 const start = Date.now();
@@ -30,6 +31,7 @@ beforeAll(async () => {
 	setBrowser(true);
 	spyOn(globalThis, 'fetch').mockImplementation((async (_url: string, init: RequestInit) => {
 		sent.push(JSON.parse(String(init.body)));
+		keptAlive.push(init.keepalive);
 		return answer();
 	}) as unknown as typeof fetch);
 	spyOn(globalThis, 'setInterval').mockImplementation(((handler: () => Promise<void>) => {
@@ -57,6 +59,14 @@ test('a successful cloud save marks the player online, the heartbeat waits a ful
 	expect(await heartbeatWrites()).toBe(false);
 	at(150);
 	expect(await heartbeatWrites()).toBe(true);
+});
+
+test('a save too large for keepalive is sent without it, its size counted in bytes', async () => {
+	await supabaseAuth.saveGameToCloud({} as GameState);
+	expect(keptAlive.at(-1)).toBe(true);
+	/** 25,000 characters for 75,000 bytes, past the 64 KiB a browser accepts. */
+	await supabaseAuth.saveGameToCloud({ filler: '⚛'.repeat(25_000) } as unknown as GameState);
+	expect(keptAlive.at(-1)).toBe(false);
 });
 
 test('a failed, refused or flushed save leaves the presence to the heartbeat', async () => {
