@@ -4,8 +4,6 @@ import { getLeaderboard } from '#lib/server/leaderboard.server.js';
 import { verifiedHandler } from '#lib/server/request.server.js';
 import { leaderboardService } from '#lib/server/supabase.server.js';
 
-const MAX_PICTURE_LENGTH = 2048;
-const MAX_USERNAME_LENGTH = 50;
 /** Measured on the stored history, so it holds across Worker isolates unlike an in-memory map. */
 const MIN_SUBMIT_INTERVAL_MS = 20_000;
 
@@ -20,14 +18,7 @@ export const GET: RequestHandler = async () => {
 
 /** The score never comes from the client: the server audits the state and reads atoms and level from it. A failure rolls back (record_score). */
 export const POST: RequestHandler = verifiedHandler('Failed to update leaderboard', async ({ data, userId }) => {
-	const { picture, state, username } = data;
-
-	if (typeof username !== 'string' || username.trim().length === 0 || username.length > MAX_USERNAME_LENGTH) {
-		return Response.json({ error: 'Invalid username' }, { status: 400 });
-	}
-	if (picture !== undefined && picture !== null && (typeof picture !== 'string' || picture.length > MAX_PICTURE_LENGTH || !picture.startsWith('https://'))) {
-		return Response.json({ error: 'Invalid picture value' }, { status: 400 });
-	}
+	const { state } = data;
 
 	const [context, totalUsers] = await Promise.all([leaderboardService.getScoreContext(userId), leaderboardService.countUsers()]);
 	const now = Date.now();
@@ -40,6 +31,6 @@ export const POST: RequestHandler = verifiedHandler('Failed to update leaderboar
 	if (audit === 'outdated') return Response.json({ error: 'This game version is outdated, reload the page' }, { status: 409 });
 	if (audit === 'malformed') return Response.json({ error: 'Invalid game state' }, { status: 400 });
 
-	const status = await leaderboardService.recordScore(userId, audit, username, picture ?? undefined);
+	const status = await leaderboardService.recordScore(userId, audit);
 	return Response.json({ issues: audit.issues, status });
 });

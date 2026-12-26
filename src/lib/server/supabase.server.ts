@@ -76,18 +76,17 @@ export const leaderboardService = {
 
 	/**
 	 * Stores the audited submission and moves the board score, see the record_score migration for the rollback rule. A passing one also keeps
-	 * its achievements, the only ones a Quark claim pays for, see claim_achievement_quarks.
+	 * its achievements, the only ones a Quark claim pays for, see claim_achievement_quarks. Username and picture are left alone: the profile
+	 * holds them, and a client that has not loaded it yet only knows the provider's, which would undo the player's choice.
 	 */
-	async recordScore(userId: string, audit: ScoreAudit, username: string, picture?: string): Promise<ScoreStatus> {
+	async recordScore(userId: string, audit: ScoreAudit): Promise<ScoreStatus> {
 		const { data, error } = await supabaseAdmin.rpc('record_score', {
 			p_achievement_ids: audit.earnedAchievements,
 			p_atoms: audit.atoms,
 			p_issues: audit.issues,
 			p_level: audit.level,
-			p_picture: picture,
 			p_snapshot: audit.snapshot,
 			p_user_id: userId,
-			p_username: username,
 			p_valid: audit.issues.length === 0,
 			p_warnings: audit.warnings,
 		});

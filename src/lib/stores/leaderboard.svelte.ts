@@ -176,14 +176,8 @@ class LeaderboardStore {
 
 			const endedRun = this.#waitingRun();
 			const { achievements } = endedRun ?? gameManager;
-			const data = {
-				picture: supabaseAuth.avatarUrl ?? undefined,
-				state: endedRun?.state ?? gameManager.auditedState(),
-				username: supabaseAuth.displayName ?? 'Anonymous',
-			};
-
 			const response = await fetch('/api/leaderboard', {
-				body: JSON.stringify(obfuscateClientData(data)),
+				body: JSON.stringify(obfuscateClientData({ state: endedRun?.state ?? gameManager.auditedState() })),
 				headers: { ...headers, 'Content-Type': 'application/json' },
 				method: 'POST',
 			});

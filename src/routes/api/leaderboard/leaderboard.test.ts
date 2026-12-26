@@ -49,7 +49,7 @@ async function submit(data: Record<string, unknown>, auth = true) {
 	return { body: await response.json(), status: response.status };
 }
 
-const payload = { picture: 'https://cdn.example/avatar.png', state: { version: 31 }, username: 'Player' };
+const payload = { state: { version: 31 } };
 
 beforeEach(() => {
 	verdict = passing;
@@ -58,9 +58,10 @@ beforeEach(() => {
 	auditScore.mockClear();
 });
 
-test('a passing state is recorded with the score and the achievements the audit read', async () => {
-	expect(await submit(payload)).toEqual({ body: { issues: [], status: 'valid' }, status: 200 });
-	expect(service.recordScore).toHaveBeenCalledWith('user-1', passing, 'Player', 'https://cdn.example/avatar.png');
+/** Older tabs still send a name and a picture: writing them back would undo the player's choice, or take another player's name. */
+test('a passing state is recorded with the score and the achievements the audit read, the profile fields sent along are ignored', async () => {
+	expect(await submit({ ...payload, picture: 'http://cdn.example/avatar.png', username: '' })).toEqual({ body: { issues: [], status: 'valid' }, status: 200 });
+	expect(service.recordScore).toHaveBeenCalledWith('user-1', passing);
 });
 
 test('the audit gets the account count and the owned Quark items from the server', async () => {
@@ -73,14 +74,12 @@ test('a failing state is still recorded so the board can roll back', async () =>
 	expect(await submit(payload)).toEqual({ body: { issues: ['production'], status: 'rolled_back' }, status: 200 });
 });
 
-test('older clients reload, junk and bad profile fields are refused before anything is stored', async () => {
+test('older clients reload, junk and a missing token are refused before anything is stored', async () => {
 	verdict = 'outdated';
 	expect((await submit(payload)).status).toBe(409);
 	verdict = 'malformed';
 	expect((await submit(payload)).status).toBe(400);
 	verdict = passing;
-	expect((await submit({ ...payload, username: '' })).status).toBe(400);
-	expect((await submit({ ...payload, picture: 'javascript:alert(1)' })).status).toBe(400);
 	expect((await submit(payload, false)).status).toBe(401);
 	expect(service.recordScore).not.toHaveBeenCalled();
 });
