@@ -97,7 +97,8 @@ export async function reportError(error: Error | string): Promise<void> {
 			errorMessage,
 			gameState: inGame ? await captureGameState() : null,
 			stackTrace,
-			url: window.location.href,
+			/** Without query nor fragment, which can carry sign-in tokens. */
+			url: window.location.origin + window.location.pathname,
 		};
 
 		/** The server attributes the report to the session behind this token, so an unauthenticated report stays anonymous. */
