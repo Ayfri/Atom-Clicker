@@ -41,8 +41,14 @@ import { CLOCK_TOLERANCE_MS, DATE_TOLERANCE_MS, isAmount, isCount, isObject, isU
 import type { AuditCheck } from '#lib/types/audit.js';
 import type { EffectSource, GameState } from '#lib/types/game.js';
 
+/** Past the production limit by this much the state is forged: an honest one can reach about 1e7, months of play credited as minutes. */
+const FORGED_FACTOR = 1e9;
+/** Least limit `forged` is measured against, a run just started can have next to none. */
+const FORGED_MIN_LIMIT = 1e6;
 /** Sustained manual clicking past this, on top of the auto-clicker, is a macro. */
 const HUMAN_CLICKS_PER_SECOND = 30;
+/** Clicks per second of play over a whole save that nothing reaches, auto clicker software included. */
+const MAX_TOTAL_CLICKS_PER_SECOND = 1000;
 const MAX_GENERATORS = 1_000_000;
 /** Auto Protonize fires at doubled gains, far under this: one every two seconds for minutes on end is a script. */
 const MAX_PROTONISES_PER_SECOND = 0.5;
@@ -102,6 +108,9 @@ const STRUCTURE_LABELS: Record<string, string> = {
 
 /** Every Quark boost at once, the server bounds the best case instead of reading which ones the player owns. */
 const QUARK_SOURCES: EffectSource[] = Object.values(QUARK_SHOP).flatMap(item => (item.effects ? [{ effects: item.effects, id: item.id, name: item.name }] : []));
+
+/** Auto-click rate with everything that raises it owned. The save's own rate drops back after a prestige, its past clicks do not. */
+const MAX_AUTO_CLICKS_PER_SECOND = new EffectTable([...Object.values(UPGRADES), ...Object.values(SKILL_UPGRADES), ...QUARK_SOURCES]).value('auto_click', 0, gameManager);
 
 /** What the server keeps of an accepted submission to check the next one against. A type alias, not an interface, so it is assignable to the `Json` column. */
 export type ScoreSnapshot = {
@@ -445,6 +454,15 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 	const atoms = state.currencies[CurrenciesTypes.ATOMS];
 	const previousSnapshot = previous?.snapshot;
 	const colonies = foundedColonies(state);
+	const samePrestiges =
+		previousSnapshot !== undefined &&
+		state.totalElectronizesAllTime === previousSnapshot.electronizes &&
+		state.totalIonizesAllTime === previousSnapshot.ionizes &&
+		state.totalProtonisesAllTime === previousSnapshot.protonises;
+	/**
+	 * Every prestige restarts the run clock. A save with more of them whose run is older than the last submission means that submission came
+	 * from a stale copy, such as one left on another computer, so it says nothing about this one.
+	 */
 	const sameLineage =
 		previousSnapshot !== undefined &&
 		previousSnapshot.startDate === state.startDate &&
@@ -452,17 +470,17 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 		state.totalClicksAllTime >= previousSnapshot.clicksAllTime &&
 		state.totalElectronizesAllTime >= previousSnapshot.electronizes &&
 		state.totalIonizesAllTime >= previousSnapshot.ionizes &&
-		state.totalProtonisesAllTime >= previousSnapshot.protonises;
-	const sameRun =
-		sameLineage &&
-		state.totalElectronizesAllTime === previousSnapshot.electronizes &&
-		state.totalIonizesAllTime === previousSnapshot.ionizes &&
-		state.totalProtonisesAllTime === previousSnapshot.protonises;
+		state.totalProtonisesAllTime >= previousSnapshot.protonises &&
+		(samePrestiges || state.runStartedAt === 0 || state.runStartedAt >= previous!.receivedAt - CLOCK_TOLERANCE_MS);
+	const sameRun = sameLineage && samePrestiges;
 	const sinceLast = previous ? (now - previous.receivedAt) / 1000 : 0;
 
-	/** The same run keeps its credited start. A new run or unseen save began after the last submission, a first one after the account. */
+	/**
+	 * The same run keeps its credited start and a new run of the same save began after the last submission. Any other save only has to fit
+	 * the account: a new browser submits its empty game before the cloud save arrives, and two devices can alternate.
+	 */
 	const runStart = sameRun ? previousSnapshot.runStartedAt : state.runStartedAt > 0 ? Math.min(state.runStartedAt, now) - CLOCK_TOLERANCE_MS : 0;
-	const knownSince = sameRun ? null : (previous?.receivedAt ?? accountCreatedAt);
+	const knownSince = sameRun ? null : sameLineage ? previous!.receivedAt : accountCreatedAt;
 	let seconds = runSeconds(runStart, state.startDate, now);
 	if (knownSince !== null) seconds = Math.min(seconds, Math.max(0, now - knownSince + CLOCK_TOLERANCE_MS) / 1000);
 	const { bounds, earned, starlightCap, unearned } = measure(state, context, now, seconds, saveSeconds);
@@ -471,6 +489,13 @@ export function inspectScore(raw: unknown, context: AuditContext): ScoreInspecti
 	if (starlightEarned > starlightCap) fail('starlightEarned', starlightEarned, starlightCap, 'Starlight earned all time vs what the Cosmos could radiate since the save start');
 	const cap = maxRunAtoms(bounds, seconds, state.totalClicksRun);
 	if (atoms.earnedRun > cap) fail('production', atoms.earnedRun, cap, 'Atoms earned this run');
+	/** The duration is floored too: a device clock ahead of the server can credit a long run with no time at all. */
+	const flooredCap = maxRunAtoms(bounds, Math.max(seconds, CLOCK_TOLERANCE_MS / 1000), state.totalClicksRun);
+	const forgedLimit = FORGED_FACTOR * Math.max(FORGED_MIN_LIMIT, flooredCap);
+	if (atoms.earnedRun > forgedLimit) fail('forged', atoms.earnedRun, forgedLimit, 'Atoms earned this run vs a billion times what it could make');
+	/** Offline auto-clicks count without adding play time, so the fastest auto-click over the whole save comes on top. */
+	const clickLimit = MAX_TOTAL_CLICKS_PER_SECOND * ((state.inGameTime + CLOCK_TOLERANCE_MS) / 1000) + MAX_AUTO_CLICKS_PER_SECOND * saveSeconds;
+	if (state.totalClicksAllTime > clickLimit) fail('clickRate', state.totalClicksAllTime, clickLimit, 'Clicks all time vs 1,000 a second of play plus the auto clicker');
 	const heldLimit = atoms.earnedRun * (1 + FLOAT_DRIFT) + 1;
 	if (atoms.amount > heldLimit) fail('atoms', atoms.amount, heldLimit, 'Atoms held vs earned this run');
 	const xpLimit = atoms.earnedRun * bounds.xpPerAtom * RUN_BOUND_SLACK + 1;
