@@ -12,9 +12,9 @@
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { tintOf } from '#lib/cosmos/system/palettes.js';
-	import { formatNumber } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
-	import Currency from '#components/ui/Currency.svelte';
+	import StatIcon from '#components/cosmos/StatIcon.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { Orbit, X } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
 	import { bodyBoostPercent, bodyStarlightRate, kindLabel } from './bodyStats.js';
@@ -65,17 +65,25 @@
 	<dl class="grid grid-cols-2 gap-3 text-sm">
 		<div>
 			<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Radiates</dt>
-			<dd class="flex items-center gap-1 font-mono tabular-nums text-cosmos-starlight">
-				<Currency
-					name={CurrenciesTypes.STARLIGHT}
-					size={14}
+			<dd class="font-mono tabular-nums text-cosmos-starlight">
+				<Value
+					currency={CurrenciesTypes.STARLIGHT}
+					currencyClass="size-3.5"
+					postfix="/s"
+					value={radiates}
 				/>
-				{formatNumber(radiates)}/s
 			</dd>
 		</div>
 		<div>
 			<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Boost</dt>
-			<dd class="font-semibold text-white">+{boost}% {STAT_LABELS[body.boost.stat] ?? body.boost.stat}</dd>
+			<dd class="flex items-center gap-1 font-semibold text-white">
+				+{boost}%
+				<StatIcon
+					size={14}
+					stat={body.boost.stat}
+				/>
+				{STAT_LABELS[body.boost.stat] ?? body.boost.stat}
+			</dd>
 		</div>
 		{#if feeds}
 			{const Icon = $derived(ICONS[GENERATOR_ICON_NAMES[feeds.tier]])}
@@ -93,12 +101,12 @@
 		{/if}
 		<div>
 			<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Colonists</dt>
-			<dd class="flex items-center gap-1 font-mono tabular-nums text-[#ff9e7a]">
-				<Currency
-					name={CurrenciesTypes.COLONISTS}
-					size={14}
+			<dd class="font-mono tabular-nums text-[#ff9e7a]">
+				<Value
+					currency={CurrenciesTypes.COLONISTS}
+					currencyClass="size-3.5"
+					value={body.colonists}
 				/>
-				{formatNumber(body.colonists)}
 			</dd>
 		</div>
 	</dl>

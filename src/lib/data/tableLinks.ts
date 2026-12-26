@@ -1,6 +1,7 @@
 import { COSMOS_INSTRUMENTS, COSMOS_OBJECTS, type CosmosInstrument, SPECTROSCOPE_ID } from '#data/cosmos.js';
 import { ELEMENTS } from '#data/elements.js';
 import { CHAINS, SITE_IDS, SITES, type SiteId } from '#data/sites.js';
+import { groupBy } from '#lib/utils.js';
 
 /** A chain step that waits for a Cosmos object, `z` is the element it forges. */
 interface TableStep {
@@ -48,7 +49,7 @@ export const hasSourceLinks = (links: TableLinks): boolean => links.sites.length
  */
 export function unlockPhrase(links: TableLinks, mode: 'line' | 'toast'): string {
 	const line = mode === 'line';
-	const bySite = Map.groupBy(links.steps, step => step.site);
+	const bySite = groupBy(links.steps, step => step.site);
 	return LIST.format([
 		...(links.sites.length ? [`${line ? 'opens' : 'open'} ${LIST.format(links.sites.map(id => SITES[id].name))}`] : []),
 		...[...bySite].map(([site, steps]) => {

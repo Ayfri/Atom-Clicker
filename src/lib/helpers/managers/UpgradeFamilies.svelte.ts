@@ -6,7 +6,7 @@ import { effectAmount } from '#helpers/effects.js';
 import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import type { EffectStat, Upgrade } from '#lib/types/game.js';
-import { formatNumber } from '#lib/utils.js';
+import { formatNumber, groupBy } from '#lib/utils.js';
 
 /** Totals of `add` effects, a stat missing here never shows a total. */
 const ADD_TOTALS: Partial<Record<EffectStat, (value: number) => string>> = {
@@ -63,7 +63,7 @@ interface UpgradeGroup {
 	views: FamilyView[];
 }
 
-const FAMILIES: readonly Family[] = [...Map.groupBy(Object.values(UPGRADES), upgrade => upgrade.family ?? upgrade.id)].map(([id, tiers]) => ({
+const FAMILIES: readonly Family[] = [...groupBy(Object.values(UPGRADES), upgrade => upgrade.family ?? upgrade.id)].map(([id, tiers]) => ({
 	category: tiers[0].category,
 	currency: tiers[0].cost.currency,
 	icon: tiers[0].icon ?? 'upgrade',

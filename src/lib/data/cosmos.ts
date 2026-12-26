@@ -2,6 +2,7 @@ import type { LightColor } from '#data/elements.js';
 import { mul } from '#helpers/effects.js';
 import { clamp } from '#helpers/math.js';
 import type { Effect, EffectStat } from '#lib/types/game.js';
+import { formatNumberFull } from '#lib/utils.js';
 
 export const SPECTROSCOPE_ID = 'spectroscope';
 
@@ -751,6 +752,17 @@ export const COSMOS_OBJECTS_BY_ID = Object.fromEntries(COSMOS_OBJECTS.map(object
 export const CLICKABLE_OBJECTS = COSMOS_OBJECTS.filter(object => !object.orbits);
 
 export const SKY_CLICK_TIERS = [10, 500, 10_000] as const;
+
+/** Added to the Starlight and Light an object radiates for each tap tier it reached. Never lower it: the leaderboard audit bounds the Starlight earned with today's value. */
+export const SKY_CLICK_TIER_BOOST = 0.05;
+
+/** `+10% radiated at 500` while a tier is left, `+15% radiated` past the last one. */
+export const skyTapBoostLabel = (taps: number): string => {
+	const reached = SKY_CLICK_TIERS.filter(tier => taps >= tier).length;
+	const next = SKY_CLICK_TIERS[reached];
+	const percent = (tiers: number) => `+${Math.round(tiers * SKY_CLICK_TIER_BOOST * 100)}% radiated`;
+	return next ? `${percent(reached + 1)} at ${formatNumberFull(next)}` : percent(reached);
+};
 
 /** Seconds of the current Starlight income a tap pays. The game counts at most `MAX_CLICKS_PER_SECOND` taps per second (the server's bound), so macros add 10 s of income per second. */
 export const SKY_CLICK_STARLIGHT_SECONDS = 0.1;

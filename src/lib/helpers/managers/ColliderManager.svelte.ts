@@ -1,4 +1,6 @@
+import type { RealtimeClient } from '@supabase/realtime-js';
 import { browser } from '$app/env';
+import { PUBLIC_SUPABASE_PUBLISHABLE_KEY, PUBLIC_SUPABASE_URL } from '$app/env/public';
 import { colliderBonus } from '#data/collider.js';
 import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 import { obfuscateClientData } from '#helpers/obfuscation.js';
@@ -6,7 +8,7 @@ import type { ColliderState } from '#lib/types/game.js';
 import { supabaseAuth } from '#stores/supabaseAuth.svelte.js';
 import { toastStore } from '#stores/toasts.svelte.js';
 
-/** Owns the `/api/collider` calls, GameManager only receives the bonus so the simulation worker never pulls in `fetch`. */
+/** Owns the Collider's network, GameManager only receives the bonus so the simulation worker never pulls in `fetch`. */
 class ColliderManager {
 	injections = $state(0);
 	pending = $state(false);
@@ -17,12 +19,14 @@ class ColliderManager {
 	today = $state(0);
 	total = $state(0);
 	private readyTimer: ReturnType<typeof setTimeout> | undefined;
+	/** The previous watch closing its socket, a connect asked before it ends is silently ignored. */
+	#leaving: Promise<unknown> | undefined;
+	/** Built once, every client leaves window listeners behind for good. */
+	#realtime: RealtimeClient | undefined;
 
 	private apply(state: ColliderState) {
 		this.injections = state.injections;
-		this.today = state.today;
-		this.total = state.total;
-		gameManager.colliderBonus = colliderBonus(state.total);
+		this.#receive(state);
 
 		this.readyAt = Date.now() + state.readyInMs;
 		this.ready = state.readyInMs <= 0;
@@ -43,6 +47,44 @@ class ColliderManager {
 		} catch (error) {
 			console.warn('Collider sync failed:', error);
 		}
+	}
+
+	/** The counter only grows, so an answer or a broadcast that arrives late is dropped. */
+	#receive({ today, total }: Pick<ColliderState, 'today' | 'total'>) {
+		if (total < this.total) return;
+		this.today = today;
+		this.total = total;
+		gameManager.colliderBonus = colliderBonus(total);
+	}
+
+	/** Follows the total live on the private channel the database broadcasts to, returns how to stop. */
+	watch(): () => void {
+		let client: RealtimeClient | undefined;
+		let stopped = false;
+		const open = async () => {
+			await this.#leaving;
+			/** Imported here so the chunk never weighs on the game's start. */
+			const { RealtimeClient } = await import('@supabase/realtime-js');
+			if (stopped) return;
+			const realtime = this.#realtime ??= new RealtimeClient(`${PUBLIC_SUPABASE_URL.replace(/^http/, 'ws')}/realtime/v1`, {
+				/** Asked again on every heartbeat, `getSession()` renews the token before it expires and drops the channel. */
+				accessToken: async () => (await supabaseAuth.supabase!.auth.getSession()).data.session?.access_token ?? null,
+				params: { apikey: PUBLIC_SUPABASE_PUBLISHABLE_KEY },
+			});
+			/** A private channel refuses a join sent before the token is known. */
+			await realtime.setAuth();
+			if (stopped) return;
+			client = realtime;
+			client
+				.channel('collider', { config: { private: true } })
+				.on<Pick<ColliderState, 'today' | 'total'>>('broadcast', { event: 'total' }, ({ payload }) => this.#receive(payload))
+				.subscribe();
+		};
+		open().catch(error => console.warn('Collider live total failed:', error));
+		return () => {
+			stopped = true;
+			if (client) this.#leaving = client.removeAllChannels();
+		};
 	}
 
 	/** Returns whether the particle went in. */

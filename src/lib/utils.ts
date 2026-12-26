@@ -191,6 +191,18 @@ export function capitalize(str: string): string {
 	return str.charAt(0).toUpperCase() + str.slice(1);
 }
 
+/** `Map.groupBy` needs Safari 17.4 or Chrome 117, the game runs from Safari 16.4 and Chrome 111 (what Tailwind asks for). */
+export function groupBy<K, T>(items: Iterable<T>, keyOf: (item: T) => K): Map<K, T[]> {
+	const groups = new Map<K, T[]>();
+	for (const item of items) {
+		const key = keyOf(item);
+		const group = groups.get(key);
+		if (group) group.push(item);
+		else groups.set(key, [item]);
+	}
+	return groups;
+}
+
 export function randomBetween(min: number, max: number): number {
 	return Math.random() * (max - min) + min;
 }

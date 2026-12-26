@@ -7,10 +7,10 @@
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import type { CosmosScene } from '#lib/cosmos/CosmosScene.svelte.js';
-	import { formatNumber } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import SiteLine from '#components/cosmos/SiteLine.svelte';
-	import Currency from '#components/ui/Currency.svelte';
+	import StatIcon from '#components/cosmos/StatIcon.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { ChevronRight, Rocket } from '@lucide/svelte';
 
 	interface Props {
@@ -41,14 +41,22 @@
 			</div>
 			<p class="text-sm text-white/75">{revealed.fact}</p>
 			<p class="flex items-center justify-between gap-2 text-sm">
-				<span class="font-semibold text-white">+{Math.round(revealed.boost.amount * 100)}% {revealed.boost.label}</span>
-				<span class="flex items-center gap-1 font-mono tabular-nums text-cosmos-starlight">
-					<Currency
-						name={CurrenciesTypes.STARLIGHT}
+				<span class="flex items-center gap-1 font-semibold text-white">
+					+{Math.round(revealed.boost.amount * 100)}%
+					<StatIcon
 						size={14}
+						stat={revealed.boost.stat}
 					/>
-					+{formatNumber(cosmosManager.starlightOf(revealed.id))}/s
+					{revealed.boost.label}
 				</span>
+				<Value
+					class="font-mono tabular-nums text-cosmos-starlight"
+					currency={CurrenciesTypes.STARLIGHT}
+					currencyClass="size-3.5"
+					postfix="/s"
+					prefix="+"
+					value={cosmosManager.starlightOf(revealed.id)}
+				/>
 			</p>
 			<SiteLine objectId={revealed.id} />
 			<ActionButton

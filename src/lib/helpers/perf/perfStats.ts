@@ -20,7 +20,7 @@ export const LAG_BAD_MS = 100;
 /** INP "needs improvement" threshold. */
 export const SLOW_INPUT_MS = 200;
 /** 30 s of bad play within a minute, a single hitch never flags. */
-const BAD_WINDOWS = 3;
+export const BAD_WINDOWS = 3;
 const DEGRADED_SPAN = 6;
 /** The Event Timing default. */
 export const EVENT_DURATION_THRESHOLD = 104;

@@ -23,8 +23,8 @@ export const POST: RequestHandler = verifiedHandler('Failed to grant achievement
 	const rejected = claimRateLimit.reject(userId);
 	if (rejected) return rejected;
 
-	const [context, totalUsers, ownedQuarkItems] = await Promise.all([leaderboardService.getScoreContext(userId), leaderboardService.countUsers(), quarksService.getEntitlements(userId)]);
-	const audit = auditScore(state, { accountCreatedAt: context.accountCreatedAt, colliderTotal: context.colliderTotal, now: Date.now(), ownedQuarkItems, previous: context.previous, totalUsers });
+	const [context, totalUsers] = await Promise.all([leaderboardService.getScoreContext(userId), leaderboardService.countUsers()]);
+	const audit = auditScore(state, { accountCreatedAt: context.accountCreatedAt, colliderTotal: context.colliderTotal, now: Date.now(), ownedQuarkItems: context.ownedQuarkItems, previous: context.previous, totalUsers });
 	if (audit === 'outdated') return Response.json({ error: 'This game version is outdated, reload the page' }, { status: 409 });
 	if (audit === 'malformed') return Response.json({ error: 'Invalid game state' }, { status: 400 });
 

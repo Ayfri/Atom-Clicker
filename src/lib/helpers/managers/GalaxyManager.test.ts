@@ -1101,6 +1101,44 @@ describe('survey', () => {
 	});
 });
 
+describe('what leaving asks to confirm', () => {
+	test('the ship has a body to survey only once parked on an unsurveyed one', () => {
+		const ready = stationed();
+		expect(galaxyManager.toSurvey).toBeNull();
+		galaxyManager.sendShip(3, ready);
+		expect(galaxyManager.toSurvey).toBeNull();
+		const arrival = galaxyManager.trip!.arrivesAt;
+		galaxyManager.tick(arrival);
+		expect(galaxyManager.toSurvey).toBe(3);
+		galaxyManager.sendShip(0, arrival);
+		expect(galaxyManager.toSurvey).toBeNull();
+		galaxyManager.tick(galaxyManager.trip!.arrivesAt);
+		expect(galaxyManager.toSurvey).toBe(0);
+		galaxyManager.survey(0);
+		expect(galaxyManager.toSurvey).toBeNull();
+	});
+
+	test('a launch leaves nothing behind from Sol, and names what is left at a star', () => {
+		readyShip();
+		expect(galaxyManager.unfinished).toBe('');
+		galaxyManager.launch('tau_ceti', T);
+		galaxyManager.tick(T + FIRST_FLIGHT_MS);
+		expect(galaxyManager.unfinished).toBe('No colony founded here yet.');
+		galaxyManager.foundColony(T + FIRST_FLIGHT_MS);
+		expect(galaxyManager.unfinished).toBe(`${CETI.bodies.length - 1} worlds left to survey here.`);
+		const every = CETI.bodies.map(({ index }) => index);
+		galaxyManager.surveyed = { tau_ceti: every.slice(1) };
+		expect(galaxyManager.unfinished).toBe('1 world left to survey here.');
+		galaxyManager.surveyed = { tau_ceti: every };
+		expect(galaxyManager.unfinished).toBe("The colony here isn't finished.");
+	});
+
+	test('a finished system asks nothing', () => {
+		fullTauCetiRun();
+		expect(galaxyManager.unfinished).toBe('');
+	});
+});
+
 /** Founds Tau Ceti, builds every piece, then sends the ship to each body in turn and surveys it. Returns the clock time at the end. */
 function fullTauCetiRun() {
 	landAndFound('tau_ceti', T);

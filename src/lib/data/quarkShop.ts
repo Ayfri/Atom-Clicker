@@ -444,3 +444,8 @@ export const QUARK_SHOP: Record<string, QuarkShopItem> = {
 export function getQuarkShopItem(itemId: string): QuarkShopItem | undefined {
 	return Object.hasOwn(QUARK_SHOP, itemId) ? QUARK_SHOP[itemId] : undefined;
 }
+
+export function bannerById(itemId: string | null | undefined): BannerDefinition | undefined {
+	const item = getQuarkShopItem(itemId ?? '');
+	return item?.type === 'banner' ? item.banner : undefined;
+}

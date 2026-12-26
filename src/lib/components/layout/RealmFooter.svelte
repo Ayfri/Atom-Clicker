@@ -56,6 +56,10 @@
 			>
 				<GitHub size={14} />
 			</a>
+			<!-- In a new tab, leaving the page would stop the game. -->
+			<a class="-my-1 p-1 text-white/60 transition-colors hover:text-white" href="/guide" target="_blank">Guide</a>
+			<a class="-my-1 p-1 text-white/60 transition-colors hover:text-white" href="/changelog" target="_blank">Changelog</a>
+			<a class="-my-1 p-1 text-white/60 transition-colors hover:text-white" href="/leaderboard" target="_blank">Leaderboard</a>
 			<span class="ml-1">
 				Atom Clicker © {year} • Made with ❤️ by
 				<a

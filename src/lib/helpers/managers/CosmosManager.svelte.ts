@@ -12,6 +12,8 @@ import {
 	IONIZE_FLASH_SECONDS,
 	ionizeStarlightMultiplier,
 	SKY_CLICK_STARLIGHT_SECONDS,
+	SKY_CLICK_TIER_BOOST,
+	SKY_CLICK_TIERS,
 	SKY_LIGHT,
 	SPECTROSCOPE_ID,
 	STUDY_MS,
@@ -78,7 +80,7 @@ class CosmosManager {
 	starlightBoost = $derived(this.currencyBoost());
 
 	/** Also counted while locked so the first Ionize can size its flash. */
-	baseStarlight = $derived(this.objects.reduce((rate, object) => rate + object.starlight * (1 + this.level(object.id)), 0) + this.extraStarlight());
+	baseStarlight = $derived(this.objects.reduce((rate, object) => rate + object.starlight * this.#radiance(object.id), 0) + this.extraStarlight());
 
 	/** Without the currency boost, which boost points can add and remove for free. */
 	unboostedStarlightPerSecond = $derived(this.unlocked ? this.baseStarlight * this.starlightMultiplier : 0);
@@ -107,14 +109,20 @@ class CosmosManager {
 	starlightOf(objectId: string): number {
 		const object = COSMOS_OBJECTS_BY_ID[objectId];
 		if (!this.unlocked || !object || !this.objects.includes(object)) return 0;
-		return object.starlight * (1 + this.level(objectId)) * this.starlightMultiplier * this.starlightBoost;
+		return object.starlight * this.#radiance(objectId) * this.starlightMultiplier * this.starlightBoost;
 	}
 
 	skyLightOf(objectId: string): Partial<Record<LightColor, number>> {
 		const object = COSMOS_OBJECTS_BY_ID[objectId];
 		if (!object?.light || !this.unlocked || !this.instruments.includes(SPECTROSCOPE_ID) || !this.objects.includes(object)) return {};
-		const level = 1 + this.level(objectId);
-		return Object.fromEntries(Object.entries(object.light).map(([color, weight]) => [color, SKY_LIGHT * weight * level]));
+		const radiance = this.#radiance(objectId);
+		return Object.fromEntries(Object.entries(object.light).map(([color, weight]) => [color, SKY_LIGHT * weight * radiance]));
+	}
+
+	/** What the studies and the tap tiers multiply an object's Starlight and Light by. */
+	#radiance(objectId: string): number {
+		const taps = this.clicks[objectId] ?? 0;
+		return (1 + this.level(objectId)) * (1 + SKY_CLICK_TIER_BOOST * SKY_CLICK_TIERS.filter(tier => taps >= tier).length);
 	}
 
 	owns(instrument: CosmosInstrument): boolean {

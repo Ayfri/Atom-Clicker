@@ -5,6 +5,7 @@
 	import { ColliderRenderer } from '#helpers/canvas/ColliderRenderer.js';
 	import { colliderManager } from '#helpers/managers/ColliderManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
+	import { perfTracker } from '#helpers/perf/perfTracker.js';
 	import { formatNumberFull } from '#lib/utils.js';
 	import { supabaseAuth } from '#stores/supabaseAuth.svelte.js';
 	import { TrendingUp, Users, Zap } from '@lucide/svelte';
@@ -27,6 +28,9 @@
 	let charging = $state(false);
 	let now = $state(Date.now());
 	let renderer: ColliderRenderer | undefined;
+	let ringTotal = $state<HTMLSpanElement>();
+	/** The total on screen, to animate only when it rises. */
+	let shownTotal = colliderManager.total;
 	let showLogin = $state(false);
 
 	const secondsLeft = $derived(Math.max(0, Math.ceil((colliderManager.readyAt - now) / 1000)));
@@ -45,6 +49,20 @@
 
 	onMount(() => {
 		colliderManager.sync();
+	});
+
+	/** Only signed-in players may join the live channel, visitors keep the read on open and the periodic one. */
+	$effect(() => {
+		if (supabaseAuth.isAuthenticated) return colliderManager.watch();
+	});
+
+	$effect(() => {
+		const total = colliderManager.total;
+		if (total > shownTotal && !prefersReducedMotion.current) {
+			perfTracker.action('collider:total');
+			ringTotal?.animate([{ color: 'var(--color-accent-300)', transform: 'scale(1.1)' }, { transform: 'scale(1)' }], { duration: 500, easing: 'ease-out' });
+		}
+		shownTotal = total;
 	});
 
 	/** The countdown only ticks while the cooldown runs. */
@@ -149,7 +167,7 @@
 				<span class="text-xs text-white/50">production for everyone</span>
 			</div>
 			<div class="flex flex-col gap-0.5">
-				<span class="font-mono text-xl font-bold text-white sm:text-3xl">{formatNumberFull(colliderManager.total)}</span>
+				<span class="font-mono text-xl font-bold text-white sm:text-3xl" bind:this={ringTotal}>{formatNumberFull(colliderManager.total)}</span>
 				<span class="text-xs text-white/50">particles in the ring</span>
 				{#if colliderManager.today > 0}
 					<span class="text-xs text-accent-300">+{formatNumberFull(colliderManager.today)} today</span>

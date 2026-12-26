@@ -5,6 +5,7 @@
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import SourceArt from '#components/cosmos/periodic/SourceArt.svelte';
+	import { groupBy } from '#lib/utils.js';
 	import { ChevronRight, FlaskRound } from '@lucide/svelte';
 
 	interface Props {
@@ -32,7 +33,7 @@
 				const steps = CHAINS[site].steps;
 				return { focus: 'z' in status ? status.z : steps[0], kind: 'source', site, zs: steps };
 			}),
-			...[...Map.groupBy(links.steps, step => step.site)].map(([site, steps]): Item => ({ focus: steps[0].z, kind: 'step', site, zs: steps.map(step => step.z) })),
+			...[...groupBy(links.steps, step => step.site)].map(([site, steps]): Item => ({ focus: steps[0].z, kind: 'step', site, zs: steps.map(step => step.z) })),
 		];
 	});
 

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { CurrencyName } from '#data/currencies.js';
+	import { ignoreKeyRepeat } from '#helpers/Confirm.svelte.js';
 	import type { Hold } from '#helpers/Hold.svelte.js';
 	import Value from '#components/ui/Value.svelte';
 	import type { Telescope } from '@lucide/svelte';
@@ -7,6 +8,8 @@
 
 	/** The one thing to do now on desktop, over the orbit rail: a round dial, its name and its price, pressed with Space too. */
 	interface Props {
+		/** The button waits for a second press. */
+		armed?: boolean;
 		/** A short wait the dial runs by itself, from `elapsedMs`. */
 		busyMs?: number;
 		cost?: { affordable: boolean; amount: number; currency: CurrencyName };
@@ -26,7 +29,7 @@
 		tile?: Snippet;
 	}
 
-	let { busyMs = 0, cost, disabled = false, elapsedMs = 0, hint, hold, icon: Icon, kicker, label, onclick, progress, pulse = false, sub, tile }: Props = $props();
+	let { armed = false, busyMs = 0, cost, disabled = false, elapsedMs = 0, hint, hold, icon: Icon, kicker, label, onclick, progress, pulse = false, sub, tile }: Props = $props();
 
 	/** Read once, so a ticking value never restarts the dial. */
 	const delay = untrack(() => -elapsedMs);
@@ -44,6 +47,7 @@
 	aria-keyshortcuts="Space"
 	data-hint={hint}
 	disabled={disabled || waiting}
+	onkeydown={ignoreKeyRepeat}
 	type="button"
 	{...events}
 >
@@ -98,7 +102,7 @@
 		{#if kicker}
 			<span class={['text-[9px] leading-3 font-semibold tracking-[0.16em] uppercase', muted ? 'text-white/40' : 'text-cosmos-workshop']}>{kicker}</span>
 		{/if}
-		<span class={['text-sm leading-tight font-semibold whitespace-nowrap', muted ? 'text-white/60' : 'text-white']}>{label}</span>
+		<span class={['text-sm leading-tight font-semibold whitespace-nowrap', muted ? 'text-white/60' : armed ? 'text-cosmos-workshop' : 'text-white']}>{label}</span>
 		<span class="mt-0.5 flex items-center gap-1.5 text-xs whitespace-nowrap">
 			{#if !waiting}
 				<kbd class={['rounded px-1 font-sans text-[10px] leading-4 font-semibold ring-1', muted ? 'text-white/35 ring-white/20' : 'bg-cosmos-reticle/10 text-cosmos-reticle ring-cosmos-reticle/45']}>

@@ -441,6 +441,7 @@ export type Database = {
 			}
 			record_score: {
 				Args: {
+					p_achievement_ids?: string[]
 					p_atoms: number
 					p_issues: string[]
 					p_level: number

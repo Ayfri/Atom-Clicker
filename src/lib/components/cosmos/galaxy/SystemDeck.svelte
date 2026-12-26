@@ -4,6 +4,7 @@
 	import { starColor } from '#data/stars.js';
 	import { COLONY_PIECES, flightLabel, tripMs } from '#data/starship.js';
 	import type { GeneratedSystem } from '#data/systems.js';
+	import { Confirm } from '#helpers/Confirm.svelte.js';
 	import type { Hold } from '#helpers/Hold.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
@@ -61,7 +62,7 @@
 	const flightTo = (index: number) => tripMs(system, from, index);
 
 	const sheetOpen = $derived(realmManager.cosmosPanel === 'ship');
-	const toSurvey = $derived(trip === null && here !== null && !surveyed.includes(here) ? here : null);
+	const toSurvey = $derived(galaxyManager.toSurvey);
 	const selected = $derived(scene.selected);
 	const isWorld = $derived(selected !== null && surveyed.includes(selected));
 	const isSignal = $derived(selected !== null && scan.located.includes(selected));
@@ -69,6 +70,12 @@
 	const orb = $derived(target === null ? toSurvey : null);
 	/** The signal Space flies to: the picked one, else the closest. */
 	const course = $derived(trip !== null ? null : isSignal && selected !== here ? selected : toSurvey === null ? galaxyManager.nearestSignal(now) : null);
+
+	const confirm = new Confirm();
+	$effect(() => {
+		void [course, system, here, trip];
+		return confirm.disarm;
+	});
 
 	/** The camera flies in while the hologram is scanned, whatever was picked before. */
 	$effect(() => {
@@ -277,10 +284,11 @@
 				/>
 			{:else if isSignal && course !== null}
 				<OrbAction
+					armed={confirm.armed}
 					icon={Rocket}
-					label="Send the ship"
-					onclick={() => galaxyManager.sendShip(course, now)}
-					sub={flightLabel(flightTo(course))}
+					label={confirm.armed ? 'Skip survey?' : 'Send the ship'}
+					onclick={() => confirm.press(galaxyManager.toSurvey !== null, () => galaxyManager.sendShip(course, now))}
+					sub={confirm.armed ? 'again' : flightLabel(flightTo(course))}
 				/>
 			{:else if toSurvey !== null}
 				<OrbAction

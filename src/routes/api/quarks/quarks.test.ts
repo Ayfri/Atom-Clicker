@@ -16,7 +16,7 @@ const service = {
 };
 const leaderboard = {
 	countUsers: mock(async () => 1234),
-	getScoreContext: mock(async () => ({ accountCreatedAt: 5, colliderTotal: 7, lastReceivedAt: null, previous: null })),
+	getScoreContext: mock(async () => ({ accountCreatedAt: 5, colliderTotal: 7, lastReceivedAt: null, ownedQuarkItems: [] as string[], previous: null })),
 };
 let verdict: Pick<ScoreAudit, 'earnedAchievements' | 'issues'> | 'malformed' | 'outdated' = { earnedAchievements: [], issues: [] };
 const auditScore = mock((..._args: unknown[]) => verdict);
@@ -132,7 +132,7 @@ describe('rewards', () => {
 		test('a state that passes the audit hands the achievements it earned to the claim, along with the requested ids', async () => {
 			verdict = { earnedAchievements: ['aps_10', 'reset_modal_opener'], issues: [] };
 			service.claimAchievementQuarks.mockImplementationOnce(async () => ({ balance: 3, claimed: ['aps_10'], granted: 1 }));
-			service.getEntitlements.mockImplementation(async () => ['boost_global_production']);
+			leaderboard.getScoreContext.mockImplementationOnce(async () => ({ accountCreatedAt: 5, colliderTotal: 7, lastReceivedAt: null, ownedQuarkItems: ['boost_global_production'], previous: null }));
 			expect(await call(achievement, { achievementIds: ['aps_10'], state })).toEqual({ body: { balance: 3, claimed: ['aps_10'], granted: 1 }, status: 200 });
 			expect(service.claimAchievementQuarks).toHaveBeenCalledWith('user-1', ['aps_10'], ['aps_10', 'reset_modal_opener'], QUARK_ACHIEVEMENT_REWARD);
 			expect(auditScore).toHaveBeenCalledWith(state, expect.objectContaining({ accountCreatedAt: 5, colliderTotal: 7, ownedQuarkItems: ['boost_global_production'], totalUsers: 1234 }));

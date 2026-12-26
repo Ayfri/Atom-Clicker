@@ -27,6 +27,7 @@
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { STAR_KINDS } from '#data/stars.js';
 	import { COLONY_PIECES, flightLabel, MEASURE_HOLD_MS } from '#data/starship.js';
+	import { Confirm, ignoreKeyRepeat } from '#helpers/Confirm.svelte.js';
 	import { Hold } from '#helpers/Hold.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -63,9 +64,19 @@
 		return hold.stop;
 	});
 
+	const confirm = new Confirm();
+	/** A first press counts for this star and this spot of the ship only. */
+	$effect(() => {
+		void [starId, galaxyManager.location, galaxyManager.flight, galaxyManager.body, galaxyManager.trip];
+		return confirm.disarm;
+	});
+	const unfinished = $derived(galaxyManager.canLaunch(starId) ? galaxyManager.unfinished : '');
+
 	function launch() {
-		perfTracker.action('galaxy:launch');
-		galaxyManager.launch(starId, gameManager.clock());
+		confirm.press(galaxyManager.unfinished !== '', () => {
+			perfTracker.action('galaxy:launch');
+			galaxyManager.launch(starId, gameManager.clock());
+		});
 	}
 </script>
 
@@ -101,13 +112,19 @@
 				/>
 			</button>
 		{:else if galaxyManager.canLaunch(starId)}
+			<!-- Wide enough for both labels before the first press, so the second one lands on the same button. -->
 			<button
-				class="-mt-1.5 min-h-11 rounded-lg bg-cosmos-reticle px-4 font-semibold text-cosmos-sky transition-colors hover:bg-cosmos-reticle/80"
+				class={[
+					'-mt-1.5 min-h-11 shrink-0 rounded-lg px-4 font-semibold text-cosmos-sky transition-colors',
+					unfinished && 'min-w-38',
+					confirm.armed ? 'bg-cosmos-workshop hover:bg-cosmos-workshop/80' : 'bg-cosmos-reticle hover:bg-cosmos-reticle/80',
+				]}
 				data-hint="map-launch"
 				onclick={launch}
+				onkeydown={ignoreKeyRepeat}
 				type="button"
 			>
-				Launch
+				{confirm.armed ? 'Leave anyway?' : 'Launch'}
 			</button>
 		{/if}
 		<button
@@ -165,5 +182,9 @@
 	{/if}
 	{#if starId === 'sol' && galaxyManager.location !== 'sol'}
 		<p class="mt-1 text-xs text-white/60">Known route: the jump home is quick.</p>
+	{/if}
+	{#if unfinished}
+		<!-- Its room is held before the first press: the sheet sits at the bottom of the screen, a new line would move the button up. -->
+		<p class={['mt-1 text-xs text-cosmos-workshop', !confirm.armed && 'invisible']}>{unfinished}</p>
 	{/if}
 </article>

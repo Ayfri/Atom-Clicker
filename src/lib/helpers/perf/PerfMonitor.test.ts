@@ -214,6 +214,12 @@ describe('analytics switch', () => {
 		expect(updates()[0].body).toMatchObject({ sessionId: SESSION_ID, writeKey: WRITE_KEY });
 	});
 
+	test('nothing starts in an automated browser', () => {
+		stub(navigator, 'webdriver', true);
+		monitor.start();
+		expect(perfTracker.onWindow).toBeNull();
+	});
+
 	test('start does not throw without PerformanceObserver', () => {
 		stub(globalThis, 'PerformanceObserver', undefined);
 		expect(() => monitor.start()).not.toThrow();

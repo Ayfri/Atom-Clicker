@@ -1,10 +1,13 @@
 <script lang="ts">
 	import type { CurrencyName } from '#data/currencies.js';
+	import { ignoreKeyRepeat } from '#helpers/Confirm.svelte.js';
 	import FillLine from '#components/cosmos/FillLine.svelte';
 	import Value from '#components/ui/Value.svelte';
 
 	/** A quiet action of the target panel, led by its keyboard key. */
 	interface Props {
+		/** The button waits for a second press. */
+		armed?: boolean;
 		busyMs?: number;
 		cost?: { affordable: boolean; amount: number; currency: CurrencyName };
 		disabled?: boolean;
@@ -18,7 +21,7 @@
 		title?: string;
 	}
 
-	let { busyMs = 0, cost, disabled = false, elapsedMs = 0, hint, key, label, onclick, sub, title }: Props = $props();
+	let { armed = false, busyMs = 0, cost, disabled = false, elapsedMs = 0, hint, key, label, onclick, sub, title }: Props = $props();
 
 	const muted = $derived(disabled && !busyMs);
 </script>
@@ -29,6 +32,7 @@
 	data-hint={hint}
 	disabled={disabled || busyMs > 0}
 	{onclick}
+	onkeydown={ignoreKeyRepeat}
 	{title}
 	type="button"
 >
@@ -40,7 +44,7 @@
 	{/if}
 	<kbd class={['grid size-6 shrink-0 place-items-center rounded font-sans text-xs font-semibold ring-1', muted ? 'text-white/35 ring-white/20' : 'bg-cosmos-reticle/10 text-cosmos-reticle ring-cosmos-reticle/45']}>{key}</kbd>
 	<span class="flex flex-col">
-		<span class={['text-sm font-semibold', muted ? 'text-white/60' : 'text-white']}>{label}</span>
+		<span class={['text-sm font-semibold', muted ? 'text-white/60' : armed ? 'text-cosmos-workshop' : 'text-white']}>{label}</span>
 		<span class="flex items-center gap-2 font-mono text-xs text-white/55 tabular-nums">
 			{#if cost}
 				<!-- No title of its own, the button's has to show over the cost too. -->

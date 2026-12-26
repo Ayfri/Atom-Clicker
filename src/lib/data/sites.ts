@@ -124,16 +124,20 @@ const BEAMS: Record<string, string> = {
 
 const ACCELERATED = ELEMENTS.slice(100);
 
+/** No `u` in the vowels: "a uranium target". */
+function withArticle(symbol: string): string {
+	const name = elementBySymbol(symbol).name.toLowerCase();
+	return `${/^[aeio]/.test(name) ? 'an' : 'a'} ${name}`;
+}
+
 /** Each site forges what it makes most of in Johnson's data, except by design Li, the decay chain, Np and Pu (reactor), Pb and Bi. */
 export const CHAINS: Record<SiteId, Chain> = {
 	accelerator: {
 		seeds: Object.fromEntries(
 			ACCELERATED.map(element => {
-				const [beam, target] = BEAMS[element.symbol].split(' ');
-				return [
-					element.z,
-					{ needs: zs(`${beam} ${target}`), why: `A ${elementBySymbol(beam).name.toLowerCase()} beam on a ${elementBySymbol(target).name.toLowerCase()} target.` },
-				];
+				const reaction = BEAMS[element.symbol];
+				const [beam, target] = reaction.split(' ').map(withArticle);
+				return [element.z, { needs: zs(reaction), why: `${beam[0].toUpperCase()}${beam.slice(1)} beam on ${target} target.` }];
 			}),
 		),
 		steps: ACCELERATED.map(element => element.z),

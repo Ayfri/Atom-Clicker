@@ -1,5 +1,5 @@
 <script lang="ts">
-	import StatIcon from '#components/cosmos/periodic/StatIcon.svelte';
+	import StatIcon from '#components/cosmos/StatIcon.svelte';
 	import { ELEMENTS, FAMILIES, FAMILY_IDS, SET_BONUS, STAT_LABELS } from '#data/elements.js';
 	import { periodicManager } from '#helpers/managers/PeriodicManager.svelte.js';
 	import { Star } from '@lucide/svelte';

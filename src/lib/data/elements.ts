@@ -68,7 +68,7 @@ export const STAT_LABELS: Partial<Record<EffectStat, string>> = {
 	power_up_multiplier: 'Power-up strength',
 	proton_gain: 'Proton gain',
 	red_light_gain: 'Red Light gain',
-	stability_capacity: 'Reactor stability',
+	stability_capacity: 'Stability Field capacity',
 	xp_gain: 'XP gain',
 };
 

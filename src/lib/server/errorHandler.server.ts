@@ -1,5 +1,6 @@
 import { dev } from '$app/env';
 import { isNoiseError } from '#helpers/errorNoise.js';
+import { stripUrlDetails } from '#helpers/perf/perfIncidents.js';
 import { supabaseAdmin } from '#lib/server/supabase.server.js';
 import type { Json } from '#lib/types/supabase.js';
 
@@ -28,6 +29,11 @@ async function isDuplicateError(errorMessage: string, stackTrace: string | null)
 	return (data?.length ?? 0) > 0;
 }
 
+/** Only the addresses in a text are cleaned, so a message such as `Unexpected token '?'` stays whole. */
+function stripAddresses(text: string): string {
+	return text.replace(/https?:\/\/\S+/g, stripUrlDetails);
+}
+
 /** The Discord notification is a Postgres trigger on the insert. */
 export async function logError(report: ServerErrorReport): Promise<{ id: string } | null> {
 	if (dev) {
@@ -35,7 +41,11 @@ export async function logError(report: ServerErrorReport): Promise<{ id: string 
 		return null;
 	}
 
-	const { browserInfo, errorMessage, gameState, stackTrace, url, userId } = report;
+	const { browserInfo, gameState, userId } = report;
+	/** Addresses can carry sign-in tokens in their query or fragment: `/callback`, and tabs on an older build send them as they are. */
+	const errorMessage = stripAddresses(report.errorMessage);
+	const stackTrace = report.stackTrace && stripAddresses(report.stackTrace);
+	const url = report.url?.split(/[?#]/)[0];
 
 	/** Filtered here as well so reports from builds that predate the client-side filter stay out of Discord. */
 	if (isNoiseError(errorMessage, stackTrace ?? null)) return null;
@@ -53,7 +63,8 @@ export async function logError(report: ServerErrorReport): Promise<{ id: string 
 			user_id: userId
 		})
 		.select('id')
-		.single();
+		/** No row comes back when the database drops the report over its daily cap. */
+		.maybeSingle();
 
 	if (dbError) {
 		console.error('[ErrorHandler] Failed to insert error log:', dbError);

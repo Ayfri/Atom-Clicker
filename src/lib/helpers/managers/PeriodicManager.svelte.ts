@@ -338,7 +338,7 @@ class PeriodicManager {
 		this.sites = sites;
 		const { tuning } = state;
 		this.tuning = typeof tuning === 'number' && tuning >= TUNING.min && tuning <= TUNING.max ? tuning : TUNING_DEFAULT;
-		this.identified = [...new Set(state.identified ?? []).intersection(this.forged)].sort((a, b) => a - b);
+		this.identified = [...new Set(state.identified ?? [])].filter(z => this.forged.has(z)).sort((a, b) => a - b);
 		this.paid = Object.fromEntries(
 			Object.entries(state.paid ?? {})
 				.map(([z, share]) => [Number(z), share] as const)

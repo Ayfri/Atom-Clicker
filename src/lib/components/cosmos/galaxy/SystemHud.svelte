@@ -3,6 +3,7 @@
 	import { SOL, starColor, starDistance, STARS_BY_ID } from '#data/stars.js';
 	import { COLONY_PIECES, flightLabel, SURVEY_HOLD_MS, tripMs } from '#data/starship.js';
 	import { generateSystem } from '#data/systems.js';
+	import { Confirm } from '#helpers/Confirm.svelte.js';
 	import { cosmosFx, WORKSHOP } from '#helpers/cosmosFx.js';
 	import { Hold } from '#helpers/Hold.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
@@ -81,6 +82,12 @@
 		cosmosFx.survey(tile!);
 	});
 	let tile = $state<HTMLElement>();
+
+	const confirm = new Confirm();
+	$effect(() => {
+		void [selected, here, trip];
+		return confirm.disarm;
+	});
 
 	$effect(() => scene.setBodies(scan, surveyed));
 	$effect(() => {
@@ -167,11 +174,12 @@
 
 {#snippet send(index: number)}
 	<ActionButton
+		armed={confirm.armed}
 		disabled={trip !== null}
 		icon={Rocket}
-		label="Send the ship"
-		onclick={() => galaxyManager.sendShip(index, now)}
-		sub={trip !== null ? 'Already on a trip' : `${flightLabel(tripMs(system, from, index))} away`}
+		label={confirm.armed ? 'Skip survey?' : 'Send the ship'}
+		onclick={() => confirm.press(galaxyManager.toSurvey !== null, () => galaxyManager.sendShip(index, now))}
+		sub={trip !== null ? 'Already on a trip' : confirm.armed ? 'Press again' : `${flightLabel(tripMs(system, from, index))} away`}
 	/>
 {/snippet}
 

@@ -142,9 +142,12 @@ export class PerfMonitor {
 		if (this.awaitingKey) this.send(false);
 	}
 
-	/** Idempotent, and a no-op for crawlers, non-UUID sessions (which is every server-side run), missing `performance` or analytics turned off. */
+	/**
+	 * Idempotent, and a no-op for crawlers, automated browsers (their software rendering is always slow), non-UUID sessions (which is
+	 * every server-side run), missing `performance` or analytics turned off.
+	 */
 	start() {
-		if (this.started || typeof performance === 'undefined' || isCrawler() || !isUuid(SESSION_ID) || !privacy.analytics) return;
+		if (this.started || typeof performance === 'undefined' || navigator.webdriver || isCrawler() || !isUuid(SESSION_ID) || !privacy.analytics) return;
 
 		this.started = true;
 		try {

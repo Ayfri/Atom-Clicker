@@ -26,6 +26,8 @@ export class SupabaseLite extends PostgrestClient<Database> {
 			fetch: (async (input, init) => {
 				const { data: { session } } = await auth.getSession();
 				const headers = new Headers(init?.headers);
+				/** Supabase sits behind Cloudflare, where a Worker gets uncompressed responses unless it asks. Browsers ignore this and send their own. */
+				headers.set('Accept-Encoding', 'br, gzip');
 				headers.set('apikey', key);
 				if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${session?.access_token ?? key}`);
 				return fetch(input, { ...init, headers });
