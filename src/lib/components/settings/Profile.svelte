@@ -10,6 +10,7 @@
 	import { COSMOS_OBJECTS } from '#data/cosmos.js';
 	import { CurrenciesTypes } from '#data/currencies.js';
 	import { ELEMENT_COUNT } from '#data/elements.js';
+	import { MAX_PICTURE_LENGTH, MAX_USERNAME_LENGTH } from '#data/profile.js';
 	import { REALMS } from '#data/realms.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -97,6 +98,15 @@
 			editError = 'Username cannot be empty.';
 			return;
 		}
+		/** The provider's name and picture are filled in by code, which the input's own limits don't check. */
+		if (username !== name && [...username].length > MAX_USERNAME_LENGTH) {
+			editError = `Username is limited to ${MAX_USERNAME_LENGTH} characters.`;
+			return;
+		}
+		if (picture && (!picture.startsWith('https://') || picture.length > MAX_PICTURE_LENGTH)) {
+			editError = `The avatar must be an https:// address of at most ${MAX_PICTURE_LENGTH} characters.`;
+			return;
+		}
 
 		isSaving = true;
 		editError = null;
@@ -107,7 +117,9 @@
 			if (Object.keys(updates).length > 0) await supabaseAuth.updateProfile(updates);
 			isEditing = false;
 		} catch (error) {
-			editError = error instanceof Error && error.message ? error.message : 'Failed to update profile. Please try again.';
+			/** `23505` is Postgres's unique violation, only the username is unique. */
+			if ((error as { code?: string }).code === '23505') editError = 'This username is already taken.';
+			else editError = error instanceof Error && error.message ? error.message : 'Failed to update profile. Please try again.';
 		} finally {
 			isSaving = false;
 		}
@@ -130,7 +142,7 @@
 				{/if}
 			</div>
 
-			<div class="flex min-w-0 flex-1 flex-col gap-1">
+			<div class="flex w-full min-w-0 flex-1 flex-col gap-1">
 				{#if supabaseAuth.isAuthenticated}
 					<h2 class="truncate text-2xl font-bold text-white">{name}</h2>
 					<p class="flex flex-wrap items-center justify-center gap-x-2 text-sm text-white/50 sm:justify-start">
@@ -183,7 +195,7 @@
 							<input
 								bind:value={newUsername}
 								class="w-full rounded-lg border border-white/10 bg-black/40 py-2 pr-3 pl-9 text-sm text-white outline-hidden focus:border-accent-500"
-								maxlength="30"
+								maxlength={MAX_USERNAME_LENGTH}
 								minlength="3"
 								placeholder="Your username"
 							/>

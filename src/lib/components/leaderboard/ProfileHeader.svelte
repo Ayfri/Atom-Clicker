@@ -41,7 +41,7 @@
 				<span class="absolute right-1 bottom-1 size-4 rounded-full bg-green-500 ring-3 ring-accent-900" aria-label="Online" role="img" title="Online"></span>
 			{/if}
 		</span>
-		<div class="flex min-w-0 flex-1 flex-col items-center gap-1 sm:items-start">
+		<div class="flex w-full min-w-0 flex-1 flex-col items-center gap-1 sm:items-start">
 			<svelte:element this={heading} class="max-w-full truncate text-2xl font-bold text-white capitalize">{entry.username}</svelte:element>
 			<p class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-white/50 sm:justify-start">
 				<LevelChip level={entry.level} />
