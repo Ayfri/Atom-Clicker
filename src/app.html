@@ -20,8 +20,11 @@
 				var notice = document.createElement('div');
 				notice.setAttribute('role', 'alert');
 				notice.style.cssText =
-					'position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;overflow:auto;padding:20vh 24px 24px;background:#1a1a1a;color:#fff;font:16px/1.5 sans-serif;text-align:center';
+					'position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;overflow:auto;padding:18vh 24px 24px;background:#1a1a1a;color:#fff;font:16px/1.5 sans-serif;text-align:center';
 				notice.innerHTML =
+					'<div style="box-sizing:border-box;width:96px;height:96px;margin:0 auto 24px;padding:20px;border:1px solid rgba(74,144,226,.3);border-radius:50%;background:rgba(51,120,199,.1);box-shadow:0 0 70px 8px rgba(51,120,199,.35)">' +
+					'<svg aria-hidden="true" width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#4a90e2"><g transform="rotate(20 12 12)"><circle cx="12" cy="12" r="1.5" fill="#4a90e2"/><ellipse cx="12" cy="12" rx="10" ry="4"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(120 12 12)"/><g fill="#4a90e2" stroke-width=".6"><circle cx="2" cy="12" r="1"/><circle cx="13" cy="6.5" r="1"/><circle cx="10" cy="20" r="1.2"/></g></g></svg>' +
+					'</div>' +
 					'<h1 style="margin:0 0 12px;font-size:24px;font-weight:700">Your browser is too old for Atom Clicker</h1>' +
 					'<p style="max-width:460px;margin:0 auto 24px;color:#cbd5e1">Update it to play. On iPhone and iPad, update iOS. If no update is available, try another browser or device.</p>' +
 					'<button style="padding:12px 20px;border:0;border-radius:8px;background:#316096;color:#fff;font:inherit;cursor:pointer">Try anyway</button>';

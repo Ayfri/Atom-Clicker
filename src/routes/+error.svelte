@@ -20,10 +20,12 @@
 </svelte:head>
 
 <main class="flex min-h-dvh flex-col items-center justify-center gap-6 px-6 py-12 text-center">
-	<Atom
-		size={72}
-		class="rotate-20"
-	/>
+	<span class="grid size-24 place-items-center rounded-full border border-accent-400/30 bg-accent-500/10 shadow-[0_0_70px_8px] shadow-accent-500/35">
+		<Atom
+			size={54}
+			class="rotate-20"
+		/>
+	</span>
 	<div class="flex max-w-xl flex-col gap-2">
 		<h1 class="text-3xl font-bold">{title}</h1>
 		<p class="text-slate-300">{subtitle}</p>
