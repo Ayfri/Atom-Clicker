@@ -1,3 +1,9 @@
+# What's new 26-12-2026
+
+- **Guide**: A full illustrated guide now covers the whole game, with a page for each currency.
+- **New Pages**: The leaderboard and the changelog have their own pages, with more ways to rank players and a page for each of them.
+- **Cosmos**: Tapping an object many times now makes it radiate more for good.
+
 # What's new 22-12-2026: Interstellar
 
 ## New

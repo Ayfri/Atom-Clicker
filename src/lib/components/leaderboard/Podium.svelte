@@ -1,15 +1,8 @@
-<script lang="ts" module>
-	/** Gold, silver and bronze, indexed by rank - 1. */
-	const PODIUM_COLORS = ['#facc15', '#d1d5db', '#d97706'] as const;
-
-	export function podiumColor(rank: number): string | null {
-		return PODIUM_COLORS[rank - 1] ?? null;
-	}
-</script>
-
 <script lang="ts">
-	import LeaderboardBannerBackdrop, { bannerOf } from '#components/leaderboard/LeaderboardBannerBackdrop.svelte';
+	import { bannerOf } from '#components/leaderboard/bannerOf.js';
+	import LeaderboardBannerBackdrop from '#components/leaderboard/LeaderboardBannerBackdrop.svelte';
 	import LevelChip from '#components/leaderboard/LevelChip.svelte';
+	import { podiumColor } from '#components/leaderboard/podiumColor.js';
 	import Avatar from '#components/ui/Avatar.svelte';
 	import Value from '#components/ui/Value.svelte';
 	import { CurrenciesTypes } from '#data/currencies.js';

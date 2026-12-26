@@ -19,6 +19,10 @@ export type CloudSaveInfo = GameState & { lastSaveDate: number | null };
 
 /** An account this young was created by the sign in that just happened. */
 const NEW_ACCOUNT_MS = 60_000;
+/** Half the time the server keeps a leaderboard, so every rebuilt board finds a recent presence. */
+const HEARTBEAT_INTERVAL = 150_000;
+/** Browsers refuse `keepalive` bodies past 64 KiB, counted over every such request in flight, so this leaves room for the others. */
+const MAX_KEEPALIVE_BYTES = 60_000;
 
 export const isNewAccount = (user: User | null | undefined) => !!user && Date.now() - Date.parse(user.created_at) < NEW_ACCOUNT_MS;
 
@@ -42,6 +46,8 @@ class SupabaseAuth {
 	private currentSession: Session | null = null;
 	private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
 	private initialized = false;
+	/** When a cloud save last marked the player online. */
+	#onlineSaveAt = 0;
 
 	async init() {
 		if (!browser || this.initialized) {
@@ -164,10 +170,12 @@ class SupabaseAuth {
 	private startHeartbeat() {
 		this.stopHeartbeat();
 		this.heartbeatInterval = setInterval(async () => {
+			/** A cloud save that recent already did the heartbeat's job. */
+			if (Date.now() - this.#onlineSaveAt < HEARTBEAT_INTERVAL) return;
 			/** auth-js pauses its token refresh in hidden tabs, so the cached session can be expired here, getSession() refreshes it. */
 			const accessToken = await this.getAccessToken();
 			if (accessToken) this.sendPresence(true, accessToken).catch(err => console.error('Heartbeat failed:', err));
-		}, 45_000);
+		}, HEARTBEAT_INTERVAL);
 	}
 
 	/**
@@ -408,16 +416,19 @@ class SupabaseAuth {
 	 */
 	async saveGameToCloud(currentState: GameState, onlyIfSynced = false): Promise<CloudSaveInfo | null> {
 		if (!browser || !this.supabase) return null;
-		return this.uploadSave(currentState, onlyIfSynced, await this.getAccessToken());
+		return this.uploadSave(currentState, onlyIfSynced, await this.getAccessToken(), true);
 	}
 
-	/** `saveGameToCloud` sent synchronously with the cached token, for the tab hiding or closing, where an await may never resume. */
+	/**
+	 * `saveGameToCloud` sent synchronously with the cached token, for the tab hiding or closing, where an await may never resume. It leaves
+	 * `is_online` alone, a closing tab sends it as false at the same moment.
+	 */
 	flushSaveToCloud(currentState: GameState): Promise<CloudSaveInfo | null> {
-		return this.uploadSave(currentState, true, this.currentSession?.access_token ?? null);
+		return this.uploadSave(currentState, true, this.currentSession?.access_token ?? null, false);
 	}
 
 	/** A raw PostgREST call, the client can't set `keepalive` (which lets the request outlive the tab) and awaits a session lock first. */
-	private async uploadSave(currentState: GameState, onlyIfSynced: boolean, accessToken: string | null): Promise<CloudSaveInfo | null> {
+	private async uploadSave(currentState: GameState, onlyIfSynced: boolean, accessToken: string | null, marksOnline: boolean): Promise<CloudSaveInfo | null> {
 		const userId = this.user?.id;
 		if (!userId || !accessToken) throw new Error('No authenticated user');
 
@@ -428,16 +439,19 @@ class SupabaseAuth {
 			query.set('save->>lastSaveDate', synced === null ? 'is.null' : `eq.${synced}`);
 		}
 		setItem(`cloudSavePendingAt:${userId}`, String(saveData.lastSaveDate));
+		/** Marks the player online again after another tab or device closing marked them offline, `undefined` leaves the column out. */
+		const body = JSON.stringify({ is_online: marksOnline || undefined, save: saveData, updated_at: new Date().toISOString() });
 
 		const response = await fetch(`${PUBLIC_SUPABASE_URL}/rest/v1/profiles?${query}`, {
-			body: JSON.stringify({ save: saveData, updated_at: new Date().toISOString() }),
+			body,
 			headers: {
 				'apikey': PUBLIC_SUPABASE_PUBLISHABLE_KEY,
 				'Authorization': `Bearer ${accessToken}`,
 				'Content-Type': 'application/json',
 				'Prefer': 'return=representation',
 			},
-			keepalive: true,
+			/** A larger save goes as a plain request, which only lands while the page stays alive. */
+			keepalive: new Blob([body]).size < MAX_KEEPALIVE_BYTES,
 			method: 'PATCH',
 		});
 		if (!response.ok) throw new Error(`Cloud save failed: ${response.status} ${await response.text()}`);
@@ -446,6 +460,7 @@ class SupabaseAuth {
 			return null;
 		}
 		this.markSynced(saveData.lastSaveDate);
+		if (marksOnline) this.#onlineSaveAt = Date.now();
 		return saveData;
 	}
 

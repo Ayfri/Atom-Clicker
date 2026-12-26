@@ -90,6 +90,8 @@ export class GameManager {
 	balanceVersion = $state(BALANCE_VERSION);
 	/** Set by RealmManager, which GameManager never imports: a loaded save can lock the Table, so what shows it closes first. */
 	beforeLoad: () => void = () => {};
+	/** Set by the leaderboard store. Runs before the prestige counters move, the audit refuses a state that mixes them with the ending run. */
+	beforePrestige: () => void = () => {};
 	/** The simulation swaps this for its own clock, a 24h benchmark run finishes in seconds of wall time. */
 	clock: () => number = () => Date.now();
 	/** Pushed in by ColliderManager, it stays at 0 in the simulation, which has no server to read the shared counter from. */
@@ -567,6 +569,7 @@ export class GameManager {
 	electronize() {
 		if (this.protons < ELECTRONS_PROTONS_REQUIRED) return false;
 		perfTracker.action('prestige:electronize');
+		this.beforePrestige();
 		this.totalElectronizesAllTime++;
 		this.totalElectronizesRun++;
 		this.dailyStats.electronizes = (this.dailyStats.electronizes ?? 0) + 1;
@@ -584,6 +587,7 @@ export class GameManager {
 	ionize() {
 		if (!radiationManager.ionizeReady) return false;
 		perfTracker.action('prestige:ionize');
+		this.beforePrestige();
 		const { flashCpm, ionizeCpm } = radiationManager;
 		this.totalIonizesAllTime++;
 		const flash = cosmosManager.flashFor(flashCpm, ionizeCpm, this.totalIonizesAllTime);
@@ -860,6 +864,7 @@ export class GameManager {
 	protonise() {
 		if (this.atoms < PROTONS_ATOMS_REQUIRED) return false;
 		perfTracker.action('prestige:protonise');
+		this.beforePrestige();
 		this.totalProtonisesAllTime++;
 		this.totalProtonisesRun++;
 		this.dailyStats.protonises++;

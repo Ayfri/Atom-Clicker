@@ -291,6 +291,22 @@ describe('sky', () => {
 			expect(gameManager.unlockedAchievementIds.has('cosmos_clicks_sun_500')).toBe(false);
 		});
 
+		test('raises the Starlight and Light of the tapped object alone at each tier', () => {
+			cosmosManager.discovered = ['mira'];
+			cosmosManager.instruments = [SPECTROSCOPE_ID];
+			const base = cosmosManager.baseStarlight;
+			const sun = cosmosManager.starlightOf('sun');
+			const mira = cosmosManager.starlightOf('mira');
+			const red = cosmosManager.skyLightOf('mira').red!;
+			for (const [taps, boost] of [[9, 1], [10, 1.05], [500, 1.1], [10_000, 1.15], [1e6, 1.15]]) {
+				cosmosManager.clicks = { mira: taps };
+				expect(cosmosManager.starlightOf('mira')).toBeCloseTo(mira * boost);
+				expect(cosmosManager.skyLightOf('mira').red).toBeCloseTo(red * boost);
+				expect(cosmosManager.starlightOf('sun')).toBe(sun);
+				expect(cosmosManager.baseStarlight).toBeCloseTo(base + COSMOS_OBJECTS_BY_ID.mira.starlight * (boost - 1));
+			}
+		});
+
 		test('pays Starlight only when the tick flushes it, through the same crediting as the tick', () => {
 			const rate = cosmosManager.starlightPerSecond;
 			clicks('sun', 7);

@@ -60,6 +60,11 @@ interface Capture {
 }
 
 let captures: Capture[] = [];
+/** The client holds an ended run 5 minutes at most, and submits again a minute after sending it. */
+const HELD_MS = 5 * 60_000;
+const NEXT_MS = HELD_MS + 60_000;
+/** The state just before each prestige, and the first snapshot at least `NEXT_MS` after it. */
+const endedRuns: { ended: Capture; next?: Capture }[] = [];
 
 /** What the client sends: its current state without the settings, tutorial and daily stats. */
 function capture(): Capture {
@@ -106,7 +111,13 @@ const starlightLimit = (edit: (state: GameState) => void, base: Capture = lateRu
 
 /** Playing six hours takes several seconds, past the default hook timeout on a busy machine. */
 beforeAll(() => {
-	playHonestRun('balanced', 6, () => captures.push(capture()));
+	gameManager.beforePrestige = () => endedRuns.push({ ended: capture() });
+	playHonestRun('balanced', 6, () => {
+		const entry = capture();
+		captures.push(entry);
+		for (const run of endedRuns) if (entry.now >= run.ended.now + NEXT_MS) run.next ??= entry;
+	});
+	gameManager.beforePrestige = () => {};
 	captures = captures.filter((_, i) => i % 6 === 0);
 }, 60_000);
 
@@ -128,6 +139,18 @@ describe('honest states', () => {
 			pairs++;
 		}
 		expect(pairs).toBeGreaterThan(5);
+	});
+
+	test('pass when the end of a run arrives as late as the client holds it, then the new run after it', () => {
+		const followed = endedRuns.filter(run => run.next);
+		expect(followed.length).toBeGreaterThan(2);
+		for (const { ended, next } of followed) {
+			const late = audit({ ...ended, now: ended.now + HELD_MS });
+			expect(late.issues).toEqual([]);
+			const result = audit(next!, { receivedAt: next!.now - 60_000, snapshot: late.snapshot });
+			expect(result.issues).toEqual([]);
+			expect(result.warnings).toEqual([]);
+		}
 	});
 
 	test('read the score from the state, never from the client', () => {
@@ -488,8 +511,17 @@ describe('edited states', () => {
 			const firstAfterSignUp = auditScore(entry.state, { ...context(entry.now), accountCreatedAt: entry.now - 60_000 }) as ScoreAudit;
 			expect(firstAfterSignUp.snapshot.runStartedAt).toBeCloseTo(entry.now - 60_000 - tolerance, -2);
 
-			const otherSave = { receivedAt: entry.now - 120_000, snapshot: { ...audit(entry).snapshot, startDate: entry.state.startDate + 1 } };
-			expect(audit(entry, otherSave).snapshot.runStartedAt).toBeCloseTo(entry.now - 120_000 - tolerance, -2);
+			const { snapshot } = audit(entry);
+			const olderRun = { receivedAt: entry.now - 120_000, snapshot: { ...snapshot, protonises: snapshot.protonises - 1 } };
+			/** A run the client reports late starts a few minutes before that submission arrived, within the clock margin. */
+			const prestiged = structuredClone(entry);
+			prestiged.state.runStartedAt = entry.now - 7 * 60_000;
+			expect(audit(prestiged, olderRun).snapshot.runStartedAt).toBeCloseTo(entry.now - 120_000 - tolerance, -2);
+
+			const otherSave = { receivedAt: entry.now - 120_000, snapshot: { ...snapshot, startDate: entry.state.startDate + 1 } };
+			expect(audit(entry, otherSave).snapshot.runStartedAt).toBe(snapshot.runStartedAt);
+			const recent = auditScore(entry.state, { ...context(entry.now, otherSave), accountCreatedAt: entry.now - 60_000 }) as ScoreAudit;
+			expect(recent.snapshot.runStartedAt).toBe(firstAfterSignUp.snapshot.runStartedAt);
 
 			const credited = audit(entry).snapshot;
 			expect(credited.runStartedAt).toBeCloseTo(entry.state.runStartedAt - tolerance, -2);
@@ -506,6 +538,110 @@ describe('edited states', () => {
 		const result = audit(entry, previous);
 		expect(result.warnings).toContain('clicks');
 		expect(result.issues).toEqual([]);
+	});
+});
+
+const DAY_MS = 24 * 3_600_000;
+
+describe('a save the server did not see last', () => {
+	/** A two-month run that earned half of the most the audit allows it, and the empty game a new browser submitted just before. */
+	function cloudSave() {
+		const entry = structuredClone(lateRun());
+		const { now, state } = entry;
+		state.startDate = state.runStartedAt = now - 60 * DAY_MS;
+		const limit = (inspectScore(state, { ...context(now), accountCreatedAt: state.startDate }) as ScoreInspection).maxEarnedRun!;
+		/** Holding none, so the run's purchases fit what it spent. */
+		Object.assign(atomsOf(state), { amount: 0, earnedAllTime: limit / 2, earnedRun: limit / 2 });
+
+		const fresh = capture();
+		fresh.state.startDate = fresh.state.lastSave = fresh.state.lastInteractionTime = now - 60_000;
+		fresh.state.runStartedAt = 0;
+		const empty = audit({ now: now - 30_000, state: fresh.state });
+		expect(empty.issues).toEqual([]);
+		return { entry, previous: { receivedAt: now - 30_000, snapshot: empty.snapshot } };
+	}
+	const submit = ({ now, state }: Capture, previous: PreviousScore, accountCreatedAt: number) =>
+		auditScore(state, { ...context(now, previous), accountCreatedAt }) as ScoreAudit;
+
+	test('a months-old cloud save passes after the empty game of a new browser', () => {
+		const { entry, previous } = cloudSave();
+		expect(submit(entry, previous, entry.state.startDate).issues).toEqual([]);
+	});
+
+	test('it also passes after a stale copy of it, left on another computer, was submitted first', () => {
+		const { entry } = cloudSave();
+		const { snapshot } = audit(entry);
+		const stale = { receivedAt: entry.now - 30_000, snapshot: { ...snapshot, protonises: snapshot.protonises - 1 } };
+		expect(submit(entry, stale, entry.state.startDate).issues).toEqual([]);
+	});
+
+	test('the same save on a recent account is still refused', () => {
+		const { entry, previous } = cloudSave();
+		expect(submit(entry, previous, entry.now - 60_000).issues).toContain('production');
+	});
+
+	test('its next submission is held to what fits since the last one', () => {
+		const { entry, previous } = cloudSave();
+		const accepted = { receivedAt: entry.now, snapshot: submit(entry, previous, entry.state.startDate).snapshot };
+		const next = { now: entry.now + 60_000, state: structuredClone(entry.state) };
+		const atoms = atomsOf(next.state);
+		atoms.earnedRun *= 1.9;
+		atoms.earnedAllTime *= 1.9;
+		expect(submit(next, accepted, entry.state.startDate).issues).toEqual(['growth']);
+	});
+});
+
+describe('click rate', () => {
+	/** The late state as a save `days` old, played for `playSeconds` and holding `clicks` clicks. */
+	const clicked = (days: number, playSeconds: number, clicks: number) =>
+		edited(state => {
+			state.startDate = lateRun().now - days * DAY_MS;
+			state.inGameTime = playSeconds * 1000;
+			state.totalClicksAllTime = clicks;
+		});
+
+	test('an auto clicker at 950 clicks a second of play passes', () => {
+		expect(clicked(1, 36_000, 950 * 36_000)).not.toContain('clickRate');
+	});
+
+	/** Offline auto-clicks raise the counter and no play time: 9 a second is the fastest auto-click sold, here over every second of the save. */
+	test('a save almost never open keeps the auto-clicks credited while away', () => {
+		expect(clicked(90, 90 * 60, 9 * 90 * 86_400)).not.toContain('clickRate');
+	});
+
+	test('hundreds of millions of clicks over 18 hours of play are refused', () => {
+		expect(clicked(90, 65_000, 900_000_000)).toContain('clickRate');
+	});
+});
+
+describe('forged saves', () => {
+	/** The late state holding `factor` times the atoms the audit allows its run. */
+	function past(factor: number, edit: (state: GameState) => void = () => {}) {
+		const entry = structuredClone(lateRun());
+		edit(entry.state);
+		const limit = (inspectScore(entry.state, context(entry.now)) as ScoreInspection).maxEarnedRun!;
+		/** A limit of zero still has to be passed. */
+		const earned = Math.max(limit, 1) * factor;
+		Object.assign(atomsOf(entry.state), { amount: earned, earnedAllTime: earned, earnedRun: earned });
+		return audit(entry).issues;
+	}
+
+	test('atoms far past any clock or duration error are tagged forged, an error that size is not', () => {
+		expect(past(1e11)).toEqual(expect.arrayContaining(['forged', 'production']));
+		const durationError = past(1e7);
+		expect(durationError).toContain('production');
+		expect(durationError).not.toContain('forged');
+	});
+
+	test('a run credited with no time at all, its device clock ahead, is refused without being tagged', () => {
+		const ahead = (state: GameState) => {
+			state.startDate = state.lastSave = lateRun().now + 3_600_000;
+			state.inGameTime = 0;
+			state.runStartedAt = 0;
+		};
+		const issues = past(1e11, ahead);
+		expect(issues).toContain('production');
+		expect(issues).not.toContain('forged');
 	});
 });
 

@@ -1,10 +1,10 @@
 <script lang="ts">
 	import AtomStage from '#components/cosmos/periodic/AtomStage.svelte';
 	import { assignControl, needs, studyBlock, unreadButtons } from '#components/cosmos/periodic/ForgeControls.svelte';
-	import StatIcon from '#components/cosmos/periodic/StatIcon.svelte';
 	import { LIGHT_HEX, LIGHTS, type TableState } from '#components/cosmos/periodic/tableState.svelte.js';
 	import { bonusText, eta, fullText, rateText, speedUp } from '#components/cosmos/periodic/tableText.js';
 	import TuningStrip from '#components/cosmos/periodic/TuningStrip.svelte';
+	import StatIcon from '#components/cosmos/StatIcon.svelte';
 	import Value from '#components/ui/Value.svelte';
 	import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
 	import {

@@ -10,23 +10,22 @@
 		STUDY_MS,
 		studyCost,
 	} from '#data/cosmos.js';
-	import { CurrenciesTypes, type CurrencyName } from '#data/currencies.js';
+	import { CurrenciesTypes } from '#data/currencies.js';
 	import { cosmosFx } from '#helpers/cosmosFx.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import { reveal } from '#helpers/reveals.svelte.js';
-	import type { EffectStat } from '#lib/types/game.js';
 	import { formatDuration, formatNumber } from '#lib/utils.js';
 	import Blueprint from '#components/cosmos/Blueprint.svelte';
 	import FillLine from '#components/cosmos/FillLine.svelte';
 	import Iris from '#components/cosmos/Iris.svelte';
 	import SkyThumbnail from '#components/cosmos/SkyThumbnail.svelte';
+	import StatIcon from '#components/cosmos/StatIcon.svelte';
 	import TableLink from '#components/cosmos/TableLink.svelte';
-	import Currency from '#components/ui/Currency.svelte';
 	import Tabs from '#components/ui/Tabs.svelte';
 	import Value from '#components/ui/Value.svelte';
-	import { Aperture, Check, ChevronsUp, Cog, Factory, Lock, MousePointerClick, Orbit, Shield, ShieldHalf, ShieldPlus, Telescope, Timer, X, Zap } from '@lucide/svelte';
+	import { Aperture, Check, Lock, Orbit, Telescope, X } from '@lucide/svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
 
@@ -38,26 +37,6 @@
 	}
 
 	let { onBuyInstrument, onClose, onFocus, onStudy }: Props = $props();
-
-	const BOOST_ICONS: Partial<Record<EffectStat, typeof Factory | CurrencyName>> = {
-		blue_light_gain: CurrenciesTypes.BLUE_LIGHT,
-		click: MousePointerClick,
-		electron_gain: CurrenciesTypes.ELECTRONS,
-		excited_photon_chance: CurrenciesTypes.EXCITED_PHOTONS,
-		generator: Cog,
-		global: Factory,
-		green_light_gain: CurrenciesTypes.GREEN_LIGHT,
-		photon_value: CurrenciesTypes.PHOTONS,
-		power_up_duration: Timer,
-		power_up_multiplier: Zap,
-		proton_gain: CurrenciesTypes.PROTONS,
-		red_light_gain: CurrenciesTypes.RED_LIGHT,
-		stability_boost: ShieldPlus,
-		stability_capacity: Shield,
-		stability_speed: ShieldHalf,
-		xp_gain: ChevronsUp,
-	};
-
 
 	const TABS = [
 		{ icon: Orbit, id: 'objects', label: 'Objects' },
@@ -102,7 +81,6 @@
 {#snippet row(object: CosmosObject)}
 	{const level = $derived(cosmosManager.level(object.id))}
 	{const cost = $derived(studyCost(object, level))}
-	{const icon = $derived(BOOST_ICONS[object.boost.stat])}
 	{const busy = $derived(cosmosManager.studying !== null)}
 	{const studying = $derived(cosmosManager.studying?.id === object.id)}
 	<div class="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-white/5">
@@ -121,18 +99,12 @@
 					<span class="shrink-0 font-mono text-[0.7rem] tabular-nums text-cosmos-starlight/60">{formatNumber(cosmosManager.starlightOf(object.id))}/s</span>
 				</span>
 				<span class="flex min-w-0 items-center gap-1 text-xs text-white/60">
-					{#if typeof icon === 'string'}
-						<Currency
-							name={icon}
+					<span class="flex shrink-0 text-accent-300">
+						<StatIcon
 							size={13}
+							stat={object.boost.stat}
 						/>
-					{:else if icon}
-						{const Icon = $derived(icon)}
-						<Icon
-							class="shrink-0 text-accent-300"
-							size={13}
-						/>
-					{/if}
+					</span>
 					<span class="font-mono tabular-nums text-white/85">+{Math.round(object.boost.amount * (level + 1) * 100)}%</span>
 					<span class="truncate">{object.boost.label}</span>
 				</span>

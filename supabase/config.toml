@@ -2,8 +2,8 @@
 # Reference: https://supabase.com/docs/guides/local-development/cli/config
 #
 # This file is trimmed on purpose: the game only uses Postgres (tables + RPCs),
-# PostgREST and Auth (OAuth providers). Realtime, Storage, Edge Functions and
-# Analytics are disabled so `supabase start` boots fewer containers and faster.
+# PostgREST, Auth (OAuth providers) and Realtime (the live Collider total).
+# Storage, Edge Functions and Analytics are disabled so `supabase start` boots fewer containers and faster.
 project_id = "Atom-Clicker-Svelte"
 
 [api]
@@ -85,7 +85,7 @@ secret = "env(SUPABASE_AUTH_EXTERNAL_TWITTER_SECRET)"
 # Everything below is unused by the game and disabled to keep the local stack light.
 
 [realtime]
-enabled = false
+enabled = true
 
 [storage]
 enabled = false

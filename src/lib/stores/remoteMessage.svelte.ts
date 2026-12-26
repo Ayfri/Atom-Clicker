@@ -21,7 +21,7 @@ class RemoteMessageStore {
 		$effect(() => {
 			if (!supabaseAuth.supabase) return;
 			this.#fetchMessage();
-			const timer = setInterval(() => this.#fetchMessage(), 30_000);
+			const timer = setInterval(() => this.#fetchMessage(), 120_000);
 			return () => clearInterval(timer);
 		});
 	}

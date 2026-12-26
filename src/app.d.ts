@@ -12,6 +12,17 @@ declare global {
 			/** Only filled in dev, so the error page shows the trace without it ever reaching players. */
 			stack?: string;
 		}
+
+		interface PageData {
+			/** Head tags of a text page, the game keeps the defaults of `SEO.svelte`. */
+			meta?: {
+				description: string;
+				/** Path of a 1600x900 picture shown when the page is shared, instead of the game's. */
+				image?: string;
+				noindex?: boolean;
+				title: string;
+			};
+		}
 	}
 
 	/** Chromium only: fired when the page can be installed as an app, `prompt()` needs a user gesture and works once per event. */

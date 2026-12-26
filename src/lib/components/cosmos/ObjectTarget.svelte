@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { CHROMATIC, CHROMATIC_COLORS } from '#data/chromatic.js';
-	import { CLICKABLE_OBJECTS, COSMOS_OBJECTS_BY_ID, SKY_CLICK_TIERS, STUDY_MS, studyCost } from '#data/cosmos.js';
+	import { CLICKABLE_OBJECTS, COSMOS_OBJECTS_BY_ID, skyTapBoostLabel, STUDY_MS, studyCost } from '#data/cosmos.js';
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
 	import type { ScreenTrack } from '#lib/cosmos/screenTrack.js';
-	import { formatNumber, formatNumberFull } from '#lib/utils.js';
+	import { formatNumber } from '#lib/utils.js';
 	import KeyButton from '#components/cosmos/KeyButton.svelte';
 	import SiteLine from '#components/cosmos/SiteLine.svelte';
 	import TargetFact from '#components/cosmos/TargetFact.svelte';
@@ -35,7 +35,6 @@
 	const studying = $derived(cosmosManager.studying?.id === id);
 	const otherStudying = $derived(cosmosManager.studying !== null && !studying);
 	const taps = $derived(cosmosManager.tapsOf(id));
-	const nextTier = $derived(SKY_CLICK_TIERS.find(tier => taps < tier));
 </script>
 
 <TargetFrame
@@ -49,6 +48,7 @@
 	<dl class="flex flex-col gap-1.5">
 		<TargetFact
 			label={object.boost.label}
+			stat={object.boost.stat}
 			value="+{Math.round(object.boost.amount * (level + 1) * 100)}%"
 		/>
 		<TargetFact
@@ -70,7 +70,7 @@
 		{/each}
 		{#if CLICKABLE_OBJECTS.includes(object)}
 			<TargetFact
-				label="Taps{nextTier ? `, next at ${formatNumberFull(nextTier)}` : ''}"
+				label="Taps, {skyTapBoostLabel(taps)}"
 				value={formatNumber(taps)}
 			/>
 		{/if}

@@ -1,17 +1,20 @@
 <script lang="ts">
 	import type { CurrencyName } from '#data/currencies.js';
+	import type { EffectStat } from '#lib/types/game.js';
+	import StatIcon from '#components/cosmos/StatIcon.svelte';
 	import Currency from '#components/ui/Currency.svelte';
 
-	/** One line of the target panel: the number first, aligned with the others, then what it is. */
+	/** One line of the target panel: the number first, aligned with the others, then what it is, with the icon of its currency or boosted stat. */
 	interface Props {
 		color?: string;
 		currency?: CurrencyName;
 		label: string;
+		stat?: EffectStat;
 		title?: string;
 		value: string;
 	}
 
-	let { color = '#fff', currency, label, title, value }: Props = $props();
+	let { color = '#fff', currency, label, stat, title, value }: Props = $props();
 </script>
 
 <div
@@ -29,6 +32,11 @@
 			<Currency
 				name={currency}
 				size={14}
+			/>
+		{:else if stat}
+			<StatIcon
+				size={14}
+				{stat}
 			/>
 		{/if}
 		<span class="truncate first-letter:uppercase">{label}</span>

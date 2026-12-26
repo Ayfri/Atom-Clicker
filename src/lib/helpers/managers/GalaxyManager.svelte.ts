@@ -174,6 +174,9 @@ class GalaxyManager {
 
 	home = $derived(this.flight === null && this.location === 'sol');
 
+	/** The body the ship is parked on without having surveyed it, null during a trip. Sending it away from there asks for a second press. */
+	toSurvey = $derived(this.trip === null && this.body !== null && !this.surveyed[this.location]?.includes(this.body) ? this.body : null);
+
 	/** The star whose system the Cosmos shows: the one the ship is parked at. During any flight the Cosmos shows the Solar System. */
 	visiting = $derived(this.flight === null && this.location !== 'sol' ? this.location : null);
 
@@ -375,6 +378,15 @@ class GalaxyManager {
 	get systemDone(): boolean {
 		const progress = this.systemProgress(this.location);
 		return progress !== null && progress.pieces === COLONY_PIECES.length && progress.surveyed === progress.bodies;
+	}
+
+	/** What a launch would leave to do in this system, empty at Sol and once `systemDone`. Anything else asks for a second press. */
+	get unfinished(): string {
+		if (this.location === 'sol' || this.systemDone) return '';
+		const progress = this.systemProgress(this.location);
+		if (progress === null) return 'No colony founded here yet.';
+		const left = progress.bodies - progress.surveyed;
+		return left > 0 ? `${left} world${left > 1 ? 's' : ''} left to survey here.` : "The colony here isn't finished.";
 	}
 
 	launch(starId: string, now: number): boolean {

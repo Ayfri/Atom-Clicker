@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { CHROMATIC, CHROMATIC_COLORS } from '#data/chromatic.js';
-	import { CLICKABLE_OBJECTS, COSMOS_OBJECTS_BY_ID, SKY_CLICK_TIERS, STUDY_MS, studyCost } from '#data/cosmos.js';
+	import { CLICKABLE_OBJECTS, COSMOS_OBJECTS_BY_ID, skyTapBoostLabel, STUDY_MS, studyCost } from '#data/cosmos.js';
 	import { CURRENCIES, CurrenciesTypes } from '#data/currencies.js';
 	import { cosmosManager } from '#helpers/managers/CosmosManager.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { realmManager } from '#helpers/managers/RealmManager.svelte.js';
-	import { formatNumber, formatNumberFull } from '#lib/utils.js';
+	import { formatNumberFull } from '#lib/utils.js';
 	import ActionButton from '#components/cosmos/ActionButton.svelte';
 	import SiteLine from '#components/cosmos/SiteLine.svelte';
-	import Currency from '#components/ui/Currency.svelte';
+	import StatIcon from '#components/cosmos/StatIcon.svelte';
+	import Value from '#components/ui/Value.svelte';
 	import { ChevronDown, Orbit, X } from '@lucide/svelte';
 	import { slide } from 'svelte/transition';
 
@@ -32,7 +33,6 @@
 	const otherStudying = $derived(cosmosManager.studying !== null && !studying);
 	const tappable = $derived(CLICKABLE_OBJECTS.includes(object));
 	const taps = $derived(cosmosManager.tapsOf(id));
-	const nextTier = $derived(SKY_CLICK_TIERS.find(tier => taps < tier));
 </script>
 
 <!-- On phones the panel scrolls inside the height its wrapper leaves, so the pinned header keeps the close button in reach. -->
@@ -83,39 +83,43 @@
 		<div>
 			<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Radiates</dt>
 			<dd class="flex flex-col gap-0.5 font-mono tabular-nums">
-				<span class="flex items-center gap-1 text-cosmos-starlight">
-					<Currency
-						name={CurrenciesTypes.STARLIGHT}
-						size={14}
-					/>
-					{formatNumber(cosmosManager.starlightOf(id))}/s
-				</span>
+				<Value
+					class="text-cosmos-starlight"
+					currency={CurrenciesTypes.STARLIGHT}
+					currencyClass="size-3.5"
+					postfix="/s"
+					value={cosmosManager.starlightOf(id)}
+				/>
 				{#each CHROMATIC_COLORS as color (color)}
 					{const rate = $derived(skyLight[color] ?? 0)}
 					{#if rate > 0}
-						<span
-							class="flex items-center gap-1"
-							style:color={CURRENCIES[CHROMATIC[color].currency].color}
-						>
-							<Currency
-								name={CHROMATIC[color].currency}
-								size={14}
-							/>
-							{formatNumber(rate)}/s
-						</span>
+						<Value
+							style="color: {CURRENCIES[CHROMATIC[color].currency].color}"
+							currency={CHROMATIC[color].currency}
+							currencyClass="size-3.5"
+							postfix="/s"
+							value={rate}
+						/>
 					{/if}
 				{/each}
 			</dd>
 		</div>
 		<div>
 			<dt class="text-[10px] font-semibold uppercase tracking-widest text-white/40">Boost</dt>
-			<dd class="font-semibold text-white">+{Math.round(object.boost.amount * (level + 1) * 100)}% {object.boost.label}</dd>
+			<dd class="flex items-center gap-1 font-semibold text-white">
+				+{Math.round(object.boost.amount * (level + 1) * 100)}%
+				<StatIcon
+					size={14}
+					stat={object.boost.stat}
+				/>
+				{object.boost.label}
+			</dd>
 		</div>
 	</dl>
 
 	{#if tappable}
 		<p class="text-xs tabular-nums text-white/50">
-			{formatNumberFull(taps)} taps · {nextTier ? `next at ${formatNumberFull(nextTier)}` : 'all tiers'}
+			{formatNumberFull(taps)} taps · {skyTapBoostLabel(taps)}
 		</p>
 	{/if}
 

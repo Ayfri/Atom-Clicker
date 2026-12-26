@@ -129,8 +129,8 @@
 						<span><b class="text-white">{formatNumberFull(leaderboard.stats.rankedPlayers)}</b> ranked · {formatNumberFull(leaderboard.stats.totalUsers)} players</span>
 					</span>
 					{#key leaderboard.fetchedAt}
-						<svg class="size-4 -rotate-90" viewBox="0 0 20 20" aria-label="Refreshes every minute" role="img">
-							<title>Refreshes every minute</title>
+						<svg class="size-4 -rotate-90" viewBox="0 0 20 20" aria-label="Updates every few minutes" role="img">
+							<title>Updates every few minutes</title>
 							<circle class="stroke-white/15" cx="10" cy="10" fill="none" r="8" stroke-width="2.5" />
 							<circle class="refresh-ring stroke-accent-400" cx="10" cy="10" fill="none" pathLength="100" r="8" stroke-dasharray="100" stroke-width="2.5" style:animation-duration="{REFRESH_INTERVAL}ms" />
 						</svg>
@@ -228,7 +228,7 @@
 					<p class="min-w-0 flex-1 text-sm text-white/70">
 						{leaderboard.stats.rankedPlayers > leaderboard.entries.length
 							? `You're outside the top ${formatNumberFull(leaderboard.entries.length)}, keep climbing!`
-							: 'Not ranked yet, your score shows up after a minute of play.'}
+							: 'Not ranked yet, your score shows up within a few minutes.'}
 					</p>
 				{/if}
 			</div>

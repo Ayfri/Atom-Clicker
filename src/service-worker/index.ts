@@ -9,10 +9,15 @@ const IMMUTABLE_CACHE = 'immutable';
 /** The game shell and static files always come from the network first, this cache only serves them offline. */
 const STATIC_CACHE = 'static';
 
-/** The big update notification brings back the open game, whose toast offers the reload, or opens it if its tab was closed since. */
+/** The big update notification brings back the open game, whose toast offers the reload, or opens it if its tab was closed since. A tab on the guide is not the game. */
 self.addEventListener('notificationclick', event => {
 	event.notification.close();
-	event.waitUntil(self.clients.matchAll({ includeUncontrolled: true, type: 'window' }).then(([game]) => (game ? game.focus() : self.clients.openWindow('/'))));
+	event.waitUntil(
+		self.clients.matchAll({ includeUncontrolled: true, type: 'window' }).then(windows => {
+			const game = windows.find(({ url }) => new URL(url).pathname === '/');
+			return game ? game.focus() : self.clients.openWindow('/');
+		}),
+	);
 });
 
 /** Manifest paths are relative to the base path, and the game is served from the root. */
