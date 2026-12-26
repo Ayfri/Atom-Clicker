@@ -6,9 +6,18 @@
 	import Facts from '#components/guide/Facts.svelte';
 	import Shot from '#components/guide/Shot.svelte';
 	import Ways from '#components/guide/Ways.svelte';
+	import Brand from '#components/icons/Brand.svelte';
 	import type { GuideFact, GuideWay } from '#lib/types/guide.js';
 
 	let { data }: PageProps = $props();
+
+	/** The oldest versions Tailwind supports, `app.html` warns the older ones. */
+	const BROWSERS = [
+		{ brand: 'chrome', name: 'Chrome', version: '111' },
+		{ brand: 'edge', name: 'Edge', version: '111' },
+		{ brand: 'firefox', name: 'Firefox', version: '128' },
+		{ brand: 'safari', name: 'Safari', version: '16.4' },
+	] as const;
 
 	const facts = $derived<GuideFact[]>([
 		{ icon: 'generator', label: 'generators to unlock', value: String(data.generators.length) },
@@ -155,3 +164,28 @@
 	With Unlock Levels you gain experience from every atom you earn, which feeds the level upgrades above. Then look toward {data.protonize} atoms: that is where
 	<a href="/guide/protonize">Protonize</a>, the first reset, opens. It takes a little over an hour if you stay around, longer in short sessions.
 </p>
+
+<h2 id="requirements">What you need to play</h2>
+<p>The game runs in the browser of a phone, a tablet or a computer, with nothing to install. These are the oldest versions it supports:</p>
+<div class="my-6 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
+	{#each BROWSERS as { brand, name, version } (brand)}
+		<div class="flex items-center gap-3">
+			<Brand class="shrink-0 text-accent-300" name={brand} size={32} />
+			<span class="flex flex-col">
+				<span class="font-bold text-white">{name}</span>
+				<span class="text-sm text-white/60">{version} or later</span>
+			</span>
+		</div>
+	{/each}
+</div>
+<p>On an iPhone or iPad every browser follows the system, so what counts is iOS 16.4 or later.</p>
+<p>Almost any recent device is fast enough. This is what we measured on about 1,000 devices of players:</p>
+<DataTable
+	columns={['Device', 'Playable', 'Smooth']}
+	rows={[
+		['Computer or Chromebook', '4 GB of memory, 2 cores', '8 GB of memory'],
+		['Android phone or tablet', '4 GB of memory', '8 GB of memory'],
+		['iPhone or iPad', 'iOS 16.4', 'iOS 18'],
+	]}
+/>
+<p>If the picture stutters, check that hardware acceleration is turned on in your browser settings. Your production keeps its full speed even when the picture doesn't.</p>
