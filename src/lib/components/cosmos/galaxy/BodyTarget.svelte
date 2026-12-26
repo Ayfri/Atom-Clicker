@@ -6,6 +6,7 @@
 	import { flightLabel } from '#data/starship.js';
 	import type { GeneratedBody, GeneratedSystem } from '#data/systems.js';
 	import { boostLabel, worldGenerator } from '#data/worldGenerators.js';
+	import { Confirm } from '#helpers/Confirm.svelte.js';
 	import { currenciesManager } from '#helpers/managers/CurrenciesManager.svelte.js';
 	import { galaxyManager } from '#helpers/managers/GalaxyManager.svelte.js';
 	import { gameManager } from '#helpers/managers/GameManager.svelte.js';
@@ -37,6 +38,12 @@
 	const studying = $derived(galaxyManager.studying?.id === body.id);
 	const otherStudying = $derived(galaxyManager.studying !== null && !studying);
 	const feeds = $derived(worldGenerator(body));
+
+	const confirm = new Confirm();
+	$effect(() => {
+		void [body, galaxyManager.body, galaxyManager.trip];
+		return confirm.disarm;
+	});
 </script>
 
 <TargetFrame
@@ -88,10 +95,11 @@
 			/>
 			{#if trip !== null}
 				<KeyButton
+					armed={confirm.armed}
 					key="F"
-					label="Send the ship"
-					onclick={() => galaxyManager.sendShip(body.index, gameManager.tickTime)}
-					sub={flightLabel(trip)}
+					label={confirm.armed ? 'Skip survey?' : 'Send the ship'}
+					onclick={() => confirm.press(galaxyManager.toSurvey !== null, () => galaxyManager.sendShip(body.index, gameManager.tickTime))}
+					sub={confirm.armed ? 'Press again' : flightLabel(trip)}
 				/>
 			{/if}
 		</div>

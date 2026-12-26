@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { CurrencyName } from '#data/currencies.js';
+	import { ignoreKeyRepeat } from '#helpers/Confirm.svelte.js';
 	import FillLine from '#components/cosmos/FillLine.svelte';
 	import Value from '#components/ui/Value.svelte';
 	import type { Telescope } from '@lucide/svelte';
@@ -7,6 +8,8 @@
 	import type { ClassValue } from 'svelte/elements';
 
 	interface Props {
+		/** The button waits for a second press. */
+		armed?: boolean;
 		busyMs?: number;
 		class?: ClassValue;
 		cost?: { affordable: boolean; amount: number; currency: CurrencyName };
@@ -22,7 +25,7 @@
 		title?: string;
 	}
 
-	let { busyMs = 0, class: className, cost, disabled = false, elapsedMs = 0, hint, icon: Icon, label, onclick, pulse = false, sub, tile, title }: Props = $props();
+	let { armed = false, busyMs = 0, class: className, cost, disabled = false, elapsedMs = 0, hint, icon: Icon, label, onclick, pulse = false, sub, tile, title }: Props = $props();
 
 	const muted = $derived(disabled && !busyMs);
 </script>
@@ -37,6 +40,7 @@
 	data-hint={hint}
 	disabled={disabled || busyMs > 0}
 	{onclick}
+	onkeydown={ignoreKeyRepeat}
 	{title}
 >
 	{#if busyMs > 0}
@@ -59,7 +63,7 @@
 		{/if}
 	</span>
 	<span class="flex min-w-0 flex-col">
-		<span class={['truncate text-sm font-semibold', muted ? 'text-white/60' : 'text-white']}>{label}</span>
+		<span class={['truncate text-sm font-semibold', muted ? 'text-white/60' : armed ? 'text-cosmos-workshop' : 'text-white']}>{label}</span>
 		{#if sub || cost}
 			<span class="flex items-center gap-1.5 font-mono text-xs tabular-nums text-white/55">
 				{sub}
