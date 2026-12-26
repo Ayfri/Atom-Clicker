@@ -1,6 +1,5 @@
 import { dev } from '$app/env';
 import type { RequestHandler } from './$types';
-import { isDegraded } from '#helpers/perf/perfStats.js';
 import { RateLimiter, readJsonBody } from '#lib/server/request.server.js';
 import { parseSessionUpdate } from '#lib/server/sessions/sessionPayload.server.js';
 import { sessionsService } from '#lib/server/sessions/sessions.server.js';
@@ -26,10 +25,10 @@ export const POST: RequestHandler = async ({ getClientAddress, request }) => {
 
 		if (dev) return new Response(null, { status: 204 });
 
-		const { cause, problem, summary } = judgeSession(payload.perf, payload.game);
+		const { cause, degraded, problem, summary } = judgeSession(payload.perf, payload.game);
 		const updated = await sessionsService.update({
 			cause,
-			degraded: isDegraded(payload.perf.evidence),
+			degraded,
 			game: payload.game,
 			id: payload.sessionId,
 			perf: payload.perf,

@@ -103,11 +103,11 @@ function chromebook(): SessionPerf {
 }
 
 describe('incident based problems', () => {
-	test('the Chromebook is slow interactions, caused by the atom tap and its click handler', () => {
+	test('the Chromebook is slow interactions, caused by the script that blocked the longest', () => {
 		const verdict = judgeSession(chromebook(), game);
 		expect(verdict.problem).toBe('slow-interactions');
-		expect(verdict.cause).toBe('tap:Atom > DIV.onclick (Gr)');
-		expect(verdict.summary).toContain('**Slow interactions**: `tap:Atom > DIV.onclick (Gr)`');
+		expect(verdict.cause).toBe('#document.onclick');
+		expect(verdict.summary).toContain('**Slow interactions**: `#document.onclick`');
 		expect(verdict.summary).toContain('23 incidents blocked 12 s of 51 s visible: 21 slow interactions, 1 freeze, 1 long frame');
 		expect(verdict.summary).toContain('1. **1.5 s** at 0:40 after `prestige:protonise`, atoms realm');
 		expect(verdict.summary).toContain('2. **1.2 s** at 0:50 after `modal:skill-tree`, atoms realm, modal `skill-tree`');
@@ -129,7 +129,7 @@ describe('incident based problems', () => {
 		});
 		const verdict = judgeSession(perf({ incidents: [freeze, freeze], totals: totals({ blocked: { frame: none, freeze: { count: 2, ms: 3_600 }, input: { count: 3, ms: 600 }, stall: none } }) }), game);
 		expect(verdict.problem).toBe('freezes');
-		expect(verdict.cause).toBe('modal:skill-tree > skilltree:grid');
+		expect(verdict.cause).toBe('skilltree:grid');
 	});
 
 	test('a quick tap inside a 5 s freeze leaves it a freeze, not a render bound slow interaction', () => {
@@ -142,7 +142,7 @@ describe('incident based problems', () => {
 		const verdict = judgeSession(perf({ incidents: log.worst(6), totals: totals({ blocked: structuredClone(log.blocked) }) }), game);
 		expect(log.blocked.input).toEqual(none);
 		expect(verdict.problem).toBe('freezes');
-		expect(verdict.cause).toBe('no action > unattributed');
+		expect(verdict.cause).toBe('unattributed');
 		expect(verdict.summary).toContain('delay 13 ms, handlers 0 ms, presentation 195 ms, rest');
 	});
 
@@ -167,15 +167,28 @@ describe('incident based problems', () => {
 		const frame = incident({ durationMs: 300, timerLate: false });
 		const verdict = judgeSession(perf({ incidents: [frame], totals: totals({ blocked: { frame: { count: 5, ms: 1_500 }, freeze: none, input: none, stall: none } }) }), game);
 		expect(verdict.problem).toBe('render-bound');
-		expect(verdict.cause).toBe('no action > render');
+		expect(verdict.cause).toBe('atoms realm > render');
 		expect(verdict.summary).toContain('2 glows, 0 blurs');
+	});
+
+	test('a render cause names the place that blocked the most, whatever the player did last', () => {
+		const cause = (action: string) => {
+			const frames = [
+				incident({ action, durationMs: 400, modal: 'skill-tree', timerLate: false }),
+				incident({ action, durationMs: 400, modal: 'skill-tree', timerLate: false }),
+				incident({ action, durationMs: 700, realm: 'photons', timerLate: false }),
+			];
+			return judgeSession(perf({ incidents: frames, totals: totals({ blocked: { frame: { count: 3, ms: 1_500 }, freeze: none, input: none, stall: none } }) }), game).cause;
+		};
+		expect(cause('tap:Rock Lv 3')).toBe('skill-tree > render');
+		expect(cause('tap:Rock Lv 4')).toBe('skill-tree > render');
 	});
 
 	test('a Long Animation Frame that blocked nothing with the timer on time is a render bound frame, not script', () => {
 		const frame = incident({ durationMs: 340, loaf: { blockingMs: 0, otherMs: 300, scriptMs: 20, scripts: [], styleLayoutMs: 20 }, timerLate: false });
 		const verdict = judgeSession(perf({ incidents: [frame], totals: totals({ blocked: { frame: { count: 5, ms: 1_700 }, freeze: none, input: none, stall: none } }) }), game);
 		expect(verdict.problem).toBe('render-bound');
-		expect(verdict.cause).toBe('no action > render');
+		expect(verdict.cause).toBe('atoms realm > render');
 		expect(verdict.summary).toContain('script 20 ms, style/layout 20 ms, other 300 ms (blocking 0 ms)');
 	});
 
@@ -195,29 +208,29 @@ describe('incident based problems', () => {
 		const stall = incident({ action: 'realm:photons', loaf: { blockingMs: 0, otherMs: 0, scriptMs: 100, scripts: [], styleLayoutMs: 250 } });
 		const verdict = judgeSession(perf({ incidents: [stall], totals: stalls(4, 1_600) }), game);
 		expect(verdict.problem).toBe('render-bound');
-		expect(verdict.cause).toBe('realm:photons > render');
+		expect(verdict.cause).toBe('atoms realm > render');
 	});
 
 	test('a stall dominated by script stays low frame rate and names its script', () => {
 		const stall = incident({ action: 'tap:Buy #', loaf: { blockingMs: 250, otherMs: 0, scriptMs: 300, scripts: [{ durationMs: 300, file: null, fn: 'buy', invoker: 'user-callback:setInterval' }], styleLayoutMs: 50 } });
 		const verdict = judgeSession(perf({ incidents: [stall], totals: stalls(4, 1_600) }), game);
 		expect(verdict.problem).toBe('low-frame-rate');
-		expect(verdict.cause).toBe('tap:Buy # > user-callback:setInterval (buy)');
+		expect(verdict.cause).toBe('user-callback:setInterval (buy)');
 	});
 
-	test('a browser without Event Timing or Long Animation Frames still names the action', () => {
+	test('a browser without Event Timing or Long Animation Frames has no script to name but still tells the action', () => {
 		const stall = incident({ action: 'tap:Atom', durationMs: 700 });
 		const verdict = judgeSession(perf({ incidents: [stall, stall], totals: { ...stalls(2, 1_400), eventTiming: false, loaf: false } }), game);
 		expect(verdict.problem).toBe('low-frame-rate');
-		expect(verdict.cause).toBe('tap:Atom > unattributed');
-		expect(verdict.summary).toContain('`tap:Atom > unattributed`');
+		expect(verdict.cause).toBe('unattributed');
+		expect(verdict.summary).toContain('after `tap:Atom`');
 	});
 
 	test('a winning kind with no sent incident takes its cause from the others', () => {
 		const stall = incident({ action: 'tap:Atom', durationMs: 700 });
 		const verdict = judgeSession(perf({ incidents: [stall], totals: totals({ blocked: { frame: none, freeze: none, input: { count: 4, ms: 1_600 }, stall: none } }) }), game);
 		expect(verdict.problem).toBe('slow-interactions');
-		expect(verdict.cause).toBe('tap:Atom > unattributed');
+		expect(verdict.cause).toBe('unattributed');
 	});
 });
 
@@ -225,7 +238,7 @@ describe('steady problems', () => {
 	test('jank with an on-time timer is render bound', () => {
 		const verdict = judgeSession(perf({ totals: totals({ commitLagP95Ms: 8, jankRatio: 0.4 }) }), game);
 		expect(verdict.problem).toBe('render-bound');
-		expect(verdict.cause).toBe('render');
+		expect(verdict.cause).toBe('skill-tree > render');
 	});
 
 	test('a late timer is low frame rate, caused by the top source', () => {
@@ -244,6 +257,29 @@ describe('steady problems', () => {
 		const verdict = judgeSession(perf({ evidence, totals: totals({ commitLagP95Ms: 8, jankRatio: 0.02 }) }), game);
 		expect(verdict.problem).toBe('low-frame-rate');
 		expect(verdict.cause).toBe('svelte:flush');
+	});
+
+	test('blocked time under 1% is still a problem from 5% of janky frames', () => {
+		const judged = (jankRatio: number) => judgeSession(perf({ totals: { ...stalls(3, 1_200), jankRatio, visibleMs: 600_000 } }), game);
+		expect(judged(0.05).problem).toBe('low-frame-rate');
+		expect(judged(0.049)).toMatchObject({ cause: null, problem: null });
+	});
+
+	test('a steady slowdown is degraded however long the smooth play before it', () => {
+		const judged = (slow: number) =>
+			judgeSession(perf({ evidence: Array.from({ length: 6 }, (_, index) => evidenceWindow({ frameJankCount: index < slow ? 200 : 0 })), totals: totals({ jankRatio: 0.005, visibleMs: 15_000_000 }) }), game);
+		expect(judged(3)).toMatchObject({ cause: 'skill-tree > render', degraded: true, problem: 'render-bound' });
+		expect(judged(2)).toMatchObject({ cause: null, degraded: false, problem: null });
+	});
+
+	test('a few bad windows in a long session are no problem and no degradation below 1% blocked time', () => {
+		const evidence = Array.from({ length: 3 }, () => evidenceWindow({ blockedMs: 2_000, freezeCount: 1 }));
+		const freeze = incident({ durationMs: 2_000 });
+		const judged = (visibleMs: number) =>
+			judgeSession(perf({ evidence, incidents: [freeze], totals: totals({ blocked: { frame: none, freeze: { count: 3, ms: 6_000 }, input: none, stall: none }, visibleMs }) }), game);
+		expect(judged(600_000)).toMatchObject({ degraded: true, problem: 'freezes' });
+		expect(judged(600_100)).toMatchObject({ cause: null, degraded: false, problem: null });
+		expect(judged(46_800_000).summary).toContain('**Unclassified**');
 	});
 
 	test('a calm session is unclassified but still gets its steady load and context', () => {
