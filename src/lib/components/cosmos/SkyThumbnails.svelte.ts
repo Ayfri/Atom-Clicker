@@ -198,7 +198,7 @@ class SkyThumbnails {
 
 	#update() {
 		const moving =
-			this.#active && !document.hidden && !prefersReducedMotion.current && this.#entries.values().some(({ lut, source, visible }) => lut && source && visible);
+			this.#active && !document.hidden && !prefersReducedMotion.current && [...this.#entries.values()].some(({ lut, source, visible }) => lut && source && visible);
 		if (moving && !this.#timer) {
 			this.#last = performance.now();
 			this.#timer = window.setInterval(this.#tick, FRAME_MS);

@@ -80,7 +80,7 @@
 			const bought = count - (previous.get(view) ?? 0);
 			if (bought > 0) gains.push([view, bought]);
 		}
-		if (gains.length === 0 || !list?.checkVisibility()) return;
+		if (gains.length === 0 || !list?.getClientRects().length) return;
 
 		const bounds = list.getBoundingClientRect();
 		const top = Math.max(bounds.top, 0) + 16;
@@ -89,7 +89,7 @@
 		const x = bounds.left + bounds.width / 2;
 		for (const [view, bought] of gains) {
 			const row = list.querySelector(`[data-family="${view.family.id}"]`);
-			const box = row?.checkVisibility() ? row.getBoundingClientRect() : null;
+			const box = row?.getClientRects()[0];
 			const y = box ? clamp(box.top + box.height / 2, top, bottom) : top;
 			bloomPurchase({ x, y }, view.family.currency, bought);
 		}

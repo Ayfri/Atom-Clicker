@@ -2,6 +2,7 @@
 	import type { PageProps } from './$types';
 	import ReleaseGroups from '#components/settings/ReleaseGroups.svelte';
 	import { formatReleaseDate } from '#lib/changelog.js';
+	import { groupBy } from '#lib/utils.js';
 
 	let { data }: PageProps = $props();
 
@@ -9,7 +10,7 @@
 	const dayFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 	const releases = $derived(data.releases.map(release => ({ ...release, id: release.date.toISOString().slice(0, 10) })));
-	const years = $derived(Map.groupBy(releases, ({ date }) => date.getUTCFullYear()));
+	const years = $derived(groupBy(releases, ({ date }) => date.getUTCFullYear()));
 
 	let seen = $state<string>();
 	const reading = $derived(seen ?? releases[0].id);
