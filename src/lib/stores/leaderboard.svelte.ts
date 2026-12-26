@@ -7,12 +7,14 @@ import { obfuscateClientData } from '#helpers/obfuscation.js';
 import { getJSON, setItem } from '#helpers/safeLocalStorage.js';
 import { toastStore } from '#stores/toasts.svelte.js';
 
-export const REFRESH_INTERVAL = 60_000;
+export const REFRESH_INTERVAL = 150_000;
 const RANKS_KEY = 'atomic-clicker-leaderboard-ranks';
 /** Above the server's 20 s per-player limit, so an honest client never meets a 429 from a single tab. */
-const MIN_UPDATE_INTERVAL = 30_000;
-/** A run the audit refuses keeps failing until it changes a lot, retrying it every 30 s only costs a full audit each time. */
+const MIN_UPDATE_INTERVAL = 60_000;
+/** A run the audit refuses keeps failing until it changes a lot, retrying it every minute only costs a full audit each time. */
 const REJECTED_RETRY_INTERVAL = 5 * 60_000;
+/** The server keeps a board this long, asking again sooner mostly returns the same one. */
+const STALE_AFTER = 5 * 60_000;
 
 const MIN_ATOMS_CHANGE_PERCENT = 0.05;
 
@@ -31,7 +33,12 @@ interface LeaderboardData {
 }
 
 class LeaderboardStore {
-	entries = $state.raw<LeaderboardEntry[]>([]);
+	#board = $state.raw<LeaderboardEntry[]>([]);
+	/** The server caches one board for everyone, so the player's own row is marked here, and again when they sign in or out. */
+	entries = $derived.by(() => {
+		const userId = supabaseAuth.isAuthenticated ? supabaseAuth.user?.id : undefined;
+		return userId ? this.#board.map((entry) => (entry.userId === userId ? { ...entry, self: true } : entry)) : this.#board;
+	});
 	/** Bumped on every successful fetch, restarts the header's refresh countdown. */
 	fetchedAt = $state(0);
 	stats = $state.raw<LeaderboardStats>({ rankedPlayers: 0, totalUsers: 0 });
@@ -43,7 +50,6 @@ class LeaderboardStore {
 	/** Ranks from the previous time the leaderboard was open, null on a first visit so no row claims to be new. */
 	previousRanks = $state.raw<Record<string, number> | null>(null);
 
-	#hasFetched = false;
 	/** Pushed back by every submission and by the server's answers (429 delay, 409 outdated game), the effect waits for it. */
 	#nextSubmitAt = 0;
 	#notified = new Set<ScoreVerdict>();
@@ -72,21 +78,17 @@ class LeaderboardStore {
 		setItem(RANKS_KEY, JSON.stringify(Object.fromEntries(this.entries.filter((entry) => entry.userId).map((entry) => [entry.userId, entry.rank]))));
 	}
 
-	/** Nothing on the main screen shows leaderboard data, so the list is only pulled once a panel asks for it. */
+	/** Nothing on the main screen shows leaderboard data, so the list is only pulled once a panel asks for it, then when it gets old. */
 	async ensureLoaded() {
-		if (this.#hasFetched) return;
-		await this.fetchLeaderboard();
+		if (Date.now() - this.fetchedAt > STALE_AFTER) await this.fetchLeaderboard();
 	}
 
 	async fetchLeaderboard() {
-		this.#hasFetched = true;
 		try {
 			const response = await fetch('/api/leaderboard');
 			if (!response.ok) throw new Error('Failed to fetch leaderboard');
 			const data: LeaderboardData = await response.json();
-			/** The server caches one board for everyone, so the player's own row is marked here. */
-			const userId = supabaseAuth.isAuthenticated ? supabaseAuth.user?.id : undefined;
-			this.entries = userId ? data.entries.map((entry) => (entry.userId === userId ? { ...entry, self: true } : entry)) : data.entries;
+			this.#board = data.entries;
 			this.stats = data.stats;
 			gameManager.totalUsers = data.stats.totalUsers;
 			this.fetchedAt = Date.now();
@@ -159,8 +161,6 @@ class LeaderboardStore {
 				this.#notifyOnce(status, "This run couldn't be verified, so it isn't submitted. Your leaderboard entry stays as it was.");
 			}
 			if (issues.length > 0) console.warn('Leaderboard checks failed:', issues);
-
-			if (this.#hasFetched) await this.fetchLeaderboard();
 		} catch (error) {
 			console.error('Error updating leaderboard:', error);
 		} finally {
