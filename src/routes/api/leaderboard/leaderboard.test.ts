@@ -13,16 +13,15 @@ const passing: ScoreAudit = {
 };
 
 let verdict: ScoreAudit | 'malformed' | 'outdated' = passing;
-let context: ScoreContext = { accountCreatedAt: null, colliderTotal: 0, lastReceivedAt: null, previous: null };
+const freshContext: ScoreContext = { accountCreatedAt: null, colliderTotal: 0, lastReceivedAt: null, ownedQuarkItems: ['boost_global_production'], previous: null };
+let context = freshContext;
 
 const service = {
 	countUsers: mock(async () => 1234),
 	getLeaderboard: mock(async () => []),
 	getScoreContext: mock(async () => context),
 	recordScore: mock(async (_userId: string, audit: ScoreAudit): Promise<ScoreStatus> => (audit.issues.length > 0 ? 'rolled_back' : 'valid')),
-	rememberAchievements: mock(async (_userId: string, _achievementIds: string[]) => {}),
 };
-const quarks = { getEntitlements: mock(async (): Promise<string[]> => ['boost_global_production']) };
 const auditScore = mock((..._args: unknown[]) => verdict);
 const unmocked = () => {
 	throw new Error('Only auditScore is mocked in this file');
@@ -32,7 +31,7 @@ const unmocked = () => {
 mock.module('#lib/server/supabase.server.js', () => ({
 	colliderService: {},
 	leaderboardService: service,
-	quarksService: quarks,
+	quarksService: {},
 	resolveUserFromRequest: async (request: Request) => (request.headers.has('Authorization') ? 'user-1' : null),
 	supabaseAdmin: {},
 }));
@@ -54,27 +53,14 @@ const payload = { picture: 'https://cdn.example/avatar.png', state: { version: 3
 
 beforeEach(() => {
 	verdict = passing;
-	context = { accountCreatedAt: null, colliderTotal: 0, lastReceivedAt: null, previous: null };
+	context = freshContext;
 	service.recordScore.mockClear();
-	service.rememberAchievements.mockClear();
 	auditScore.mockClear();
 });
 
-test('a passing state is recorded with the score the audit read', async () => {
+test('a passing state is recorded with the score and the achievements the audit read', async () => {
 	expect(await submit(payload)).toEqual({ body: { issues: [], status: 'valid' }, status: 200 });
 	expect(service.recordScore).toHaveBeenCalledWith('user-1', passing, 'Player', 'https://cdn.example/avatar.png');
-});
-
-test('a passing state remembers the achievements it earned, a failing one or one that earned none does not', async () => {
-	await submit(payload);
-	expect(service.rememberAchievements).toHaveBeenCalledWith('user-1', ['aps_10', 'levels_100']);
-
-	service.rememberAchievements.mockClear();
-	verdict = { ...passing, issues: ['production'] };
-	await submit(payload);
-	verdict = { ...passing, earnedAchievements: [] };
-	await submit(payload);
-	expect(service.rememberAchievements).not.toHaveBeenCalled();
 });
 
 test('the audit gets the account count and the owned Quark items from the server', async () => {

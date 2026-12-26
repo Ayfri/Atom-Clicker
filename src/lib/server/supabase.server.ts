@@ -17,6 +17,7 @@ export interface ScoreContext {
 	colliderTotal: number;
 	/** Last submission of any status, the throttle reads it. */
 	lastReceivedAt: number | null;
+	ownedQuarkItems: string[];
 	previous: PreviousScore | null;
 }
 
@@ -73,9 +74,13 @@ export const leaderboardService = {
 		return data as unknown as ScoreContext;
 	},
 
-	/** Stores the audited submission and moves the board score, see the record_score migration for the rollback rule. */
+	/**
+	 * Stores the audited submission and moves the board score, see the record_score migration for the rollback rule. A passing one also keeps
+	 * its achievements, the only ones a Quark claim pays for, see claim_achievement_quarks.
+	 */
 	async recordScore(userId: string, audit: ScoreAudit, username: string, picture?: string): Promise<ScoreStatus> {
 		const { data, error } = await supabaseAdmin.rpc('record_score', {
+			p_achievement_ids: audit.earnedAchievements,
 			p_atoms: audit.atoms,
 			p_issues: audit.issues,
 			p_level: audit.level,
@@ -95,16 +100,6 @@ export const leaderboardService = {
 		return (data as { status: ScoreStatus }).status;
 	},
 
-	/** Keeps the achievements seen earned on an audited state, the only ones a Quark claim pays for, see claim_achievement_quarks. */
-	async rememberAchievements(userId: string, achievementIds: string[]): Promise<void> {
-		const { error } = await supabaseAdmin.rpc('remember_achievements', { p_achievement_ids: achievementIds, p_user_id: userId });
-
-		if (error) {
-			console.error('Error remembering achievements:', error);
-			throw error;
-		}
-	},
-
 	/** The latest state of each ranked player that passed the audit, and how many achievements it saw them earn. */
 	async getAuditedPlayers() {
 		const { data, error } = await supabaseAdmin
@@ -113,7 +108,7 @@ export const leaderboardService = {
 			.not('atoms', 'is', null)
 			.not('atoms', 'in', '("","NaN","Infinity")')
 			.eq('score_snapshots.status', 'valid')
-			.order('received_at', { ascending: false, referencedTable: 'score_snapshots' })
+			.order('opened_at', { ascending: false, referencedTable: 'score_snapshots' })
 			.limit(1, { referencedTable: 'score_snapshots' });
 
 		if (error) {
